@@ -261,6 +261,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get autoUpdate => '자동 업데이트';
 
   @override
+  String get directUpdate => '직접 연결로 업데이트';
+
+  @override
   String get autoUpdateInterval => '자동 업데이트 간격';
 
   @override

@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><mask id="a"><circle cx="256" cy="256" r="256" fill="#fff"/></mask><g mask="url(#a)"><path fill="#6da544" d="m0 167 253.8-19.3L512 167v178l-254.9 32.3L0 345z"/><path fill="#ffda44" d="M0 0h512v167H0z"/><path fill="#d80027" d="M0 345h512v167H0z"/><path fill="#eee" d="M431.5 216.5h-134L256 89l-41.4 127.6h-134l108.3 78.8L147.5 423 256 345l108.5 78-41.4-127.6z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 140 140" width="140" height="140"><title>缅甸</title><defs><clipPath id="cf-clip" clipPathUnits="userSpaceOnUse"><circle cx="72" cy="72" r="70" /></clipPath><linearGradient id="mm-white" x1="72" y1="21.47450" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#F5F5F5" /><stop offset="1" stop-color="#E6E6E6" /></linearGradient>
+<linearGradient id="mm-yellow" x1="72" y1="21.47450" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#FFDD3D" /><stop offset="1" stop-color="#F7BE00" /></linearGradient>
+<linearGradient id="mm-green" x1="72" y1="55.00053" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#35C879" /><stop offset="1" stop-color="#008344" /></linearGradient>
+<linearGradient id="mm-red" x1="72" y1="88.52657" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient></defs><g clip-path="url(#cf-clip)"><g transform="translate(0.1702 -28.6050) scale(1.00059 1.40190)"><path d="M1.329 21.4745h140.9162v100.5781h-140.9162Z" fill="url(#mm-white)" stroke="url(#mm-white)" stroke-width=".5" stroke-linejoin="round" />
+<path d="M 1.329,21.4745 l 140.9162,0 l 0,100.5781 L 1.329,122.0526 z" fill="url(#mm-yellow)" stroke="url(#mm-yellow)" stroke-width=".5" stroke-linejoin="round" />
+<path d="M 1.329,55.00053 l 140.9162,0 l 0,67.05207 L 1.329,122.0526 z" fill="url(#mm-green)" stroke="url(#mm-green)" stroke-width=".5" stroke-linejoin="round" />
+<path d="M 1.329,88.52657 l 140.9162,0 l 0,33.52603 L 1.329,122.0526 z" fill="url(#mm-red)" stroke="url(#mm-red)" stroke-width=".5" stroke-linejoin="round" />
+</g><g transform="translate(-8.4016 -8.3774) scale(1.12000)"><path d="m 71.7871,38.24171 l 11.68371,37.06303 l -23.36743,0 z" fill="url(#mm-white)" />
+<path d="m 48.89538,105.28936 l 13.43939,-36.52015 l 18.90465,13.07106 z" fill="url(#mm-white)" />
+<path d="m 34.74753,63.85163 l 40.65004,0.8784 l -7.22093,21.14942 z" fill="url(#mm-white)" />
+<path d="m 108.82667,63.85163 l -33.42911,22.02782 l -7.22093,-21.14942 z" fill="url(#mm-white)" />
+<path d="m 94.67882,105.28936 l -32.34404,-23.44909 l 18.90465,-13.07106 z" fill="url(#mm-white)" />
+</g></g></svg>

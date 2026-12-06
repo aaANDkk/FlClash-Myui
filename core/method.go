@@ -193,10 +193,11 @@ var methodHandlers = map[CoreMethod]methodHandler{
 	configDecryptMethod:  withFallible(handleDecryptConfig),
 	configReadMethod:     withFallible(handleReadConfig),
 
-	profileBaseMethod:        withFallible(handleGetProfileBase),
-	profileOutboundsMethod:   withFallible(handleGetProfileOutbounds),
-	profileBuildMethod:       withFallible(handleBuildProfile),
-	profileClearEffectMethod: command(handleClearEffect),
+	profileBaseMethod:           withFallible(handleGetProfileBase),
+	profileOutboundsMethod:      withFallible(handleGetProfileOutbounds),
+	profileBuildMethod:          withFallible(handleBuildProfile),
+	profileClearEffectMethod:    command(handleClearEffect),
+	profileDownloadDirectMethod: withFallible(handleDownloadDirectProfile),
 
 	proxyListMethod:       withoutArguments(handleGetProxies),
 	proxySelectMethod:     withArguments(handleChangeProxy),

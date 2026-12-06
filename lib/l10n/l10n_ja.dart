@@ -262,6 +262,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get autoUpdate => '自動更新';
 
   @override
+  String get directUpdate => '直接接続で更新';
+
+  @override
   String get autoUpdateInterval => '自動更新間隔';
 
   @override

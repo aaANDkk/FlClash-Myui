@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><mask id="a"><circle cx="256" cy="256" r="256" fill="#fff"/></mask><g mask="url(#a)"><path fill="#ffda44" d="M0 85v342l256 31 256-31V85L256 53Z"/><path fill="#333" d="M0 0h512v85H0z"/><path fill="#d80027" d="M0 171h512v85l-256 31L0 256Z"/><path fill="#333" d="M0 256h512v85H0z"/><path fill="#d80027" d="M0 427h512v85H0z"/><circle cx="256" cy="256" r="85.3" fill="#eee"/><path fill="#333" d="m287 260-31-13 8-26a17 17 0 0 0-5-16l8-8a28 28 0 0 0-19-8 28 28 0 0 0-20 8l8 8a17 17 0 0 0-5 12l1 5-12 12h21s-9 13-14 24c-4 11 0 25 12 30l6 2 11 10v12l-11 11h22v-23l10-10h21a22 22 0 0 0-11-30z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 140 140" width="140" height="140"><title>乌干达</title><defs><clipPath id="cf-clip" clipPathUnits="userSpaceOnUse"><circle cx="72" cy="72" r="70" /></clipPath><linearGradient id="ug-stripe-0" x1="72" y1="21.4745" x2="72" y2="38.2375" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+<linearGradient id="ug-stripe-1" x1="72" y1="38.2375" x2="72" y2="55.0005" gradientUnits="userSpaceOnUse"><stop stop-color="#FFDD3D" /><stop offset="1" stop-color="#F7BE00" /></linearGradient>
+<linearGradient id="ug-stripe-2" x1="72" y1="55.0005" x2="72" y2="71.7636" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+<linearGradient id="ug-stripe-3" x1="72" y1="71.7636" x2="72" y2="88.5266" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+<linearGradient id="ug-stripe-4" x1="72" y1="88.5266" x2="72" y2="105.2896" gradientUnits="userSpaceOnUse"><stop stop-color="#FFDD3D" /><stop offset="1" stop-color="#F7BE00" /></linearGradient>
+<linearGradient id="ug-stripe-5" x1="72" y1="105.2896" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+<linearGradient id="ug-emblem-white" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" /><stop offset="1" stop-color="#E8E8E8" /></linearGradient>
+<linearGradient id="ug-emblem-black" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+</defs><g clip-path="url(#cf-clip)"><g transform="translate(0.1702 -28.6050) scale(1.00059 1.40190)"><path d="M 1.329 21.4745 h 140.9162 v 16.863 h -140.9162 Z" fill="url(#ug-stripe-0)" />
+<path d="M 1.329 38.2375 h 140.9162 v 16.863 h -140.9162 Z" fill="url(#ug-stripe-1)" />
+<path d="M 1.329 55.0005 h 140.9162 v 16.863 h -140.9162 Z" fill="url(#ug-stripe-2)" />
+<path d="M 1.329 71.7636 h 140.9162 v 16.863 h -140.9162 Z" fill="url(#ug-stripe-3)" />
+<path d="M 1.329 88.5266 h 140.9162 v 16.863 h -140.9162 Z" fill="url(#ug-stripe-4)" />
+<path d="M 1.329 105.2896 h 140.9162 v 16.763 h -140.9162 Z" fill="url(#ug-stripe-5)" />
+</g><g transform="translate(-15.5803 -15.5516) scale(1.22000)"><path d="M 53.0211 71.7636 a 18.766 18.766 0 1 0 37.532 0 a 18.766 18.766 0 1 0 -37.532 0 Z" fill="url(#ug-emblem-white)" />
+<path d="m 78.6071,72.6436 l -6.82,-2.86 l 1.76,-5.72 a 3.74,3.74 0 0,0 -1.1,-3.52 l 1.76,-1.76 a 6.16,6.16 0 0,0 -4.18,-1.76 a 6.16,6.16 0 0,0 -4.4,1.76 l 1.76,1.76 a 3.74,3.74 0 0,0 -1.1,2.64 l 0.22,1.1 l -2.64,2.64 l 4.62,0 s -1.98,2.86 -3.08,5.28 c -0.88,2.42 0,5.5 2.64,6.6 l 1.32,0.44 l 2.42,2.2 l 0,2.64 l -2.42,2.42 l 4.84,0 l 0,-5.06 l 2.2,-2.2 l 4.62,0 a 4.84,4.84 0 0,0 -2.42,-6.6 z" fill="url(#ug-emblem-black)" />
+</g></g></svg>

@@ -10,7 +10,9 @@ class ResourcesAction extends _$ResourcesAction {
   Future<void> updateIconSet(IconSet iconSet) {
     return _track(
       iconSet.updatingKey,
-      () => ref.read(iconSetsActionProvider.notifier).sync(iconSet),
+      () => ref
+          .read(iconSetsActionProvider.notifier)
+          .sync(iconSet, fresh: true),
     );
   }
 

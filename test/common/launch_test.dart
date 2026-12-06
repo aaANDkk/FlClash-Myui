@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/launch.dart';
+import 'package:fl_clash/common/system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -82,42 +83,81 @@ void main() {
     );
   });
 
-  test('the system entry registers by id under a display name', () async {
-    final api = _RustApi();
-    RustLib.initMock(api: api);
-    addTearDown(RustLib.dispose);
-    final executable = Platform.resolvedExecutable;
-    when(
-      () => api.crateApiLaunchIsAutostartEnabled(
-        id: any(named: 'id'),
-        executable: any(named: 'executable'),
-      ),
-    ).thenAnswer((_) async => true);
-    when(
-      () => api.crateApiLaunchSetAutostart(
-        id: any(named: 'id'),
-        displayName: any(named: 'displayName'),
-        executable: any(named: 'executable'),
-        enabled: any(named: 'enabled'),
-      ),
-    ).thenAnswer((_) async => true);
+  test(
+    'the system entry registers by id under a display name',
+    () async {
+      final api = _RustApi();
+      RustLib.initMock(api: api);
+      addTearDown(RustLib.dispose);
+      final executable = Platform.resolvedExecutable;
+      when(
+        () => api.crateApiLaunchIsAutostartEnabled(
+          id: any(named: 'id'),
+          executable: any(named: 'executable'),
+        ),
+      ).thenAnswer((_) async => true);
+      when(
+        () => api.crateApiLaunchSetAutostart(
+          id: any(named: 'id'),
+          displayName: any(named: 'displayName'),
+          executable: any(named: 'executable'),
+          enabled: any(named: 'enabled'),
+        ),
+      ).thenAnswer((_) async => true);
 
-    expect(await systemEntry.isEnabled(), isTrue);
-    expect(await systemEntry.setEnabled(true), isTrue);
+      expect(await systemEntry.isEnabled(), isTrue);
+      expect(await systemEntry.setEnabled(true), isTrue);
 
-    verify(
-      () => api.crateApiLaunchIsAutostartEnabled(
-        id: appName,
-        executable: executable,
-      ),
-    ).called(1);
-    verify(
-      () => api.crateApiLaunchSetAutostart(
-        id: appName,
-        displayName: appName,
-        executable: executable,
-        enabled: true,
-      ),
-    ).called(1);
-  });
+      verify(
+        () => api.crateApiLaunchIsAutostartEnabled(
+          id: appName,
+          executable: executable,
+        ),
+      ).called(1);
+      verify(
+        () => api.crateApiLaunchSetAutostart(
+          id: appName,
+          displayName: appName,
+          executable: executable,
+          enabled: true,
+        ),
+      ).called(1);
+    },
+    skip: Platform.isWindows,
+  );
+
+  test(
+    'Windows autostart task XML uses HighestAvailable logon trigger and '
+    'escapes paths',
+    () {
+      final xml = Windows.buildAutostartTaskXml(
+        taskName: appName,
+        executablePath: r'C:\Program Files\FlClash & Friends\FlClash.exe',
+        workingDirectory: r'C:\Program Files\FlClash & Friends',
+      );
+
+      expect(xml, startsWith('<?xml version="1.0" encoding="UTF-16"?>'));
+      expect(xml, contains('<URI>\\$appName</URI>'));
+      expect(xml, contains('<LogonType>InteractiveToken</LogonType>'));
+      expect(xml, contains('<RunLevel>HighestAvailable</RunLevel>'));
+      expect(xml, contains('<LogonTrigger>'));
+      expect(xml, contains('<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>'));
+      expect(xml, contains('<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>'));
+      expect(xml, contains('<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>'));
+      expect(xml, contains('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>'));
+      expect(xml, contains('<Priority>6</Priority>'));
+      expect(
+        xml,
+        contains(
+          r'<Command>"C:\Program Files\FlClash &amp; Friends\FlClash.exe"</Command>',
+        ),
+      );
+      expect(
+        xml,
+        contains(
+          r'<WorkingDirectory>C:\Program Files\FlClash &amp; Friends</WorkingDirectory>',
+        ),
+      );
+    },
+  );
 }

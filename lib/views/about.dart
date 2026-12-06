@@ -193,6 +193,7 @@ class _AboutViewState extends ConsumerState<AboutView>
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final isLoading = ref.watch(loadingProvider(LoadingTag.checkUpdate));
+    final badgeRowHeight = _LinkBadge.rowHeightOf(context);
     final colorScheme = context.colorScheme;
     final isDark = colorScheme.brightness == Brightness.dark;
     final isWide = !context.isMobileView;
@@ -290,6 +291,7 @@ class _AboutViewState extends ConsumerState<AboutView>
                                 glyph: AppGlyphs.autoCheckUpdate,
                                 color: colorScheme.primary,
                               ),
+                              minHeight: badgeRowHeight,
                               title: (l) => l.autoCheckUpdate,
                               selector: appSettingProvider.select(
                                 (state) => state.autoCheckUpdate,
@@ -306,6 +308,7 @@ class _AboutViewState extends ConsumerState<AboutView>
                                 glyph: AppGlyphs.updateChannel,
                                 color: colorScheme.primary,
                               ),
+                              minHeight: badgeRowHeight,
                               title: (l) => l.updateChannel,
                               options: UpdateChannel.values,
                               textBuilder: (channel) => channel.label,
@@ -558,6 +561,11 @@ class _LinkBadge extends StatelessWidget {
   final Color color;
 
   const _LinkBadge({required this.glyph, required this.color});
+
+  /// A row with a subtitle stands this tall around the badge, so a row
+  /// without one takes the height too to keep the same margins.
+  static double rowHeightOf(BuildContext context) =>
+      MeasureScope.of(context).listTwoLineRowHeight(ListTextScope.of(context));
 
   @override
   Widget build(BuildContext context) {

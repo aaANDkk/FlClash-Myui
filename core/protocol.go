@@ -28,10 +28,11 @@ const (
 	configDecryptMethod  CoreMethod = "config.decrypt"
 	configReadMethod     CoreMethod = "config.read"
 
-	profileBaseMethod        CoreMethod = "profile.base"
-	profileOutboundsMethod   CoreMethod = "profile.outbounds"
-	profileBuildMethod       CoreMethod = "profile.build"
-	profileClearEffectMethod CoreMethod = "profile.clearEffect"
+	profileBaseMethod           CoreMethod = "profile.base"
+	profileOutboundsMethod      CoreMethod = "profile.outbounds"
+	profileBuildMethod          CoreMethod = "profile.build"
+	profileClearEffectMethod    CoreMethod = "profile.clearEffect"
+	profileDownloadDirectMethod CoreMethod = "profile.downloadDirect"
 
 	proxyListMethod       CoreMethod = "proxy.list"
 	proxySelectMethod     CoreMethod = "proxy.select"
@@ -217,6 +218,18 @@ type TrafficParams struct {
 
 type ClearEffectParams struct {
 	ProfileID int64 `json:"profile-id"`
+}
+
+type DirectDownloadParams struct {
+	URL            string            `json:"url"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	SkipCertVerify bool              `json:"skip-cert-verify,omitempty"`
+	Timeout        int64             `json:"timeout,omitempty"`
+}
+
+type DirectDownloadResult struct {
+	Headers map[string][]string `json:"headers"`
+	Body    []byte              `json:"body"`
 }
 
 type GeoUpdateParams struct {

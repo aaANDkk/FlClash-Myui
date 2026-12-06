@@ -263,6 +263,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get autoUpdate => 'Auto update';
 
   @override
+  String get directUpdate => 'Update via direct connection';
+
+  @override
   String get autoUpdateInterval => 'Auto-update interval';
 
   @override

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -176,6 +178,41 @@ abstract class CoreHandlerInterface {
     return _command(
       CoreMethod.profileClearEffect,
       arguments: {'profile-id': profileId},
+    );
+  }
+
+  Future<({Map<String, List<String>> headers, Uint8List body})>
+  downloadProfileDirect({
+    required String url,
+    Map<String, String> headers = const {},
+    bool skipCertVerify = false,
+    Duration? timeout,
+  }) {
+    return _query(
+      CoreMethod.profileDownloadDirect,
+      (data) {
+        final map = Map<String, Object?>.from(data as Map);
+        final rawHeaders = map['headers'] as Map? ?? const {};
+        final parsedHeaders = <String, List<String>>{
+          for (final entry in rawHeaders.entries)
+            entry.key.toString().toLowerCase(): [
+              for (final value in entry.value as List? ?? const [])
+                value.toString(),
+            ],
+        };
+        final rawBody = map['body'] as String? ?? '';
+        return (
+          headers: parsedHeaders,
+          body: rawBody.isEmpty ? Uint8List(0) : base64Decode(rawBody),
+        );
+      },
+      arguments: {
+        'url': url,
+        if (headers.isNotEmpty) 'headers': headers,
+        if (skipCertVerify) 'skip-cert-verify': true,
+        if (timeout != null) 'timeout': timeout.inMilliseconds,
+      },
+      timeout: timeout == null ? null : timeout + const Duration(seconds: 5),
     );
   }
 

@@ -1,1 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><mask id="a"><circle cx="256" cy="256" r="256" fill="#fff"/></mask><g mask="url(#a)"><path fill="#eee" d="m0 144.7 253.4-28.2L512 144.7V178l-36 76.4 36 79.6v33.3L254.7 400 0 367.3V334l39-78-39-78z"/><path fill="#333" d="M0 0h512v144.7H0z"/><path fill="#a2001d" d="M0 178h512v156H0z"/><path fill="#496e2d" d="M0 367.3h512V512H0z"/><path fill="#eee" d="m335.9 118.3-30.3-14-49.4 111.9-49.4-111.9-30.3 14L237.8 256l-61.3 137.7 30.3 14 49.4-111.9 49.4 111.9 30.3-14L274.6 256z"/><path fill="#eee" d="M256.2 111.3s-7 5.8-16.7 16l-16 127.6 16 129.8c9.7 10.2 16.7 16 16.7 16s7-5.8 16.7-16l15-130.7-15-126.7c-9.7-10.2-16.7-16-16.7-16z"/><path fill="#333" d="m311.9 179.2-10 75.5 10 78.1A158.6 158.6 0 0 0 334 256c0-28.2-9.7-54.5-22.2-76.8zm-111.4 0 8.9 74.3-9 79.3a158.6 158.6 0 0 1-22.1-76.8c0-28.2 9.7-54.5 22.2-76.8z"/><path fill="#a2001d" d="M200.5 179.2v153.6a269 269 0 0 0 39 51.9V127.3c-11.4 12-26.6 30-39 52zm111.4 0a269 269 0 0 0-39-51.9v257.4c11.4-12 26.5-30 39-52V179.3z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 140 140" width="140" height="140"><title>肯尼亚</title><defs><clipPath id="cf-clip" clipPathUnits="userSpaceOnUse"><circle cx="72" cy="72" r="70" /></clipPath><linearGradient id="ke-white" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" /><stop offset="1" stop-color="#E8E8E8" /></linearGradient>
+<linearGradient id="ke-black" x1="72" y1="21.4745" x2="72" y2="52" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+<linearGradient id="ke-red" x1="72" y1="56" x2="72" y2="87" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+<linearGradient id="ke-green" x1="72" y1="91" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#35C879" /><stop offset="1" stop-color="#008344" /></linearGradient>
+<linearGradient id="ke-spears-wood" x1="72" y1="34" x2="72" y2="109" gradientUnits="userSpaceOnUse"><stop stop-color="#F2F2F2" /><stop offset="1" stop-color="#D9D9D9" /></linearGradient>
+<linearGradient id="ke-shield-black" x1="72" y1="38" x2="72" y2="105" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+<linearGradient id="ke-shield-red" x1="72" y1="38" x2="72" y2="105" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+</defs><g clip-path="url(#cf-clip)"><g transform="translate(0.1702 -28.6050) scale(1.00059 1.40190)"><path d="M 1.329 21.4745 h 140.9162 v 100.5781 h -140.9162 Z" fill="url(#ke-white)" stroke="url(#ke-white)" stroke-width=".5" stroke-linejoin="round" />
+
+
+<path d="M 1.329 21.4745 h 140.9162 v 30.5 h -140.9162 Z" fill="url(#ke-black)" stroke="url(#ke-black)" stroke-width=".5" stroke-linejoin="round" />
+
+
+<path d="M 1.329 56.4 h 140.9162 v 30.7 h -140.9162 Z" fill="url(#ke-red)" stroke="url(#ke-red)" stroke-width=".5" stroke-linejoin="round" />
+
+
+<path d="M 1.329 91.5 h 140.9162 v 30.5526 h -140.9162 Z" fill="url(#ke-green)" stroke="url(#ke-green)" stroke-width=".5" stroke-linejoin="round" />
+
+
+</g><g transform="translate(-8.6400 -8.0800) scale(1.12000)"><path d="M 50 106 L 94 37" fill="none" stroke="url(#ke-spears-wood)" stroke-width="3" stroke-linecap="round" />
+<path d="M 94 106 L 50 37" fill="none" stroke="url(#ke-spears-wood)" stroke-width="3" stroke-linecap="round" />
+<path d="M 50 106 L 94 37 M 94 106 L 50 37" fill="none" stroke="url(#ke-white)" stroke-width="1.2" stroke-linecap="round" />
+
+
+
+<path d="M 72 37.5 C 87 50 92 63 92 71.7635 C 92 80.5 87 93.5 72 106 C 57 93.5 52 80.5 52 71.7635 C 52 63 57 50 72 37.5 Z" fill="url(#ke-white)" stroke="url(#ke-white)" stroke-width="1.2" stroke-linejoin="round" />
+
+
+<path d="M 72 38.5 C 85.5 50.5 90.5 63 90.5 71.7635 C 90.5 80.5 85.5 93 72 105 C 58.5 93 53.5 80.5 53.5 71.7635 C 53.5 63 58.5 50.5 72 38.5 Z" fill="url(#ke-shield-black)" stroke="url(#ke-shield-black)" stroke-width=".5" stroke-linejoin="round" />
+
+
+<path d="M 72 38.5 C 79 50 82 62 82 71.7635 C 82 81.5 79 93.5 72 105 C 65 93.5 62 81.5 62 71.7635 C 62 62 65 50 72 38.5 Z" fill="url(#ke-shield-red)" stroke="url(#ke-shield-red)" stroke-width=".5" stroke-linejoin="round" />
+
+
+<path d="M 72 45 C 73.5 48 74 53 74 58 C 73 57 71 57 70 58 C 70 53 70.5 48 72 45 Z" fill="url(#ke-white)" />
+<path d="M 72 98.5 C 73.5 95.5 74 90.5 74 85.5 C 73 86.5 71 86.5 70 85.5 C 70 90.5 70.5 95.5 72 98.5 Z" fill="url(#ke-white)" />
+
+
+<ellipse cx="72" cy="71.7635" rx="3.5" ry="4.5" fill="url(#ke-white)" />
+<ellipse cx="72" cy="71.7635" rx="1.8" ry="2.5" fill="url(#ke-shield-black)" />
+</g></g></svg>

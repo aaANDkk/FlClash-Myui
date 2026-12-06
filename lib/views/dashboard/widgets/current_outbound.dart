@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/country_flags.dart';
@@ -17,6 +18,7 @@ import 'package:fl_clash/views/dashboard/layout.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/text_ink.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -244,7 +246,7 @@ class _OutboundMetrics {
       gap: 16,
       ipTop: 10,
       cellGap: 28,
-      badgeSize: 48,
+      badgeSize: 49.2,
       ip: AppTextStyle.title1,
       buttonSize: 104,
       buttonSlot: 120,
@@ -256,7 +258,7 @@ class _OutboundMetrics {
       gap: 16,
       ipTop: 8,
       cellGap: 22,
-      badgeSize: 40,
+      badgeSize: 42.0,
       ip: AppTextStyle.title2,
       buttonSize: 84,
       buttonSlot: 100,
@@ -268,7 +270,7 @@ class _OutboundMetrics {
       gap: 10,
       ipTop: 12,
       cellGap: 18,
-      badgeSize: 48,
+      badgeSize: 49.2,
       ip: AppTextStyle.title2,
       buttonSize: 88,
       buttonSlot: 88,
@@ -646,7 +648,7 @@ class _CountryBadgeState extends ConsumerState<_CountryBadge>
   var _focused = false;
   var _initialized = false;
   String? _displayedFlagAsset;
-  CountryFlagTone _displayedTone = CountryFlagTone.grey;
+  String? _displayedCountryCode;
 
   bool get _showsFlag =>
       !widget.checking && countryFlagAsset(widget.countryCode) != null;
@@ -663,7 +665,7 @@ class _CountryBadgeState extends ConsumerState<_CountryBadge>
     final asset = countryFlagAsset(widget.countryCode);
     if (asset != null) {
       _displayedFlagAsset = asset;
-      _displayedTone = countryFlagTone(widget.countryCode);
+      _displayedCountryCode = widget.countryCode;
     }
   }
 
@@ -752,18 +754,32 @@ class _CountryBadgeState extends ConsumerState<_CountryBadge>
         ? Color(themeSpec.primaryColor!)
         : dynamicSeed;
     final colorStyle = themeSpec.colorStyle;
-    final ringPalette = countryFlagRingColors(
-      _displayedTone,
+    final cardColor = DashboardColors.of(context).card;
+    final dual = countryFlagDualAuraColors(
+      _displayedCountryCode,
       colorScheme,
       colorStyle,
       seedColor: seedColor,
     );
     final flagOverlay = countryFlagOverlayStyle(colorScheme, colorStyle);
-    final ringColor = Color.alphaBlend(
-      foreground.withValues(alpha: enabled && _hovered ? 0.08 : 0),
-      ringPalette.ring,
+    final hoverOverlay = foreground.withValues(
+      alpha: enabled && _hovered ? 0.08 : 0,
     );
-    final ringPadding = size >= 44 ? 2.8 : 2.3;
+    final ringStart = Color.alphaBlend(
+      hoverOverlay,
+      Color.alphaBlend(
+        dual.primary.withValues(alpha: dual.peakAlpha),
+        cardColor,
+      ),
+    );
+    final ringEnd = Color.alphaBlend(
+      hoverOverlay,
+      Color.alphaBlend(
+        dual.secondary.withValues(alpha: dual.peakAlpha),
+        cardColor,
+      ),
+    );
+    const ringPadding = 3.0;
     final flagSize = size - ringPadding * 2;
     final flagAsset = _displayedFlagAsset;
     final cloverChild = code == null || code.isEmpty
@@ -800,15 +816,12 @@ class _CountryBadgeState extends ConsumerState<_CountryBadge>
               builder: (_, _) {
                 final morph = _morphCurve.value;
                 final t = morph.clamp(0.0, 1.0);
-                final fill = Color.lerp(ringColor, cloverColor, t)!;
-                final glowAlpha = ringPalette.glow.a * (1 - t);
-                final glow = glowAlpha > 0.005
-                    ? ringPalette.glow.withValues(alpha: glowAlpha)
-                    : const Color(0x00000000);
-                final innerGlowAlpha = ringPalette.innerGlow.a * (1 - t);
-                final innerGlow = innerGlowAlpha > 0.005
-                    ? ringPalette.innerGlow.withValues(alpha: innerGlowAlpha)
-                    : const Color(0x00000000);
+                final fillStart = flagAsset == null
+                    ? cloverColor
+                    : Color.lerp(ringStart, cloverColor, t)!;
+                final fillEnd = flagAsset == null
+                    ? cloverColor
+                    : Color.lerp(ringEnd, cloverColor, t)!;
                 final flagOpacity = flagAsset == null
                     ? 0.0
                     : (1 - t * 1.45).clamp(0.0, 1.0);
@@ -818,9 +831,9 @@ class _CountryBadgeState extends ConsumerState<_CountryBadge>
                 return CountryBadgeShape(
                   morphProgress: morph,
                   rotation: rotation,
-                  color: fill,
-                  glow: glow,
-                  innerGlow: innerGlow,
+                  color: fillStart,
+                  secondaryColor: fillEnd,
+                  glow: const Color(0x00000000),
                   size: size,
                   ring: _focused ? focusRingSide(colorScheme) : null,
                   child: Stack(
@@ -836,25 +849,17 @@ class _CountryBadgeState extends ConsumerState<_CountryBadge>
                               child: ClipOval(
                                 child: SizedBox.square(
                                   dimension: flagSize,
-                                  child: CustomPaint(
-                                    foregroundPainter:
-                                        flagOverlay.tintVeil.a > 0
-                                        ? _FlagTintPainter(
-                                            tintVeil: flagOverlay.tintVeil,
-                                          )
-                                        : null,
-                                    child: Transform.scale(
-                                      scale: 1.02,
-                                      child: ColorFiltered(
-                                        colorFilter: ColorFilter.matrix(
-                                          flagOverlay.colorMatrix,
-                                        ),
-                                        child: SvgPicture.asset(
-                                          flagAsset,
-                                          width: flagSize,
-                                          height: flagSize,
-                                          fit: BoxFit.cover,
-                                        ),
+                                  child: Transform.scale(
+                                    scale: 1.02,
+                                    child: ColorFiltered(
+                                      colorFilter: ColorFilter.matrix(
+                                        flagOverlay.colorMatrix,
+                                      ),
+                                      child: SvgPicture.asset(
+                                        flagAsset,
+                                        width: flagSize,
+                                        height: flagSize,
+                                        fit: BoxFit.cover,
                                       ),
                                     ),
                                   ),
@@ -890,6 +895,7 @@ class CountryBadgeShape extends StatelessWidget {
     required this.morphProgress,
     required this.rotation,
     required this.color,
+    this.secondaryColor,
     required this.glow,
     this.innerGlow = const Color(0x00000000),
     required this.size,
@@ -900,6 +906,7 @@ class CountryBadgeShape extends StatelessWidget {
   final double morphProgress;
   final double rotation;
   final Color color;
+  final Color? secondaryColor;
   final Color glow;
   final Color innerGlow;
   final double size;
@@ -913,8 +920,7 @@ class CountryBadgeShape extends StatelessWidget {
         morphProgress: morphProgress,
         rotation: rotation,
         color: color,
-        glow: glow,
-        innerGlow: innerGlow,
+        secondaryColor: secondaryColor ?? color,
         ring: ring,
       ),
       child: SizedBox.square(
@@ -925,27 +931,17 @@ class CountryBadgeShape extends StatelessWidget {
   }
 }
 
-class _FlagTintPainter extends CustomPainter {
-  const _FlagTintPainter({required this.tintVeil});
-
-  final Color tintVeil;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = math.min(size.width, size.height) / 2;
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..color = tintVeil
-        ..blendMode = BlendMode.color,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_FlagTintPainter oldDelegate) =>
-      oldDelegate.tintVeil != tintVeil;
+/// Computes the unit-square linear gradient endpoints counter-rotated by
+/// [rotation] around `(0.5, 0.5)` so the 135-degree dual-tone ring gradient
+/// stays locked in screen space across clover rotation and never jumps when
+/// `morphProgress` settles to `0`.
+@visibleForTesting
+({Offset from, Offset to}) countryBadgeGradientEndpoints(double rotation) {
+  final cosR = math.cos(-rotation);
+  final sinR = math.sin(-rotation);
+  final dx = 0.36 * cosR - 0.36 * sinR;
+  final dy = 0.36 * sinR + 0.36 * cosR;
+  return (from: Offset(0.5 - dx, 0.5 - dy), to: Offset(0.5 + dx, 0.5 + dy));
 }
 
 class _CountryBadgeMorphPainter extends CustomPainter {
@@ -953,61 +949,66 @@ class _CountryBadgeMorphPainter extends CustomPainter {
     required this.morphProgress,
     required this.rotation,
     required this.color,
-    required this.glow,
-    required this.innerGlow,
+    required this.secondaryColor,
     required this.ring,
   });
-
-  static const _outerGlowBlur = 15.0;
-  static const _outerGlowSpread = 1.0;
-  static const _innerGlowBlur = 4.0;
 
   final double morphProgress;
   final double rotation;
   final Color color;
-  final Color glow;
-  final Color innerGlow;
+  final Color secondaryColor;
   final BorderSide? ring;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2;
+    final hasGradient = color != secondaryColor;
+
+    if (morphProgress <= 0.001) {
+      final paint = Paint();
+      if (hasGradient) {
+        final d = radius * 0.72;
+        paint.shader = ui.Gradient.linear(
+          Offset(center.dx - d, center.dy - d),
+          Offset(center.dx + d, center.dy + d),
+          [color, secondaryColor],
+        );
+      } else {
+        paint.color = color;
+      }
+      canvas.drawCircle(center, radius, paint);
+      if (ring case final ring?) {
+        final path = _badgeMorphPath(morphProgress);
+        canvas
+          ..save()
+          ..translate(center.dx, center.dy)
+          ..scale(size.width, size.height)
+          ..translate(-0.5, -0.5);
+        strokeUnitShape(canvas, path, size.width, ring);
+        canvas.restore();
+      }
+      return;
+    }
+
     final path = _badgeMorphPath(morphProgress);
+    final paint = Paint();
+    if (hasGradient) {
+      final endpoints = countryBadgeGradientEndpoints(rotation);
+      paint.shader = ui.Gradient.linear(endpoints.from, endpoints.to, [
+        color,
+        secondaryColor,
+      ]);
+    } else {
+      paint.color = color;
+    }
     canvas
       ..save()
-      ..translate(size.width / 2, size.height / 2)
+      ..translate(center.dx, center.dy)
       ..rotate(rotation)
       ..scale(size.width, size.height)
-      ..translate(-0.5, -0.5);
-    if (glow.a > 0) {
-      final spreadScale = 1 + _outerGlowSpread * 2 / size.width;
-      canvas
-        ..save()
-        ..translate(0.5, 0.5)
-        ..scale(spreadScale)
-        ..translate(-0.5, -0.5)
-        ..drawPath(
-          path,
-          Paint()
-            ..color = glow
-            ..maskFilter = MaskFilter.blur(
-              BlurStyle.normal,
-              _outerGlowBlur / 2 / size.width / spreadScale,
-            ),
-        )
-        ..restore();
-    }
-    if (innerGlow.a > 0) {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = innerGlow
-          ..maskFilter = MaskFilter.blur(
-            BlurStyle.normal,
-            _innerGlowBlur / 2 / size.width,
-          ),
-      );
-    }
-    canvas.drawPath(path, Paint()..color = color);
+      ..translate(-0.5, -0.5)
+      ..drawPath(path, paint);
     if (ring case final ring?) {
       strokeUnitShape(canvas, path, size.width, ring);
     }
@@ -1019,8 +1020,7 @@ class _CountryBadgeMorphPainter extends CustomPainter {
       oldDelegate.morphProgress != morphProgress ||
       oldDelegate.rotation != rotation ||
       oldDelegate.color != color ||
-      oldDelegate.glow != glow ||
-      oldDelegate.innerGlow != innerGlow ||
+      oldDelegate.secondaryColor != secondaryColor ||
       oldDelegate.ring != ring;
 }
 

@@ -18,6 +18,7 @@ enum CoreMethod {
   profileOutbounds('profile.outbounds'),
   profileBuild('profile.build'),
   profileClearEffect('profile.clearEffect'),
+  profileDownloadDirect('profile.downloadDirect'),
   proxyList('proxy.list'),
   proxySelect('proxy.select'),
   proxyDefinition('proxy.definition'),

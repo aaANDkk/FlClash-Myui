@@ -17,18 +17,52 @@ class _SystemAutostartEntry implements AutostartEntry {
   const _SystemAutostartEntry();
 
   @override
-  Future<bool> isEnabled() => rust_api.isAutostartEnabled(
-    id: appName,
-    executable: Platform.resolvedExecutable,
-  );
+  Future<bool> isEnabled() {
+    if (system.isWindows) {
+      return windows?.hasTask(appName) ?? Future.value(false);
+    }
+    return rust_api.isAutostartEnabled(
+      id: appName,
+      executable: Platform.resolvedExecutable,
+    );
+  }
+
+  Future<void> _clearLegacyWindowsRunEntry() async {
+    try {
+      await rust_api.setAutostart(
+        id: appName,
+        displayName: appName,
+        executable: Platform.resolvedExecutable,
+        enabled: false,
+      );
+    } catch (_) {}
+  }
 
   @override
-  Future<bool> setEnabled(bool enabled) => rust_api.setAutostart(
-    id: appName,
-    displayName: appName,
-    executable: Platform.resolvedExecutable,
-    enabled: enabled,
-  );
+  Future<bool> setEnabled(bool enabled) async {
+    if (system.isWindows) {
+      if (enabled) {
+        final registered = await windows?.registerTask(appName) ?? false;
+        if (registered) {
+          // Remove any legacy HKCU\...\Run entry so upgrading from registry
+          // autostart never launches FlClash twice at logon.
+          await _clearLegacyWindowsRunEntry();
+        }
+        return registered;
+      }
+      await _clearLegacyWindowsRunEntry();
+      if (await windows?.hasTask(appName) ?? false) {
+        return await windows?.unregisterTask(appName) ?? false;
+      }
+      return true;
+    }
+    return rust_api.setAutostart(
+      id: appName,
+      displayName: appName,
+      executable: Platform.resolvedExecutable,
+      enabled: enabled,
+    );
+  }
 }
 
 class AutoLaunch {

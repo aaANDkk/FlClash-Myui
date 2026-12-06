@@ -83,6 +83,7 @@
   "profileUrlNullValidationDesc": "Please enter the profile URL",
   "profileUrlInvalidValidationDesc": "Please enter a valid profile URL",
   "autoUpdate": "Auto update",
+  "directUpdate": "Update via direct connection",
   "autoUpdateInterval": "Auto-update interval",
   "profileAutoUpdateIntervalNullValidationDesc": "Please enter the auto-update interval",
   "profileAutoUpdateIntervalInvalidValidationDesc": "Please enter a valid interval",

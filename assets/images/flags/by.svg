@@ -1,1 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><mask id="a"><circle cx="256" cy="256" r="256" fill="#fff"/></mask><g mask="url(#a)"><path fill="#eee" d="M0 0h155.8l35 254.6-35 257.4H0z"/><path fill="#a2001d" d="M155.8 0H512v345.1l-183 37.4-173.2-37.4z"/><path fill="#6da544" d="M155.8 345.1H512V512H155.8z"/><path fill="#a2001d" d="M50 .2 22.3 50l27.8 50.4L77.9 50zm55.8 0L78 50l27.7 50.4 28-50.4zM50 137.5l-27.7 49.6 27.8 50.5 27.7-50.5zm55.8 0L78 187.1l27.7 50.5 28-50.5zM50 274.7l-27.7 49.7 27.8 50.4 27.8-50.4zm55.8 0L78 324.4l27.7 50.4 28-50.4zM50 412l-27.7 49.6 27.8 50.5 27.7-50.5zm55.8 0L78 461.6l27.7 50.5 28-50.5z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 140 140" width="140" height="140"><title>白俄罗斯</title><defs><clipPath id="cf-clip" clipPathUnits="userSpaceOnUse"><circle cx="72" cy="72" r="70" /></clipPath><linearGradient id="by-white" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" /><stop offset="1" stop-color="#F0F0F0" /></linearGradient>
+<linearGradient id="by-red" x1="72" y1="21.4745" x2="72" y2="88.5266" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+<linearGradient id="by-green" x1="72" y1="88.5266" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#35C879" /><stop offset="1" stop-color="#008344" /></linearGradient>
+<linearGradient id="by-pattern-red" x1="14" y1="21.4745" x2="14" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+</defs><g clip-path="url(#cf-clip)"><g transform="translate(0.1702 -28.6050) scale(1.00059 1.40190)"><path d="M 1.329 21.4745 h 140.9162 v 100.5781 h -140.9162 Z" fill="url(#by-white)" stroke="url(#by-white)" stroke-width=".5" stroke-linejoin="round" />
+<path d="M 26 21.4745 h 116.2452 v 67.5521 h -116.2452 Z" fill="url(#by-red)" stroke="url(#by-red)" stroke-width=".5" stroke-linejoin="round" />
+<path d="M 26 88.0266 h 116.2452 v 34.026 h -116.2452 Z" fill="url(#by-green)" stroke="url(#by-green)" stroke-width=".5" stroke-linejoin="round" />
+</g><g transform="translate(23.3867 -1.1953) scale(1.02000)"><g fill="none" stroke="url(#by-pattern-red)" stroke-linecap="round" stroke-linejoin="round">
+<path d="M 14.13 62.76 L 21.13 71.76 L 14.13 80.76 L 7.13 71.76 Z" stroke-width="2.2" />
+<path d="M 14.13 66.96 L 17.83 71.76 L 14.13 76.56 L 10.43 71.76 Z" stroke-width="1.8" />
+<path d="M 14.13 71.76 m -0.01 0 a 0.01 0.01 0 1 0 0.02 0 a 0.01 0.01 0 1 0 -0.02 0" stroke-width="2.6" />
+<path d="M 14.13 46.76 L 19.63 53.76 L 14.13 60.76 L 8.63 53.76 Z" stroke-width="1.8" />
+<path d="M 14.13 53.76 m -0.01 0 a 0.01 0.01 0 1 0 0.02 0 a 0.01 0.01 0 1 0 -0.02 0" stroke-width="2.2" />
+<path d="M 14.13 82.76 L 19.63 89.76 L 14.13 96.76 L 8.63 89.76 Z" stroke-width="1.8" />
+<path d="M 14.13 89.76 m -0.01 0 a 0.01 0.01 0 1 0 0.02 0 a 0.01 0.01 0 1 0 -0.02 0" stroke-width="2.2" />
+<path d="M 14.13 33.76 L 18.13 38.76 L 14.13 43.76 L 10.13 38.76 Z" stroke-width="1.6" />
+<path d="M 14.13 99.76 L 18.13 104.76 L 14.13 109.76 L 10.13 104.76 Z" stroke-width="1.6" />
+<path d="M 7.13 62.76 L 10.13 62.76 M 18.13 62.76 L 21.13 62.76" stroke-width="1.4" />
+<path d="M 7.13 80.76 L 10.13 80.76 M 18.13 80.76 L 21.13 80.76" stroke-width="1.4" />
+<path d="M 14.13 26.5 m -0.01 0 a 0.01 0.01 0 1 0 0.02 0 a 0.01 0.01 0 1 0 -0.02 0" stroke-width="2.4" />
+<path d="M 14.13 117.0 m -0.01 0 a 0.01 0.01 0 1 0 0.02 0 a 0.01 0.01 0 1 0 -0.02 0" stroke-width="2.4" />
+</g>
+</g></g></svg>

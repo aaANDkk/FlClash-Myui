@@ -10,6 +10,9 @@ import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/release_version.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/plugins/app.dart';
+import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/core.dart';
+import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' show join;
@@ -20,6 +23,8 @@ class Request {
 
   late final Dio dio;
   late final Dio _clashDio;
+  @visibleForTesting
+  late final Dio directDio;
 
   /// Refuses an untrusted certificate even with the certificate check turned
   /// off, because what it fetches is installed, on Windows as administrator.
@@ -46,6 +51,17 @@ class Request {
         return client;
       },
     );
+    directDio = Dio();
+    directDio.httpClientAdapter = IOHttpClientAdapter(
+      createHttpClient: () {
+        final client = HttpClient();
+        client.findProxy = (Uri _) {
+          client.userAgent = globalState.ua;
+          return 'DIRECT';
+        };
+        return client;
+      },
+    );
     releaseDio = Dio(BaseOptions(headers: {'User-Agent': browserUa}));
     releaseDio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
@@ -68,10 +84,11 @@ class Request {
     String url,
     ResponseType responseType, {
     bool fresh = false,
+    Dio? client,
   }) {
     final target = downloadTarget(url);
     final cancelToken = CancelToken();
-    return _clashDio
+    return (client ?? _clashDio)
         .getUri<T>(
           target.uri,
           options: Options(
@@ -96,8 +113,46 @@ class Request {
         );
   }
 
-  Future<Response<Uint8List>> getFileResponseForUrl(String url) async {
+  Future<Response<Uint8List>> _downloadDirectViaCore(
+    String url,
+    ProviderReader read,
+  ) async {
+    final target = downloadTarget(url);
+    final checkCertificate = read(appSettingProvider).checkCertificate;
+    final result = await read(coreHandlerProvider).downloadProfileDirect(
+      url: target.uri.toString(),
+      headers: {
+        for (final entry in target.headers.entries)
+          entry.key: entry.value.toString(),
+        HttpHeaders.userAgentHeader: globalState.ua,
+      },
+      skipCertVerify: !checkCertificate,
+      timeout: downloadTimeoutDuration,
+    );
+    return Response<Uint8List>(
+      requestOptions: RequestOptions(path: target.uri.toString()),
+      data: result.body,
+      statusCode: HttpStatus.ok,
+      headers: Headers.fromMap(result.headers),
+    );
+  }
+
+  Future<Response<Uint8List>> getFileResponseForUrl(
+    String url, {
+    bool direct = false,
+  }) async {
     try {
+      if (direct) {
+        final read = _read;
+        if (read != null && read(isStartProvider) && !read(suspendProvider)) {
+          return await _downloadDirectViaCore(url, read);
+        }
+        return await _download<Uint8List>(
+          url,
+          ResponseType.bytes,
+          client: directDio,
+        );
+      }
       return await _download<Uint8List>(url, ResponseType.bytes);
     } catch (e) {
       commonPrint.log(

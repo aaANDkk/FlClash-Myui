@@ -1,1 +1,17 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><mask id="a"><circle cx="256" cy="256" r="256" fill="#fff"/></mask><g mask="url(#a)"><path fill="#eee" d="m99 136.8 413 20v31.5l-35.9 66.1 36.2 68.4-.3 32.4-413 22z"/><path fill="#496e2d" d="M512 156.8V0H0l122 156.8z"/><path fill="#333" d="M167 188.3v134.5h345.3l-.3-134.5z"/><path fill="#ffda44" d="M512 355.2V512H0l122-156.8z"/><path fill="#a2001d" d="M0 0v512l256-256z"/><path fill="#ffda44" d="m103.6 189.2 16.6 51h53.6l-43.4 31.6 16.6 51-43.4-31.5-43.4 31.5 16.6-51-43.4-31.6H87z"/><path fill="#eee" d="M55.1 256h97v44.5h-97z"/><path fill="#333" d="m170.5 205-15.7-15.8-51.2 51.2-51.1-51.2L36.7 205 88 256l-51.2 51.3 15.8 15.5 51.1-51 51.2 51 15.7-15.5-51.2-51.2z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 140 140" width="140" height="140"><title>莫桑比克</title><defs><clipPath id="cf-clip" clipPathUnits="userSpaceOnUse"><circle cx="72" cy="72" r="70" /></clipPath><linearGradient id="mz-white" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#F5F5F5" /><stop offset="1" stop-color="#E6E6E6" /></linearGradient>
+<linearGradient id="mz-green" x1="72" y1="21.4745" x2="72" y2="50.4745" gradientUnits="userSpaceOnUse"><stop stop-color="#35C879" /><stop offset="1" stop-color="#008344" /></linearGradient>
+<linearGradient id="mz-black" x1="72" y1="54.4745" x2="72" y2="83.4745" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+<linearGradient id="mz-yellow" x1="72" y1="87.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FFDD3D" /><stop offset="1" stop-color="#E5AF00" /></linearGradient>
+<linearGradient id="mz-red" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+<linearGradient id="mz-emblem-gold" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FFDD3D" /><stop offset="1" stop-color="#E5AF00" /></linearGradient>
+<linearGradient id="mz-emblem-white" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFFFF" /><stop offset="1" stop-color="#E8E8E8" /></linearGradient>
+<linearGradient id="mz-emblem-black" x1="72" y1="21.4745" x2="72" y2="122.0526" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient>
+</defs><g clip-path="url(#cf-clip)"><g transform="translate(0.1702 -28.6050) scale(1.00059 1.40190)"><path d="M 1.329 21.4745 h 140.9162 v 100.5781 h -140.9162 Z" fill="url(#mz-white)" stroke="url(#mz-white)" stroke-width="0.6" stroke-linejoin="round" />
+<path d="M 1.329 21.4745 h 140.9162 v 29 h -140.9162 Z" fill="url(#mz-green)" />
+<path d="M 1.329 54.4745 h 140.9162 v 29 h -140.9162 Z" fill="url(#mz-black)" />
+<path d="M 1.329 87.4745 h 140.9162 v 34.5781 h -140.9162 Z" fill="url(#mz-yellow)" />
+<path d="M 1.329 21.4745 L 57.329 71.76355000000001 L 1.329 122.05260000000001 Z" fill="url(#mz-red)" />
+</g><g transform="translate(15.5642 3.1070) scale(0.96000)"><path d="m 22.329,58.0695 l 3.403,10.455 l 10.988,0 l -8.897,6.478 l 3.403,10.455 l -8.897,-6.4575 l -8.897,6.4575 l 3.403,-10.455 l -8.897,-6.478 L 18.926,68.5246 z" fill="url(#mz-emblem-gold)" />
+<path d="M 12.3865,71.7635 l 19.885,0 l 0,9.1225 l -19.885,0 z" fill="url(#mz-emblem-white)" />
+<path d="m 36.0435,61.3085 l -3.2185,-3.239 l -10.496,10.496 l -10.4755,-10.496 L 8.6145,61.3085 L 19.131,71.7635 l -10.496,10.5165 l 3.239,3.1775 l 10.4755,-10.455 l 10.496,10.455 l 3.2185,-3.1775 l -10.496,-10.496 z" fill="url(#mz-emblem-black)" />
+</g></g></svg>

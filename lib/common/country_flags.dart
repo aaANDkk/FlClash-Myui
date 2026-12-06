@@ -1,6 +1,5 @@
 import 'dart:ui';
 
-import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:prism_ui/color.dart' show ColorStyle;
 import 'package:prism_ui/hct/hct.dart';
 import 'package:prism_ui/theme_data.dart' show ColorScheme;
@@ -39,8 +38,8 @@ const _redFlags = <String>{
   'cl', 'cn', 'cq', 'dk', 'es', 'gb', 'gl', 'hk', 'id', 'im', 'kg', 'lb',
   'li', 'lr', 'lv', 'ma', 'mc', 'md', 'me', 'mk', 'mn', 'mt', 'mv', 'my',
   'np', 'om', 'pe', 'pf', 'pg', 'pl', 'pr', 'pt', 'qa', 'ro', 'sg', 'su',
-  'td', 'tl', 'tn', 'to', 'tr', 'tt', 'ug', 'uk', 'um', 'us', 'vn',
-  'wf', 'ws',
+  'td', 'tl', 'tn', 'to', 'tr', 'tt', 'ug', 'uk', 'um', 'us', 'vn', 'wf',
+  'ws',
 };
 
 const _blueFlags = <String>{
@@ -67,6 +66,78 @@ const _greenFlags = <String>{
   'mm', 'mo', 'mq', 'mr', 'mu', 'mw', 'mx', 'na', 'nc', 'ne', 'nf', 'ng',
   'pk', 'ps', 'sa', 'sb', 'sc', 'sd', 'sn', 'sr', 'ss', 'st', 'tg', 'tj',
   'tm', 'uz', 'vu', 'zm', 'zw',
+};
+
+/// Sampled 8-direction perimeter color tokens (0..315 deg clockwise from 3 o'clock)
+/// for each bundled SVG flag: r=red, b=blue, g=green, y=yellow/gold, s=white/silver, k=slate/black.
+const _flagEdgePatterns = <String, String>{
+  'ac': 'bbbbbrbb', 'ad': 'rrybbbyr', 'ae': 'skkrrrgg', 'af': 'ggrkkkrg',
+  'ag': 'rrrrrkkk', 'ai': 'bbbbbrbb', 'al': 'rrrrrrrr', 'am': 'byyybrrr',
+  'an': 'bsrsbsrs', 'ao': 'kkkkkrrr', 'aq': 'bbbbbbbb', 'ar': 'sbbbsbbb',
+  'as': 'ssbbrbbs', 'at': 'srrrsrrr', 'au': 'bbbbbrbb', 'aw': 'bbbbbbbb',
+  'ax': 'rbbyrybb', 'az': 'rgggrbbb', 'ba': 'bybbbyyy', 'bb': 'bbybbbyb',
+  'bd': 'gggggggg', 'be': 'rrykkkyr', 'bf': 'gggggrrr', 'bg': 'grrrgsss',
+  'bh': 'rrrsssrr', 'bi': 'gsrsgsrs', 'bj': 'rrrgggyy', 'bl': 'ssssssss',
+  'bm': 'rrrrrrrr', 'bn': 'ykyyysyy', 'bo': 'ygggyrrr', 'bq': 'bbbssyss',
+  'br': 'gggggggg', 'bs': 'ybbbkbbb', 'bt': 'yyyyyyyy', 'bv': 'brrrbrrr',
+  'bw': 'kbbbkbbb', 'by': 'rggsssrr', 'bz': 'bbrbbbrb', 'ca': 'rrsrrrsr',
+  'cc': 'gggggygg', 'cd': 'bbbrbbbr', 'cf': 'gyrygbrb', 'cg': 'rrrygggy',
+  'ch': 'rrrrrrrr', 'ci': 'ggsyyysg', 'ck': 'bbbbbrbb', 'cl': 'rrrrrbss',
+  'cm': 'yyrgggry', 'cn': 'rrrrrrrr', 'co': 'brrrbyyy', 'cp': 'bbbbbbbb',
+  'cq': 'rsrsryrs', 'cr': 'rsbsrsbs', 'cu': 'bbbbrrbs', 'cv': 'sbbbsbbb',
+  'cw': 'bbbbbbbb', 'cx': 'gbbbbbgg', 'cy': 'ssssssss', 'cz': 'rrrrbbss',
+  'de': 'ryyyrkkk', 'dg': 'bbsbsrsb', 'dj': 'ggggsbbb', 'dk': 'srrrsrrr',
+  'dm': 'ygsgsgyg', 'do': 'sbsrsbsr', 'dz': 'sssgggss', 'ea': 'sskskssk',
+  'ec': 'brrrbyyy', 'ee': 'kssskbbb', 'eg': 'skkksrrr', 'eh': 'sgggrrkk',
+  'er': 'rbbrrrgg', 'es': 'yrrryrrr', 'et': 'yrrryggg', 'eu': 'bbbbbbbb',
+  'fi': 'bsssbsss', 'fj': 'bbbbbrbb', 'fk': 'bbbbbrbb', 'fm': 'bbbbbbbb',
+  'fo': 'rssbrbss', 'fr': 'rrsbbbsr', 'fx': 'rrsbbbsr', 'ga': 'ybbbyggg',
+  'gb': 'rrrsrrrs', 'gd': 'gyryyyrg', 'ge': 'rsrsrsrs', 'gf': 'gyyyyygg',
+  'gg': 'rsrsrsrs', 'gh': 'ygggyrrr', 'gi': 'srrrssss', 'gl': 'rrrrrsss',
+  'gm': 'bgggbrrr', 'gn': 'ggyrrryg', 'gp': 'kkkkkbbb', 'gq': 'srrrbbgg',
+  'gr': 'bsbsbsbs', 'gs': 'bbbbbrbb', 'gt': 'bbsbbbsb', 'gu': 'bbrbbbrb',
+  'gw': 'gggrrryy', 'gy': 'sggyrrgg', 'hk': 'rrrrrrrr', 'hm': 'bbbbbrbb',
+  'hn': 'sbbbsbbb', 'hr': 'sbbbsrrr', 'ht': 'rrrrrbbb', 'hu': 'sgggsrrr',
+  'ic': 'yybsssby', 'id': 'sssssrrr', 'ie': 'yysgggsy', 'il': 'sbsbsbsb',
+  'im': 'rrrrrrrr', 'in': 'sgggsyyy', 'io': 'bbsbsrsb', 'iq': 'skkksrrr',
+  'ir': 'srrrsggg', 'is': 'rbbbrbbb', 'it': 'rrsgggsr', 'je': 'srsrsryr',
+  'jm': 'kygykygy', 'jo': 'sgggrrkk', 'jp': 'ssssssss', 'ke': 'rgggrkkk',
+  'kg': 'rrrrrrrr', 'kh': 'rbbbrbbb', 'ki': 'sbbbbrrr', 'km': 'rbbbsyyy',
+  'kn': 'rrrkgggk', 'kp': 'rsbsrrbs', 'kr': 'ssssssss', 'kw': 'srrrkggg',
+  'ky': 'bbbbbrbb', 'kz': 'bbbbbbbb', 'la': 'brrrbrrr', 'lb': 'srrrsrrr',
+  'lc': 'bbbbbbbb', 'li': 'rrrrrbbb', 'lk': 'yryygyyr', 'lr': 'rrrrsbrr',
+  'ls': 'sgggsbbb', 'lt': 'grrrgyyy', 'lu': 'sbbbsrrr', 'lv': 'srrrsrrr',
+  'ly': 'kgggkrrr', 'ma': 'rrrrrrrr', 'mc': 'sssssrrr', 'md': 'rrybbbyr',
+  'me': 'rryrrryr', 'mf': 'bbsbbsss', 'mg': 'gggsssrr', 'mh': 'bbbbbbby',
+  'mk': 'yyyyyyyy', 'ml': 'rrygggyr', 'mm': 'grrrgyyy', 'mn': 'rrbrrrbr',
+  'mo': 'gggggggg', 'mp': 'bbbbbbbb', 'mq': 'kkkkrrgg', 'mr': 'grrrgrrr',
+  'ms': 'bbbbbrbb', 'mt': 'rrrsssrr', 'mu': 'ygggyrrr', 'mv': 'rrrrrrrr',
+  'mw': 'rgggrkkk', 'mx': 'rrsgggsr', 'my': 'ssrssysr', 'mz': 'kyyyrrgg',
+  'na': 'gggrbbbr', 'nc': 'rgggrbbb', 'ne': 'sgggsyyy', 'nf': 'ggsgggsg',
+  'ng': 'ggsgggsg', 'ni': 'sbbbsbbb', 'nl': 'sbbbsrrr', 'no': 'brrrbrrr',
+  'np': 'ssrrrrbs', 'nr': 'bbbbbbbb', 'nu': 'yyyyysyy', 'nz': 'bbbbbrbb',
+  'om': 'rggrrrss', 'pa': 'sssbbsrr', 'pe': 'rrsrrrsr', 'pf': 'srrrsrrr',
+  'pg': 'rrkkkrrr', 'ph': 'rrrrybbb', 'pk': 'gggsssgg', 'pl': 'rrrrrsss',
+  'pm': 'bbbrssbb', 'pn': 'bbbbbrbb', 'pr': 'rrrrbbrs', 'ps': 'sgggrrkk',
+  'pt': 'rrrgggrr', 'pw': 'bbbbbbbb', 'py': 'sbbbsrrr', 'qa': 'rrrsssrr',
+  're': 'yrrrbbyy', 'ro': 'rrybbbyr', 'rs': 'bsssbrrr', 'ru': 'brrrbsss',
+  'rw': 'ygggybbb', 'sa': 'gggggggg', 'sb': 'ggggbbbb', 'sc': 'rggrbbyr',
+  'sd': 'skkkgrrr', 'se': 'ybbbybbb', 'sg': 'sssssrrr', 'sh': 'bbbbbrbb',
+  'si': 'brrrbsss', 'sj': 'brrrbrrr', 'sk': 'brrrbsss', 'sl': 'sbbbsggg',
+  'sm': 'bbbbbsss', 'sn': 'rrygggyr', 'so': 'bbbbbbbb', 'sr': 'rgggrggg',
+  'ss': 'rgggbbkk', 'st': 'ygggrrgg', 'su': 'rrrrrrrr', 'sv': 'sbbbsbbb',
+  'sx': 'bbbbrrrr', 'sy': 'skkksggg', 'sz': 'rbbbrbbb', 'ta': 'bbbbbrbb',
+  'tc': 'bbbbbrbb', 'td': 'rrybbbyr', 'tf': 'bbbbbsbb', 'tg': 'ggggrrgy',
+  'th': 'bsrsbsrs', 'tj': 'sgggsrrr', 'tk': 'bbbbbbbb', 'tl': 'rrrrkyrr',
+  'tm': 'gggrgygg', 'tn': 'rrrrrrrr', 'to': 'rrrrrsrr', 'tr': 'rrrrrrrr',
+  'tt': 'rkrrrkrr', 'tv': 'bbbbbrbb', 'tw': 'bbbbbbbb', 'tz': 'bbbkgggk',
+  'ua': 'yyyyybbb', 'ug': 'kyrykyky', 'uk': 'rrrsrrrs', 'um': 'ssrssbsr',
+  'un': 'bbbbbbbb', 'us': 'ssrssbsr', 'uy': 'bbsbbsss', 'uz': 'sgggsbbb',
+  'va': 'sssyyyss', 'vc': 'ggybbbyg', 've': 'brrrbyyy', 'vg': 'bbbbbrbb',
+  'vi': 'ssssssss', 'vn': 'rrrrrrrr', 'vu': 'kgggkrrr', 'wf': 'srrrrsrr',
+  'ws': 'rrrrrbrr', 'xk': 'bbbbbbbb', 'xx': 'ssssssss', 'ye': 'skkksrrr',
+  'yt': 'ssssssss', 'yu': 'srrrsbbb', 'za': 'gbbbkgrr', 'zm': 'ykrggggg',
+  'zw': 'kygkssgy',
 };
 
 /// Returns the bundled circular SVG asset path for an ISO 3166-1 alpha-2 code.
@@ -180,6 +251,82 @@ double _maxHctChroma(double hue, double tone) =>
   );
 }
 
+Color _edgeTokenColor(String token, bool isDark) {
+  return switch (token) {
+    'r' => isDark ? const Color(0xFFFF626A) : const Color(0xFFF04650),
+    'b' => isDark ? const Color(0xFF56A6FF) : const Color(0xFF2D82F5),
+    'g' => isDark ? const Color(0xFF48DF85) : const Color(0xFF22B25E),
+    'y' => isDark ? const Color(0xFFFFC947) : const Color(0xFFEA9C16),
+    'k' => isDark ? const Color(0xFF8D9CB2) : const Color(0xFF6B778A),
+    _ => isDark ? const Color(0xFFB4C4DC) : const Color(0xFF8C9BB2),
+  };
+}
+
+/// Derives the flag-edge adaptive conic-to-radial halo colors for [countryCode].
+///
+/// Uniform flags return a 1-element [colors] list so the painter can render a
+/// direct radial gradient; multi-color flags return 8 clockwise perimeter
+/// colors starting at 3 o'clock for a smooth sweep halo that dissolves outward.
+({List<Color> colors, double peakAlpha, Color innerRim}) countryFlagHaloColors(
+  String? countryCode,
+  ColorScheme colorScheme,
+  ColorStyle style, {
+  Color? seedColor,
+}) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+  final source = Hct.fromInt((seedColor ?? colorScheme.primary).toARGB32());
+  final isMonochrome = style == ColorStyle.monochrome || source.chroma < 8.0;
+
+  if (isMonochrome) {
+    final mono = isDark ? const Color(0xFFBAC4D4) : const Color(0xFF7B8799);
+    return (
+      colors: [mono],
+      peakAlpha: isDark ? 0.48 : 0.38,
+      innerRim: isDark ? const Color(0x00000000) : const Color(0x1E5A6B82),
+    );
+  }
+
+  final code = countryCode?.trim().toLowerCase();
+  final pattern = code != null ? _flagEdgePatterns[code] : null;
+  final fallbackToken = switch (countryFlagTone(countryCode)) {
+    CountryFlagTone.red => 'r',
+    CountryFlagTone.blue => 'b',
+    CountryFlagTone.green => 'g',
+    CountryFlagTone.yellow => 'y',
+    CountryFlagTone.grey => 's',
+  };
+  final effective = (pattern != null && pattern.length == 8)
+      ? pattern
+      : fallbackToken * 8;
+
+  final softMix = style == ColorStyle.soft ? 0.18 : 0.0;
+  final neutral = isDark ? const Color(0xFFB4C4DC) : const Color(0xFF8C9BB2);
+
+  Color resolve(String token) {
+    final base = _edgeTokenColor(token, isDark);
+    return softMix > 0 ? Color.lerp(base, neutral, softMix)! : base;
+  }
+
+  final uniqueTokens = effective.split('').toSet();
+  final colors = uniqueTokens.length == 1
+      ? [resolve(uniqueTokens.first)]
+      : [for (var i = 0; i < 8; i++) resolve(effective[i])];
+
+  final peakAlpha = switch (style) {
+    ColorStyle.vivid => isDark ? 0.66 : 0.56,
+    ColorStyle.tinted => isDark ? 0.62 : 0.52,
+    ColorStyle.soft => isDark ? 0.50 : 0.42,
+    ColorStyle.monochrome => isDark ? 0.48 : 0.38,
+  };
+
+  final hasWhiteRim = uniqueTokens.contains('s');
+  final innerRim = !isDark && hasWhiteRim
+      ? const Color(0x225A6B82)
+      : const Color(0x00000000);
+
+  return (colors: colors, peakAlpha: peakAlpha, innerRim: innerRim);
+}
+
 List<double> _flagToneMatrix(
   double saturation,
   double contrast,
@@ -215,7 +362,10 @@ List<double> _flagToneMatrix(
   ];
 }
 
-/// Derives the adaptive recoloring matrix and theme tint veil for the flag SVG.
+/// Derives the adaptive recoloring matrix for the flag SVG.
+///
+/// Flags preserve natural brightness and crisp whites in both light and dark
+/// modes, only desaturating cleanly under [ColorStyle.monochrome].
 ({List<double> colorMatrix, Color tintVeil}) countryFlagOverlayStyle(
   ColorScheme colorScheme,
   ColorStyle style,
@@ -225,37 +375,143 @@ List<double> _flagToneMatrix(
   final isAchromatic = style == ColorStyle.monochrome || primary.chroma < 8.0;
 
   final (saturation, contrast, brightness) = isAchromatic
-      ? (0.04, isDark ? 0.95 : 0.94, isDark ? 0.86 : 1.0)
+      ? (0.04, 1.02, isDark ? 0.95 : 1.0)
       : switch (style) {
           ColorStyle.soft => (
-            isDark ? 0.78 : 0.82,
-            isDark ? 0.95 : 0.96,
-            isDark ? 0.88 : 1.0,
+            isDark ? 0.88 : 0.90,
+            1.0,
+            isDark ? 0.96 : 1.0,
           ),
           ColorStyle.tinted => (
-            isDark ? 0.85 : 0.88,
-            0.96,
-            isDark ? 0.89 : 1.0,
+            isDark ? 0.96 : 0.96,
+            1.0,
+            isDark ? 0.98 : 1.0,
           ),
           ColorStyle.vivid || ColorStyle.monochrome => (
-            isDark ? 0.90 : 0.94,
-            0.97,
-            isDark ? 0.90 : 1.0,
+            isDark ? 0.98 : 1.0,
+            1.0,
+            isDark ? 0.98 : 1.0,
           ),
-        };
-
-  final tintAlpha = isAchromatic
-      ? 0.0
-      : switch (style) {
-          ColorStyle.tinted => isDark ? 0.11 : 0.08,
-          ColorStyle.soft => isDark ? 0.05 : 0.04,
-          ColorStyle.vivid || ColorStyle.monochrome => isDark ? 0.04 : 0.03,
         };
 
   return (
     colorMatrix: _flagToneMatrix(saturation, contrast, brightness),
-    tintVeil: tintAlpha > 0
-        ? colorScheme.primary.withValues(alpha: tintAlpha)
-        : const Color(0x00000000),
+    tintVeil: const Color(0x00000000),
+  );
+}
+
+/// Whether [countryCode] has a white/silver outer edge segment.
+bool countryFlagHasWhiteRim(String? countryCode) {
+  final code = countryCode?.trim().toLowerCase();
+  final pattern = code != null ? _flagEdgePatterns[code] : null;
+  if (pattern != null && pattern.isNotEmpty) {
+    return pattern.contains('s');
+  }
+  return countryFlagTone(countryCode) == CountryFlagTone.grey;
+}
+
+Color _morandiTokenColor(String token, bool isDark) {
+  return switch (token) {
+    'r' => isDark ? const Color(0xFFD96E76) : const Color(0xFFC4565E),
+    'b' => isDark ? const Color(0xFF6894D4) : const Color(0xFF4C74AD),
+    'g' => isDark ? const Color(0xFF66B882) : const Color(0xFF4B9B66),
+    'y' => isDark ? const Color(0xFFDFB362) : const Color(0xFFC89846),
+    'k' => isDark ? const Color(0xFF8F99A8) : const Color(0xFF748092),
+    _ => isDark ? const Color(0xFFA6B5CA) : const Color(0xFF8E9DB2),
+  };
+}
+
+/// Derives a calm, desaturated 2-tone diagonal aura for Plan 3.
+({Color primary, Color secondary, double peakAlpha, Color innerRim})
+countryFlagDualAuraColors(
+  String? countryCode,
+  ColorScheme colorScheme,
+  ColorStyle style, {
+  Color? seedColor,
+}) {
+  final isDark = colorScheme.brightness == Brightness.dark;
+  final source = Hct.fromInt((seedColor ?? colorScheme.primary).toARGB32());
+  final isMonochrome = style == ColorStyle.monochrome || source.chroma < 8.0;
+  final hasWhiteRim = countryFlagHasWhiteRim(countryCode);
+  final innerRim = !isDark && hasWhiteRim
+      ? const Color(0x2956667E)
+      : (isDark ? const Color(0x17FFFFFF) : const Color(0x0A000000));
+
+  if (isMonochrome) {
+    final mono = isDark ? const Color(0xFFAAB5C5) : const Color(0xFF7C889A);
+    return (
+      primary: mono,
+      secondary: mono,
+      peakAlpha: isDark ? 0.46 : 0.36,
+      innerRim: innerRim,
+    );
+  }
+
+  final code = countryCode?.trim().toLowerCase();
+  final pattern = code != null ? _flagEdgePatterns[code] : null;
+  final fallbackToken = switch (countryFlagTone(countryCode)) {
+    CountryFlagTone.red => 'r',
+    CountryFlagTone.blue => 'b',
+    CountryFlagTone.green => 'g',
+    CountryFlagTone.yellow => 'y',
+    CountryFlagTone.grey => 's',
+  };
+  final effective = (pattern != null && pattern.length == 8)
+      ? pattern
+      : fallbackToken * 8;
+
+  final counts = <String, int>{};
+  for (var i = 0; i < effective.length; i++) {
+    final ch = effective[i];
+    counts[ch] = (counts[ch] ?? 0) + 1;
+  }
+  final chromatic = counts.entries
+      .where((e) => e.key != 's' && e.key != 'k')
+      .toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+
+  late final Color c1;
+  late final Color c2;
+  if (code == 'jp') {
+    c1 = isDark ? const Color(0xFFA9B8CE) : const Color(0xFF93A1B5);
+    c2 = isDark ? const Color(0xFFCFA5AC) : const Color(0xFFB58D94);
+  } else if (code == 'kr') {
+    c1 = isDark ? const Color(0xFFA4B5CC) : const Color(0xFF8D9DB3);
+    c2 = isDark ? const Color(0xFFB8BDD2) : const Color(0xFF9EA4B8);
+  } else if (chromatic.length >= 2) {
+    c1 = _morandiTokenColor(chromatic[0].key, isDark);
+    c2 = _morandiTokenColor(chromatic[1].key, isDark);
+  } else if (chromatic.length == 1) {
+    final tok = chromatic.first.key;
+    c1 = _morandiTokenColor(tok, isDark);
+    c2 = switch (tok) {
+      'r' => isDark ? const Color(0xFFE69578) : const Color(0xFFD27962),
+      'b' => isDark ? const Color(0xFF85AEE6) : const Color(0xFF658EC8),
+      'g' => isDark ? const Color(0xFFA4CC72) : const Color(0xFF8AB25A),
+      'y' => isDark ? const Color(0xFFE8C47A) : const Color(0xFFD4AC60),
+      _ => _morandiTokenColor('s', isDark),
+    };
+  } else {
+    c1 = _morandiTokenColor('s', isDark);
+    c2 = _morandiTokenColor('k', isDark);
+  }
+
+  final softMix = style == ColorStyle.soft ? 0.22 : 0.0;
+  final neutral = isDark ? const Color(0xFFA6B5CA) : const Color(0xFF8E9DB2);
+  final primary = softMix > 0 ? Color.lerp(c1, neutral, softMix)! : c1;
+  final secondary = softMix > 0 ? Color.lerp(c2, neutral, softMix)! : c2;
+
+  final peakAlpha = switch (style) {
+    ColorStyle.vivid => isDark ? 0.60 : 0.50,
+    ColorStyle.tinted => isDark ? 0.56 : 0.46,
+    ColorStyle.soft => isDark ? 0.46 : 0.38,
+    ColorStyle.monochrome => isDark ? 0.46 : 0.36,
+  };
+
+  return (
+    primary: primary,
+    secondary: secondary,
+    peakAlpha: peakAlpha,
+    innerRim: innerRim,
   );
 }

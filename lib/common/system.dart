@@ -10,6 +10,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' show dirname, join;
 import 'package:prism_ui/banner.dart';
 import 'package:rust_api/rust_api.dart' as rust_api;
 
@@ -322,6 +323,199 @@ class Windows {
       return false;
     }
     return true;
+  }
+
+  bool get isUserAnAdmin {
+    final isUserAnAdmin = _shell32
+        .lookupFunction<Int32 Function(), int Function()>('IsUserAnAdmin');
+    return isUserAnAdmin() != 0;
+  }
+
+  static String _escapeXml(String value) {
+    return value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&apos;');
+  }
+
+  /// Builds the Windows Task Scheduler XML for logon autostart with
+  /// `HighestAvailable` privileges, matching Bettbox's task configuration.
+  @visibleForTesting
+  static String buildAutostartTaskXml({
+    required String taskName,
+    required String executablePath,
+    required String workingDirectory,
+  }) {
+    final escapedTaskName = _escapeXml(taskName);
+    final escapedExecutablePath = _escapeXml(executablePath);
+    final escapedWorkingDirectory = _escapeXml(workingDirectory);
+    return '''<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Launch $escapedTaskName automatically at logon</Description>
+    <URI>\\$escapedTaskName</URI>
+  </RegistrationInfo>
+  <Principals>
+    <Principal id="Author">
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+    </LogonTrigger>
+  </Triggers>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <AllowHardTerminate>false</AllowHardTerminate>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings>
+      <StopOnIdleEnd>false</StopOnIdleEnd>
+      <RestartOnIdle>false</RestartOnIdle>
+    </IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+    <WakeToRun>false</WakeToRun>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>6</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>"$escapedExecutablePath"</Command>
+      <WorkingDirectory>$escapedWorkingDirectory</WorkingDirectory>
+    </Exec>
+  </Actions>
+</Task>''';
+  }
+
+  Future<bool> hasTask(String taskName) async {
+    try {
+      final result = await system.runProcess('schtasks', [
+        '/Query',
+        '/TN',
+        taskName,
+      ]);
+      return result.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _waitForTaskState(
+    String taskName, {
+    required bool expected,
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    const interval = Duration(milliseconds: 150);
+    final stopwatch = Stopwatch()..start();
+    while (true) {
+      if (await hasTask(taskName) == expected) {
+        return true;
+      }
+      final remaining = timeout - stopwatch.elapsed;
+      if (remaining <= Duration.zero) {
+        return false;
+      }
+      await Future.delayed(remaining < interval ? remaining : interval);
+    }
+  }
+
+  Future<bool> registerTask(String taskName) async {
+    final executablePath = Platform.resolvedExecutable;
+    final workingDirectory = dirname(executablePath);
+    final taskXml = buildAutostartTaskXml(
+      taskName: taskName,
+      executablePath: executablePath,
+      workingDirectory: workingDirectory,
+    );
+    final taskFile = File(
+      join(await appPath.tempPath, 'flclash_autostart_task.xml'),
+    );
+    await taskFile.create(recursive: true);
+    await taskFile.writeAsBytes(taskXml.encodeUtf16LeWithBom, flush: true);
+    try {
+      if (isUserAnAdmin) {
+        try {
+          final result = await system.runProcess('schtasks', [
+            '/Create',
+            '/TN',
+            taskName,
+            '/XML',
+            taskFile.path,
+            '/F',
+          ]);
+          if (result.exitCode == 0) {
+            return true;
+          }
+          commonPrint.log(
+            'schtasks /Create failed (${result.exitCode}): ${result.stderr}',
+            logLevel: LogLevel.warning,
+          );
+        } catch (error) {
+          commonPrint.log(
+            'schtasks /Create error: ${compactError(error)}',
+            logLevel: LogLevel.warning,
+          );
+        }
+      }
+      final launched = runas(
+        'schtasks',
+        '/Create /TN "$taskName" /XML "${taskFile.path}" /F',
+        showWindow: false,
+      );
+      if (!launched) {
+        return false;
+      }
+      return await _waitForTaskState(taskName, expected: true);
+    } finally {
+      try {
+        if (await taskFile.exists()) {
+          await taskFile.delete();
+        }
+      } catch (_) {}
+    }
+  }
+
+  Future<bool> unregisterTask(String taskName) async {
+    if (isUserAnAdmin) {
+      try {
+        final result = await system.runProcess('schtasks', [
+          '/Delete',
+          '/TN',
+          taskName,
+          '/F',
+        ]);
+        if (result.exitCode == 0 || !await hasTask(taskName)) {
+          return true;
+        }
+        commonPrint.log(
+          'schtasks /Delete failed (${result.exitCode}): ${result.stderr}',
+          logLevel: LogLevel.warning,
+        );
+      } catch (error) {
+        commonPrint.log(
+          'schtasks /Delete error: ${compactError(error)}',
+          logLevel: LogLevel.warning,
+        );
+      }
+    }
+    final launched = runas(
+      'schtasks',
+      '/Delete /TN "$taskName" /F',
+      showWindow: false,
+    );
+    if (!launched) {
+      return false;
+    }
+    return _waitForTaskState(taskName, expected: false);
   }
 
   /// The installer may be another administrator, so this process names the owner.

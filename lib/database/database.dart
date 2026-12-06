@@ -249,7 +249,16 @@ class Database extends _$Database {
           await _recordMitmConsent();
         }
       }),
-      beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+      beforeOpen: (_) async {
+        await customStatement('PRAGMA foreign_keys = ON');
+        if (!(await _columnsOf(profiles.actualTableName)).contains(
+          profiles.directUpdate.name,
+        )) {
+          await customStatement(
+            'ALTER TABLE profiles ADD COLUMN direct_update INTEGER NOT NULL DEFAULT 0',
+          );
+        }
+      },
     );
   }
 

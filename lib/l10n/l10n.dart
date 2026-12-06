@@ -608,6 +608,12 @@ abstract class AppLocalizations {
   /// **'Auto update'**
   String get autoUpdate;
 
+  /// No description provided for @directUpdate.
+  ///
+  /// In en, this message translates to:
+  /// **'Update via direct connection'**
+  String get directUpdate;
+
   /// No description provided for @autoUpdateInterval.
   ///
   /// In en, this message translates to:

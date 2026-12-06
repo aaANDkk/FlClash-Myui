@@ -577,8 +577,74 @@ void main() {
           tintedScheme,
           ColorStyle.tinted,
         );
-        expect(tintedOverlay.tintVeil.a, greaterThan(0));
-        expect(tintedOverlay.colorMatrix[0], lessThan(0.9));
+        expect(tintedOverlay.tintVeil.a, 0);
+        expect(tintedOverlay.colorMatrix[0], greaterThan(0.92));
+        final cnHalo = countryFlagHaloColors(
+          'CN',
+          vividScheme,
+          ColorStyle.vivid,
+        );
+        expect(cnHalo.colors, hasLength(1));
+        expect(cnHalo.innerRim.a, 0);
+        final jpHalo = countryFlagHaloColors(
+          'JP',
+          vividScheme,
+          ColorStyle.vivid,
+        );
+        expect(jpHalo.colors, hasLength(1));
+        expect(jpHalo.innerRim.a, greaterThan(0));
+        final usHalo = countryFlagHaloColors(
+          'US',
+          tintedScheme,
+          ColorStyle.tinted,
+        );
+        expect(usHalo.colors, hasLength(8));
+        expect(usHalo.innerRim.a, 0);
+        final monoUsHalo = countryFlagHaloColors(
+          'US',
+          monoScheme,
+          ColorStyle.monochrome,
+        );
+        expect(monoUsHalo.colors, hasLength(1));
+        final dualUs = countryFlagDualAuraColors(
+          'US',
+          vividScheme,
+          ColorStyle.vivid,
+        );
+        expect(dualUs.primary, isNot(dualUs.secondary));
+        expect(dualUs.peakAlpha, closeTo(0.50, 0.01));
+        final dualMono = countryFlagDualAuraColors(
+          'US',
+          monoScheme,
+          ColorStyle.monochrome,
+        );
+        expect(dualMono.primary, dualMono.secondary);
+        for (final angle in [
+          0.0,
+          math.pi / 2,
+          math.pi,
+          3 * math.pi / 2,
+          1.23,
+        ]) {
+          final endpoints = countryBadgeGradientEndpoints(angle);
+          Offset rotateAroundCenter(Offset p) {
+            final ux = p.dx - 0.5;
+            final uy = p.dy - 0.5;
+            final cosA = math.cos(angle);
+            final sinA = math.sin(angle);
+            return Offset(
+              0.5 + ux * cosA - uy * sinA,
+              0.5 + ux * sinA + uy * cosA,
+            );
+          }
+
+          final screenFrom = rotateAroundCenter(endpoints.from);
+          final screenTo = rotateAroundCenter(endpoints.to);
+          expect(screenFrom.dx, closeTo(0.14, 1e-9));
+          expect(screenFrom.dy, closeTo(0.14, 1e-9));
+          expect(screenTo.dx, closeTo(0.86, 1e-9));
+          expect(screenTo.dy, closeTo(0.86, 1e-9));
+        }
         final sameToneSeeds = <Color>[
           const Color(0xFF77D5FF),
           const Color(0xFFADCAFF),

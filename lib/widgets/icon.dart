@@ -432,6 +432,16 @@ Future<void> refreshTargetIcons(
       );
 }
 
+void _clearFlutterImageCache() {
+  try {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+  } on FlutterError {
+    // Plain Dart unit tests may run without a Flutter binding initialized.
+  }
+}
+
 Future<void> _refreshTargetIcons(
   Iterable<String> sources, {
   Future<Iterable<String>> Function()? reloadSources,
@@ -451,6 +461,7 @@ Future<void> _refreshTargetIcons(
     }
     cache.clear();
   }
+  _clearFlutterImageCache();
   svg.cache.clear();
   _iconCacheRevision.value++;
   final urls = {...sources, if (reloadSources != null) ...await reloadSources()}
@@ -460,24 +471,37 @@ Future<void> _refreshTargetIcons(
       })
       .toList();
   final pool = TaskPool(maxConcurrentIconLoads);
+  var succeeded = 0;
+  Object? firstError;
+  StackTrace? firstStack;
   await Future.wait([
     for (final url in urls)
       pool.run(() async {
-        final file = await _cacheManager.downloadFile(
-          url,
-          force: true,
-          authHeaders: const {
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache',
-          },
-        );
-        _remoteIcons.put(
-          url,
-          await file.file.readAsBytes(),
-          validTill: file.validTill,
-        );
+        try {
+          final file = await _cacheManager.downloadFile(
+            url,
+            force: true,
+            authHeaders: const {
+              'Cache-Control': 'no-cache',
+              'Pragma': 'no-cache',
+            },
+          );
+          _remoteIcons.put(
+            url,
+            await file.file.readAsBytes(),
+            validTill: file.validTill,
+          );
+          succeeded++;
+        } catch (error, stack) {
+          commonPrint.log('Failed to refresh icon $url: $error');
+          firstError ??= error;
+          firstStack ??= stack;
+        }
       }),
   ]);
+  if (urls.isNotEmpty && succeeded == 0 && firstError != null) {
+    Error.throwWithStackTrace(firstError!, firstStack!);
+  }
 }
 
 typedef _RemoteIconRead = ({Uint8List bytes, DateTime? validTill});
@@ -503,7 +527,11 @@ set readRemoteIcon(Stream<Uint8List> Function(String src)? value) {
 Stream<Uint8List> _loadRemoteIcon(String src) async* {
   final refresh = _refreshingIcons;
   if (refresh != null) {
-    await refresh;
+    try {
+      await refresh;
+    } catch (_) {
+      // A failed global refresh must not stop individual icons from loading.
+    }
   }
   if (_remoteIcons.freshBytes(src) case final bytes?) {
     yield bytes;

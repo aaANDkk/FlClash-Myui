@@ -265,6 +265,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get autoUpdate => 'Автообновление';
 
   @override
+  String get directUpdate => 'Обновлять через прямое подключение';
+
+  @override
   String get autoUpdateInterval => 'Интервал автообновления';
 
   @override

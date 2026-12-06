@@ -108,6 +108,12 @@ class _RecordingCoreHandler extends CoreHandlerInterface {
           'plugin-opts': {'mode': 'websocket'},
         },
       CoreMethod.profileBuild => '/home/responses/1.yaml',
+      CoreMethod.profileDownloadDirect => {
+        'headers': {
+          'content-disposition': ['attachment; filename="demo.yaml"'],
+        },
+        'body': base64Encode(utf8.encode('proxies: []')),
+      },
       CoreMethod.profileBase => {
         'config': {'mode': 'rule', 'rule': null},
         'digest': 'abc',
@@ -913,5 +919,27 @@ void main() {
 
     await handler.clearTrafficStats();
     expect(handler.calls.containsKey(CoreMethod.trafficStatsClear), isTrue);
+  });
+
+  test('direct profile download crosses RPC with headers and bytes', () async {
+    final handler = _RecordingCoreHandler();
+
+    final result = await handler.downloadProfileDirect(
+      url: 'https://example.com/sub',
+      headers: const {'User-Agent': 'FlClash'},
+      skipCertVerify: true,
+      timeout: const Duration(seconds: 30),
+    );
+
+    expect(handler.calls[CoreMethod.profileDownloadDirect], {
+      'url': 'https://example.com/sub',
+      'headers': {'User-Agent': 'FlClash'},
+      'skip-cert-verify': true,
+      'timeout': 30000,
+    });
+    expect(result.headers['content-disposition'], [
+      'attachment; filename="demo.yaml"',
+    ]);
+    expect(utf8.decode(result.body), 'proxies: []');
   });
 }

@@ -74,6 +74,8 @@ class _ProxiesIconStyleViewState extends ConsumerState<ProxiesIconStyleView> {
               for (final group in container.read(groupsProvider))
                 container.read(proxyGroupIconProvider(group.name)),
               for (final rule in container.read(iconRulesProvider)) rule.icon,
+              for (final icon in container.read(profileIconsProvider).values)
+                if (icon.isNotEmpty) icon,
               for (final IconSet set in allSets)
                 if (set.cover.isNotEmpty) set.cover,
             ];

@@ -261,6 +261,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoUpdate => '自动更新';
 
   @override
+  String get directUpdate => '通过直连更新';
+
+  @override
   String get autoUpdateInterval => '自动更新间隔';
 
   @override

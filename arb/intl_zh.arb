@@ -83,6 +83,7 @@
   "profileUrlNullValidationDesc": "请输入配置 URL",
   "profileUrlInvalidValidationDesc": "请输入有效配置 URL",
   "autoUpdate": "自动更新",
+  "directUpdate": "通过直连更新",
   "autoUpdateInterval": "自动更新间隔",
   "profileAutoUpdateIntervalNullValidationDesc": "请输入自动更新间隔时间",
   "profileAutoUpdateIntervalInvalidValidationDesc": "请输入有效间隔时间格式",

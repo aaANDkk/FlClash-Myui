@@ -187,7 +187,12 @@ void main() {
     );
 
     await tester.enterText(interval, '');
-    await tester.tap(find.byType(Switch));
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(FormRow, currentAppLocalizations.autoUpdate),
+        matching: find.byType(Switch),
+      ),
+    );
     await tester.pump();
     await tester.tap(find.byTooltip('Save'));
     await tester.pump();
@@ -196,5 +201,62 @@ void main() {
     final saved = globalState.container.read(profilesProvider).single;
     expect(saved.autoUpdate, isFalse);
     expect(saved.autoUpdateDuration, profile.autoUpdateDuration);
+  });
+
+  testWidgets('direct update switch sits below auto update and persists on save', (
+    tester,
+  ) async {
+    final profile = _urlProfile();
+    await pumpEditProfile(
+      tester,
+      profile: profile,
+      overrides: [
+        profilesProvider.overrideWith(() => TestProfiles([profile])),
+      ],
+    );
+
+    final autoUpdateRow = find.widgetWithText(
+      FormRow,
+      currentAppLocalizations.autoUpdate,
+    );
+    final directUpdateRow = find.widgetWithText(
+      FormRow,
+      currentAppLocalizations.directUpdate,
+    );
+    expect(autoUpdateRow, findsOneWidget);
+    expect(directUpdateRow, findsOneWidget);
+    expect(
+      tester.getTopLeft(directUpdateRow).dy,
+      greaterThan(tester.getTopLeft(autoUpdateRow).dy),
+    );
+
+    await tester.tap(
+      find.descendant(of: directUpdateRow, matching: find.byType(Switch)),
+    );
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save'));
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    final saved = globalState.container.read(profilesProvider).single;
+    expect(saved.directUpdate, isTrue);
+  });
+
+  testWidgets('direct update switch is hidden for local file profiles', (
+    tester,
+  ) async {
+    final profile = Profile.normal(label: 'local');
+    await pumpEditProfile(
+      tester,
+      profile: profile,
+      overrides: [
+        profilesProvider.overrideWith(() => TestProfiles([profile])),
+      ],
+    );
+
+    expect(
+      find.widgetWithText(FormRow, currentAppLocalizations.directUpdate),
+      findsNothing,
+    );
   });
 }

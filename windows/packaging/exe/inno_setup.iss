@@ -105,8 +105,11 @@ procedure RemoveUserRegistrations;
 var
   Schemes: TArrayOfString;
   Value: String;
+  ResultCode: Integer;
   i: Integer;
 begin
+  Exec('schtasks.exe', '/Delete /TN "{{DISPLAY_NAME}}" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
   if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{{DISPLAY_NAME}}', Value) and PointsIntoApp(Value) then
   begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{{DISPLAY_NAME}}');

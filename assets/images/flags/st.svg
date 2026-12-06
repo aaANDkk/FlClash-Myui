@@ -1,1 +1,27 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><mask id="a"><circle cx="256" cy="256" r="256" fill="#fff"/></mask><g mask="url(#a)"><path fill="#6da544" d="M0 0h512v167l-52.6 83.8L512 345v167H0l72-264.3z"/><path fill="#ffda44" d="M114.9 166.9H512v178H114.9z"/><path fill="#d80027" d="M0 0v512l256-256z"/><path fill="#333" d="m325 211.5 11.1 34H372l-29 21 11.1 34-29-21-28.9 21 11-34-28.8-21H314zm111.4 0 11 34h35.8l-29 21 11.1 34-29-21-28.9 21 11.1-34-29-21h35.8z"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 140 140" width="140" height="140"><title>圣多美和普林西比</title><defs><clipPath id="cf-clip" clipPathUnits="userSpaceOnUse"><circle cx="72" cy="72" r="70" /></clipPath><linearGradient id="st-green" x1="72" y1="21.47450" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#35C879" /><stop offset="1" stop-color="#008344" /></linearGradient>
+<linearGradient id="st-yellow" x1="72" y1="50.20212" x2="72" y2="93.34593" gradientUnits="userSpaceOnUse"><stop stop-color="#FFDD3D" /><stop offset="1" stop-color="#F7BE00" /></linearGradient>
+<linearGradient id="st-red" x1="72" y1="21.47450" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#FF3F3E" /><stop offset="1" stop-color="#C00405" /></linearGradient>
+<linearGradient id="st-black" x1="72" y1="21.47450" x2="72" y2="122.05260" gradientUnits="userSpaceOnUse"><stop stop-color="#3D3838" /><stop offset="1" stop-color="#181616" /></linearGradient></defs><g clip-path="url(#cf-clip)"><g transform="translate(0.1702 -28.6050) scale(1.00059 1.40190)"><path d="M 1.329 21.4745 h 140.9162 v 100.5781 h -140.9162 Z" fill="url(#st-green)" stroke="url(#st-green)" stroke-width="0.6" stroke-linejoin="round" />
+<path d="M 1.329 50.0 h 140.9162 v 43.5 h -140.9162 Z" fill="url(#st-yellow)" stroke="url(#st-yellow)" stroke-width="0.6" stroke-linejoin="round" />
+<path d="M 1.329 21.4745 v 100.5781 l 52.8436 -50.2891 Z" fill="url(#st-red)" stroke="url(#st-red)" stroke-width="0.6" stroke-linejoin="round" />
+</g><g transform="translate(-4.3935 -1.3772) scale(1.02000)"><path d="M 78.74484,57.39513 L 74.07921,71.06031 l 7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 78.74484,57.39513 L 83.41047,71.06031 l -7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 93.10416,67.32346 L 78.00587,67.32346 l 0,7.18421" fill="url(#st-black)" />
+<path d="M 93.10416,67.32346 L 80.88939,75.76901 l -4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 87.61939,83.38785 L 82.95376,69.72267 l -7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 87.61939,83.38785 L 75.40462,74.9423 l 4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 69.87029,83.38785 L 82.08506,74.9423 l -4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 69.87029,83.38785 L 74.53591,69.72267 l 7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 64.38551,67.32346 L 76.60028,75.76901 l 4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 64.38551,67.32346 L 79.4838,67.32346 l 0,7.18421" fill="url(#st-black)" />
+<path d="M 117.67294,57.39513 L 113.00731,71.06031 l 7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 117.67294,57.39513 L 122.33857,71.06031 l -7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 132.03226,67.32346 L 116.93397,67.32346 l 0,7.18421" fill="url(#st-black)" />
+<path d="M 132.03226,67.32346 L 119.81749,75.76901 l -4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 126.54749,83.38785 L 121.88186,69.72267 l -7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 126.54749,83.38785 L 114.33272,74.9423 l 4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 108.79839,83.38785 L 121.01316,74.9423 l -4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 108.79839,83.38785 L 113.46401,69.72267 l 7.17966,2.22004" fill="url(#st-black)" />
+<path d="M 103.31361,67.32346 L 115.52838,75.76901 l 4.43728,-5.81215" fill="url(#st-black)" />
+<path d="M 103.31361,67.32346 L 118.4119,67.32346 l 0,7.18421" fill="url(#st-black)" />
+</g></g></svg>

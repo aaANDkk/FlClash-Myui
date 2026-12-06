@@ -33,6 +33,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   late final TextEditingController _ageSecretKeyController;
   late final TextEditingController _autoUpdateDurationController;
   late bool _autoUpdate;
+  late bool _directUpdate;
   Uint8List? _editedData;
   bool _attempted = false;
   final _fileInfoNotifier = ValueNotifier<FileInfo?>(null);
@@ -48,6 +49,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       text: widget.profile.ageSecretKey,
     );
     _autoUpdate = widget.profile.autoUpdate;
+    _directUpdate = widget.profile.directUpdate;
     _autoUpdateDurationController = TextEditingController(
       text: widget.profile.autoUpdateDuration.inMinutes.toString(),
     );
@@ -132,6 +134,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       ageSecretKey: _ageSecretKeyController.text.trim(),
       label: _labelController.text,
       autoUpdate: _autoUpdate,
+      directUpdate: _directUpdate,
       autoUpdateDuration: interval != null && interval > 0
           ? Duration(minutes: interval)
           : current.autoUpdateDuration,
@@ -183,6 +186,13 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     if (_autoUpdate == value) return;
     setState(() {
       _autoUpdate = value;
+    });
+  }
+
+  void _setDirectUpdate(bool value) {
+    if (_directUpdate == value) return;
+    setState(() {
+      _directUpdate = value;
     });
   }
 
@@ -332,6 +342,14 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
                 invalid: issue?.field == _ProfileField.autoUpdateInterval,
                 onChanged: _handleChanged,
               ),
+            FormRow(
+              title: appLocalizations.directUpdate,
+              onPressed: () => _setDirectUpdate(!_directUpdate),
+              trailing: Switch(
+                value: _directUpdate,
+                onChanged: _setDirectUpdate,
+              ),
+            ),
           ],
         ),
       generateSection(

@@ -30,7 +30,7 @@ class _MockIconCache extends Mock implements CacheManager {}
 class _MockFileService extends Mock implements FileService {}
 
 class _FakeFileServiceResponse implements FileServiceResponse {
-  _FakeFileServiceResponse(this.validTill);
+  _FakeFileServiceResponse(this.validTill, {this.statusCode = 200});
 
   @override
   Stream<List<int>> get content => const Stream.empty();
@@ -39,7 +39,7 @@ class _FakeFileServiceResponse implements FileServiceResponse {
   int? get contentLength => 0;
 
   @override
-  int get statusCode => 200;
+  final int statusCode;
 
   @override
   final DateTime validTill;
@@ -88,6 +88,113 @@ void main() {
       );
       expect(
         longRes.validTill.isAfter(now.add(const Duration(days: 29))),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'IconFileService fresh refresh skips 7-day floor, busts cache, and falls '
+    'back to bare URL on 4xx',
+    () async {
+      final inner = _MockFileService();
+      final service = IconFileService(
+        inner: inner,
+        minCacheDuration: const Duration(days: 7),
+      );
+      final now = DateTime.now();
+      final shortExpiry = now.add(const Duration(minutes: 5));
+      final requested = <String>[];
+
+      when(
+        () => inner.get(any(), headers: any(named: 'headers')),
+      ).thenAnswer((call) async {
+        final url = call.positionalArguments.first as String;
+        requested.add(url);
+        final headers = call.namedArguments[#headers] as Map<String, String>?;
+        expect(headers?['Cache-Control'], 'no-cache, no-store, max-age=0');
+        expect(headers?['Pragma'], 'no-cache');
+        if (url.contains('?_r=')) {
+          return _FakeFileServiceResponse(shortExpiry, statusCode: 403);
+        }
+        return _FakeFileServiceResponse(shortExpiry);
+      });
+
+      final res = await service.get(
+        'https://example.com/icon.svg',
+        headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+      );
+
+      expect(res.statusCode, 200);
+      expect(res.validTill, shortExpiry);
+      expect(requested, hasLength(2));
+      expect(requested.first, startsWith('https://example.com/icon.svg?_r='));
+      expect(requested.last, 'https://example.com/icon.svg');
+    },
+  );
+
+  test(
+    'IconFileService purges jsDelivr and prefers GitHub raw on fresh refresh, '
+    'falling back to jsDelivr if raw fails',
+    () async {
+      final inner = _MockFileService();
+      final service = IconFileService(
+        inner: inner,
+        minCacheDuration: const Duration(days: 7),
+      );
+      final now = DateTime.now();
+      final shortExpiry = now.add(const Duration(minutes: 5));
+      final requested = <String>[];
+      var failRaw = false;
+
+      when(
+        () => inner.get(any(), headers: any(named: 'headers')),
+      ).thenAnswer((call) async {
+        final url = call.positionalArguments.first as String;
+        requested.add(url);
+        if (url.startsWith('https://raw.githubusercontent.com/') && failRaw) {
+          return _FakeFileServiceResponse(shortExpiry, statusCode: 404);
+        }
+        return _FakeFileServiceResponse(shortExpiry);
+      });
+
+      const jsDelivrUrl =
+          'https://fastly.jsdelivr.net/gh/aaANDkk/Qure_Style_SVG@main/icon/svg/common/ShouHouWangLuo(2).svg';
+
+      final firstRes = await service.get(
+        jsDelivrUrl,
+        headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+      );
+      expect(firstRes.statusCode, 200);
+      expect(
+        firstRes.validTill.isAfter(now.add(const Duration(days: 6))),
+        isTrue,
+      );
+      expect(
+        requested,
+        contains(
+          'https://purge.jsdelivr.net/gh/aaANDkk/Qure_Style_SVG@main/icon/svg/common/ShouHouWangLuo(2).svg',
+        ),
+      );
+      expect(
+        requested.any(
+          (url) => url.startsWith(
+            'https://raw.githubusercontent.com/aaANDkk/Qure_Style_SVG/main/icon/svg/common/ShouHouWangLuo(2).svg?_r=',
+          ),
+        ),
+        isTrue,
+      );
+
+      requested.clear();
+      failRaw = true;
+
+      final fallbackRes = await service.get(
+        jsDelivrUrl,
+        headers: const {'Cache-Control': 'no-cache', 'Pragma': 'no-cache'},
+      );
+      expect(fallbackRes.statusCode, 200);
+      expect(
+        requested.any((url) => url.startsWith('$jsDelivrUrl?_r=')),
         isTrue,
       );
     },
@@ -259,6 +366,40 @@ void main() {
     await refreshTargetIcons([]);
     verify(manager.emptyCache).called(2);
   });
+
+  test(
+    'a single failing icon URL does not abort refreshing healthy icons',
+    () async {
+      final manager = _MockIconCache();
+      final file = MemoryFileSystem().file('/healthy.png')
+        ..writeAsBytesSync(_onePixelPng);
+      final refreshed = <String>[];
+      when(manager.emptyCache).thenAnswer((_) async {});
+      when(
+        () => manager.downloadFile(
+          any(),
+          force: true,
+          authHeaders: any(named: 'authHeaders'),
+        ),
+      ).thenAnswer((call) async {
+        final url = call.positionalArguments.first as String;
+        if (url.endsWith('/broken.svg')) {
+          throw StateError('404');
+        }
+        refreshed.add(url);
+        return FileInfo(file, FileSource.Online, DateTime.now(), url);
+      });
+      targetIconCacheManager = manager;
+      addTearDown(() => targetIconCacheManager = null);
+
+      await refreshTargetIcons([
+        'https://example.com/broken.svg',
+        'https://example.com/healthy.png',
+      ]);
+
+      expect(refreshed, ['https://example.com/healthy.png']);
+    },
+  );
 
   testWidgets('icon style refresh button spins like traffic stats instead of '
       'greying out while refreshing', (tester) async {

@@ -127,7 +127,10 @@ class _IconSetsViewState extends ConsumerState<IconSetsView> {
           glyph: AppGlyphs.sync,
           label: appLocalizations.sync,
           onPressed: () {
-            _run(() => _iconSetsAction.sync(iconSet), title: iconSet.name);
+            _run(
+              () => _iconSetsAction.sync(iconSet, fresh: true),
+              title: iconSet.name,
+            );
           },
         ),
         PopupMenuItem(
@@ -145,7 +148,10 @@ class _IconSetsViewState extends ConsumerState<IconSetsView> {
           glyph: AppGlyphs.sync,
           label: appLocalizations.sync,
           onPressed: () {
-            _run(() => _iconSetsAction.sync(iconSet), title: iconSet.name);
+            _run(
+              () => _iconSetsAction.sync(iconSet, fresh: true),
+              title: iconSet.name,
+            );
           },
         ),
       PopupMenuItem(

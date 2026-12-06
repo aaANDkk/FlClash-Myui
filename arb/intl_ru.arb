@@ -83,6 +83,7 @@
   "profileUrlNullValidationDesc": "Введите URL профиля",
   "profileUrlInvalidValidationDesc": "Введите корректный URL профиля",
   "autoUpdate": "Автообновление",
+  "directUpdate": "Обновлять через прямое подключение",
   "autoUpdateInterval": "Интервал автообновления",
   "profileAutoUpdateIntervalNullValidationDesc": "Введите интервал автообновления",
   "profileAutoUpdateIntervalInvalidValidationDesc": "Введите корректный интервал",
