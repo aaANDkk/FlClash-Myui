@@ -9,6 +9,7 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -237,70 +238,50 @@ class ProxyCard extends ConsumerWidget {
         final delayText = _DelayText(
           proxy: proxy,
           testUrl: testUrl,
-          alignment: isLoose ? Alignment.centerLeft : Alignment.centerRight,
+          alignment: Alignment.centerRight,
         );
-        final typeStyle = AppTextStyle.footnote
+        final typeStyle = AppTextStyle.caption2
             .of(context)
             .copyWith(
               overflow: TextOverflow.ellipsis,
               color: colorScheme.onSurface.opacity80,
             );
+        final footerRow = SizedBox(
+          height: measure.textHeight(AppTextStyle.footnote),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Flexible(
+                child: _ProtocolMultiplierPill(
+                  protocol: TooltipText(
+                    text: Text(
+                      proxy.type,
+                      maxLines: 1,
+                      style: typeStyle,
+                    ),
+                  ),
+                  multiplier: multiplier,
+                ),
+              ),
+              const SizedBox(width: 4),
+              delayText,
+            ],
+          ),
+        );
         final details = isLoose
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SizedBox(
                     height: measure.textHeight(AppTextStyle.footnote),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        if (multiplier.hasBadge) ...[
-                          _MultiplierBadge(info: multiplier),
-                          const SizedBox(width: 5),
-                        ],
-                        Expanded(
-                          child: _ProxyDesc(proxy: proxy, style: typeStyle),
-                        ),
-                      ],
-                    ),
+                    child: isGroup ? _GroupSelectedNode(proxy: proxy) : null,
                   ),
                   const SizedBox(height: 6),
-                  delayText,
+                  footerRow,
                 ],
               )
-            : SizedBox(
-                height: measure.textHeight(AppTextStyle.footnote),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      flex: 1,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          if (multiplier.hasBadge) ...[
-                            _MultiplierBadge(info: multiplier),
-                            const SizedBox(width: 5),
-                          ],
-                          Flexible(
-                            child: TooltipText(
-                              text: Text(
-                                proxy.type,
-                                maxLines: 1,
-                                style: typeStyle,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    delayText,
-                  ],
-                ),
-              );
+            : footerRow;
         final showTint = inUse;
         return ContextMenuRegion(
           menuItems: _menuItems(
@@ -351,73 +332,220 @@ class ProxyCard extends ConsumerWidget {
   }
 }
 
-class _MultiplierBadge extends StatelessWidget {
-  const _MultiplierBadge({required this.info});
+/// Borderless two-tone split-pill (`caption2` 11sp, 17dp height) fusing the
+/// protocol label (flush-left) with an optional semantic-tinted multiplier cap.
+/// Outer rounded edges keep `TonalChip`'s 6dp breathing room while the straight
+/// center seam uses 5dp for optical balance.
+class _ProtocolMultiplierPill extends StatelessWidget {
+  const _ProtocolMultiplierPill({
+    required this.protocol,
+    required this.multiplier,
+  });
 
-  final ProxyMultiplierInfo info;
+  final Widget protocol;
+  final ProxyMultiplierInfo multiplier;
 
   @override
   Widget build(BuildContext context) {
-    final tier = info.tier;
-    if (tier == null) return const SizedBox.shrink();
     final colorScheme = context.colorScheme;
     final isDark = colorScheme.brightness == Brightness.dark;
-    final (Color bg, Color fg) = switch (tier) {
-      ProxyMultiplierTier.free => isDark
-          ? (const Color(0x2E38BDF8), const Color(0xFF7DD3FC))
-          : (const Color(0x240EA5E9), const Color(0xFF0369A1)),
-      ProxyMultiplierTier.low => isDark
-          ? (const Color(0x2E34D399), const Color(0xFF6EE7B7))
-          : (const Color(0x2410B981), const Color(0xFF047857)),
-      ProxyMultiplierTier.normal => isDark
-          ? (
-              colorScheme.onSurface.withValues(alpha: 0.11),
-              colorScheme.onSurface.withValues(alpha: 0.65),
-            )
-          : (
-              colorScheme.onSurface.withValues(alpha: 0.08),
-              colorScheme.onSurface.withValues(alpha: 0.62),
+    final pillHeight =
+        globalState.measure.textHeight(AppTextStyle.caption2) + 4;
+    final protoBg = colorScheme.onSurface.withValues(
+      alpha: isDark ? 0.105 : 0.075,
+    );
+    final tier = multiplier.tier;
+    final (Color bg, Color fg)? rateColors = tier == null
+        ? null
+        : switch (tier) {
+            ProxyMultiplierTier.free => isDark
+                ? (const Color(0x4538BDF8), const Color(0xFF7DD3FC))
+                : (const Color(0x360EA5E9), const Color(0xFF0369A1)),
+            ProxyMultiplierTier.low => isDark
+                ? (const Color(0x4534D399), const Color(0xFF6EE7B7))
+                : (const Color(0x3610B981), const Color(0xFF047857)),
+            ProxyMultiplierTier.normal => isDark
+                ? (
+                    colorScheme.onSurface.withValues(alpha: 0.17),
+                    colorScheme.onSurface.withValues(alpha: 0.66),
+                  )
+                : (
+                    colorScheme.onSurface.withValues(alpha: 0.135),
+                    colorScheme.onSurface.withValues(alpha: 0.62),
+                  ),
+            ProxyMultiplierTier.elevated => isDark
+                ? (const Color(0x47FBBF24), const Color(0xFFFCD34D))
+                : (const Color(0x3DF59E0B), const Color(0xFFB45309)),
+            ProxyMultiplierTier.high => isDark
+                ? (const Color(0x4AF87171), const Color(0xFFFCA5A5))
+                : (const Color(0x38EF4444), const Color(0xFFB91C1C)),
+          };
+    final protoPadding = rateColors != null
+        ? const EdgeInsets.only(left: 6, right: 5)
+        : const EdgeInsets.symmetric(horizontal: 6);
+    return SizedBox(
+      height: pillHeight,
+      child: ClipPath(
+        clipper: const ShapeBorderClipper(shape: AppShape.sm),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(
+              child: ColoredBox(
+                color: protoBg,
+                child: Padding(
+                  padding: protoPadding,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: 1,
+                    child: _CapCentered(
+                      fontSize: AppTextStyle.caption2.size,
+                      child: protocol,
+                    ),
+                  ),
+                ),
+              ),
             ),
-      ProxyMultiplierTier.elevated => isDark
-          ? (const Color(0x2EFBBF24), const Color(0xFFFCD34D))
-          : (const Color(0x29F59E0B), const Color(0xFFB45309)),
-      ProxyMultiplierTier.high => isDark
-          ? (const Color(0x33F87171), const Color(0xFFFCA5A5))
-          : (const Color(0x24EF4444), const Color(0xFFB91C1C)),
-    };
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: TonalChip(
-        label: info.badgeLabel,
-        color: bg,
-        foregroundColor: fg,
+            if (rateColors != null)
+              ColoredBox(
+                color: rateColors.$1,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 5, right: 6),
+                  child: Align(
+                    alignment: Alignment.center,
+                    widthFactor: 1,
+                    child: _CapCentered(
+                      fontSize: AppTextStyle.caption2.size,
+                      child: Text(
+                        multiplier.badgeLabel,
+                        maxLines: 1,
+                        style: AppTextStyle.caption2
+                            .of(context, emphasized: true)
+                            .toTabular
+                            .copyWith(color: rateColors.$2),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _ProxyDesc extends ConsumerWidget {
-  const _ProxyDesc({required this.proxy, required this.style});
+/// Aligns single-line text optically to the same horizontal cap-height midline
+/// as prism_ui's `TonalChip`.
+class _CapCentered extends SingleChildRenderObjectWidget {
+  static const _capHeightPerEm = 0.7;
+
+  final double fontSize;
+
+  const _CapCentered({required this.fontSize, required super.child});
+
+  double _capHeight(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(fontSize) * _capHeightPerEm;
+
+  @override
+  _RenderCapCentered createRenderObject(BuildContext context) =>
+      _RenderCapCentered(_capHeight(context));
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCapCentered renderObject,
+  ) {
+    renderObject.capHeight = _capHeight(context);
+  }
+}
+
+class _RenderCapCentered extends RenderShiftedBox {
+  _RenderCapCentered(this._capHeight) : super(null);
+
+  double _capHeight;
+
+  set capHeight(double value) {
+    if (_capHeight == value) {
+      return;
+    }
+    _capHeight = value;
+    markNeedsLayout();
+  }
+
+  double _shift(Size size, double alphabeticBaseline) =>
+      (size.height + _capHeight) / 2 - alphabeticBaseline;
+
+  @override
+  Size computeDryLayout(covariant BoxConstraints constraints) =>
+      child?.getDryLayout(constraints) ?? constraints.smallest;
+
+  @override
+  double? computeDryBaseline(
+    covariant BoxConstraints constraints,
+    TextBaseline baseline,
+  ) {
+    final child = this.child;
+    if (child == null) {
+      return null;
+    }
+    final alphabetic = child.getDryBaseline(
+      constraints,
+      TextBaseline.alphabetic,
+    );
+    final result = child.getDryBaseline(constraints, baseline);
+    if (alphabetic == null || result == null) {
+      return null;
+    }
+    return result + _shift(child.getDryLayout(constraints), alphabetic);
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    if (child == null) {
+      size = constraints.smallest;
+      return;
+    }
+    child.layout(constraints, parentUsesSize: true);
+    size = child.size;
+    final baseline = child.getDistanceToBaseline(TextBaseline.alphabetic);
+    (child.parentData! as BoxParentData).offset = Offset(
+      0,
+      baseline == null ? 0 : _shift(size, baseline),
+    );
+  }
+}
+
+class _GroupSelectedNode extends ConsumerWidget {
+  const _GroupSelectedNode({required this.proxy});
 
   final Proxy proxy;
-  final TextStyle style;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isGroup = GroupType.values.any((type) => type.name == proxy.type);
-    final nodeName = isGroup
-        ? ref.watch(
-            realSelectedProxyStateProvider(
-              proxy.name,
-            ).select((state) => state.proxyName),
-          )
-        : proxy.name;
-    return EmojiText(
-      nodeName == proxy.name ? proxy.type : '${proxy.type}($nodeName)',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: style,
+    final nodeName = ref.watch(
+      realSelectedProxyStateProvider(
+        proxy.name,
+      ).select((state) => state.proxyName),
+    );
+    if (nodeName.isEmpty || nodeName == proxy.name) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Opacity(
+        opacity: 0.62,
+        child: EmojiText(
+          nodeName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyle.caption1
+              .of(context)
+              .copyWith(color: context.colorScheme.onSurface),
+        ),
+      ),
     );
   }
 }
@@ -526,6 +654,7 @@ class _DelayTextState extends ConsumerState<_DelayText> {
             alignment: widget.alignment,
             child: phase != null || delay == null
                 ? SizedBox(
+                    key: const ValueKey('phase'),
                     height: slot,
                     width: slot,
                     child: _withFocusRing(context, switch (phase) {
@@ -545,21 +674,40 @@ class _DelayTextState extends ConsumerState<_DelayText> {
                       ),
                     }),
                   )
-                : GestureDetector(
-                    onTap: _handleTestCurrentDelay,
-                    child: _withFocusRing(
-                      context,
-                      Text(
-                        delay > 0
-                            ? '$delay ms'
-                            : delayFailureText(delay, context.appLocalizations),
-                        maxLines: 1,
-                        style: AppTextStyle.caption2
-                            .of(context, emphasized: true)
-                            .copyWith(
-                              overflow: TextOverflow.ellipsis,
-                              color: context.colorScheme.delayColor(delay),
+                : SizedBox(
+                    key: const ValueKey('delay'),
+                    height: slot,
+                    child: Align(
+                      alignment: widget.alignment,
+                      widthFactor: 1,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _handleTestCurrentDelay,
+                        child: _withFocusRing(
+                          context,
+                          _CapCentered(
+                            fontSize: AppTextStyle.caption2.size,
+                            child: Text(
+                              delay > 0
+                                  ? '$delay ms'
+                                  : delayFailureText(
+                                      delay,
+                                      context.appLocalizations,
+                                    ),
+                              maxLines: 1,
+                              style: AppTextStyle.caption2
+                                  .of(context, emphasized: true)
+                                  .toTabular
+                                  .copyWith(
+                                    height: 15 / 11,
+                                    overflow: TextOverflow.ellipsis,
+                                    color: context.colorScheme.delayColor(
+                                      delay,
+                                    ),
+                                  ),
                             ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
