@@ -59,6 +59,7 @@ class ExpireChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    PageActivityScope.isActiveOf(context);
     final colorScheme = context.colorScheme;
     return TitleChip(
       label: expire.show,

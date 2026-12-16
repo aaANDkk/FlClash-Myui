@@ -2,6 +2,7 @@ import 'dart:ui' show Brightness, Color;
 
 import 'package:fl_clash/common/provider_reader.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:flutter/widgets.dart' show BuildContext;
 
 abstract interface class WindowPort {
   Future<WindowProps?> captureNormalGeometry(WindowProps current);
@@ -26,6 +27,8 @@ abstract interface class WindowPort {
 }
 
 abstract interface class TrayPort {
+  bool get listsGroups;
+
   Future<void> shutdown();
 
   Future<void> update({
@@ -40,9 +43,15 @@ abstract interface class NavigationPort {
     bool openLogs,
     bool hasProxies,
     bool capturing,
+    bool trafficStatistics,
   });
+
+  Future<void> editProfile(BuildContext context, Profile profile);
 }
+
+typedef LogPort = void Function(Log log);
 
 WindowPort? windowPort;
 TrayPort? trayPort;
 NavigationPort? navigationPort;
+LogPort? logPort;

@@ -2,12 +2,56 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:fl_clash/common/boot_record.dart';
-import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/future.dart';
+import 'package:fl_clash/common/print.dart';
+import 'package:fl_clash/common/string.dart';
 import 'package:fl_clash/common/system_dns.dart';
+import 'package:fl_clash/common/task.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+enum AppliedConfigKind { none, emptyFallback, valid }
+
+@immutable
+class AppliedConfigMark {
+  final AppliedConfigKind kind;
+  final String? md5;
+
+  const AppliedConfigMark.none() : kind = AppliedConfigKind.none, md5 = null;
+
+  const AppliedConfigMark.emptyFallback()
+    : kind = AppliedConfigKind.emptyFallback,
+      md5 = null;
+
+  const AppliedConfigMark.valid(String this.md5)
+    : assert(md5 != ''),
+      kind = AppliedConfigKind.valid;
+
+  factory AppliedConfigMark.fromStored(String? raw) => switch (raw) {
+    null => const AppliedConfigMark.none(),
+    '' => const AppliedConfigMark.emptyFallback(),
+    final md5 => AppliedConfigMark.valid(md5),
+  };
+
+  bool get isEmptyFallback => kind == AppliedConfigKind.emptyFallback;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppliedConfigMark && other.kind == kind && other.md5 == md5;
+
+  @override
+  int get hashCode => Object.hash(kind, md5);
+
+  @override
+  String toString() => switch (kind) {
+    AppliedConfigKind.none => 'AppliedConfigMark.none()',
+    AppliedConfigKind.emptyFallback => 'AppliedConfigMark.emptyFallback()',
+    AppliedConfigKind.valid => 'AppliedConfigMark.valid($md5)',
+  };
+}
 
 class Preferences {
   static Preferences? _instance;
@@ -61,20 +105,41 @@ class Preferences {
     await preferences?.setString('sharedState', json.encode(shareState));
   }
 
-  /// The md5 of the config.yaml the Core last accepted, which is also what
+  /// The state of the config.yaml the Core last accepted, which is also what
   /// the Android service applies when it starts without Flutter.
-  Future<String?> getAppliedConfigMd5() async {
+  Future<AppliedConfigMark> getAppliedConfigMark() async {
     final preferences = await _store.value;
-    return preferences?.getString(appliedConfigMd5Key);
+    return AppliedConfigMark.fromStored(
+      preferences?.getString(appliedConfigMd5Key),
+    );
   }
 
-  Future<void> saveAppliedConfigMd5(String? md5) async {
+  Future<void> saveAppliedConfigMark(AppliedConfigMark mark) async {
     final preferences = await _store.value;
-    if (md5 == null) {
-      await preferences?.remove(appliedConfigMd5Key);
-    } else {
-      await preferences?.setString(appliedConfigMd5Key, md5);
+    final raw = switch (mark.kind) {
+      AppliedConfigKind.none => null,
+      AppliedConfigKind.emptyFallback => '',
+      AppliedConfigKind.valid => mark.md5,
+    };
+    final saved = raw == null
+        ? await preferences?.remove(appliedConfigMd5Key)
+        : await preferences?.setString(appliedConfigMd5Key, raw);
+    if (saved == false) {
+      throw StateError('Could not save the applied config mark');
     }
+  }
+
+  /// Stored apart from the config, so a backup never carries it and a
+  /// restored install makes its own.
+  Future<String> getHostCredential() async {
+    final preferences = await _store.value;
+    final stored = preferences?.getString(hostCredentialKey);
+    if (stored != null && stored.isNotEmpty) {
+      return stored;
+    }
+    final created = '${generateRandomSecret(16)}:${generateRandomSecret(32)}';
+    await preferences?.setString(hostCredentialKey, created);
+    return created;
   }
 
   Future<ConfigCounts?> getAppliedConfigCounts() async {
@@ -152,14 +217,6 @@ class Preferences {
       );
       return;
     }
-  }
-
-  Future<Config?> getConfig() async {
-    final configMap = await getConfigMap();
-    if (configMap == null) {
-      return null;
-    }
-    return Config.fromJson(configMap);
   }
 
   Future<bool> saveConfig(Config config) async {
@@ -253,6 +310,16 @@ class Preferences {
   Future<void> setProfileIcons(String value) async {
     final sharedPreferencesIns = await _store.value;
     await sharedPreferencesIns?.setString(profileIconsKey, value);
+  }
+
+  Future<String?> getProfileProviderUsages() async {
+    final sharedPreferencesIns = await _store.value;
+    return sharedPreferencesIns?.getString('profile_provider_usages');
+  }
+
+  Future<void> setProfileProviderUsages(String value) async {
+    final sharedPreferencesIns = await _store.value;
+    await sharedPreferencesIns?.setString('profile_provider_usages', value);
   }
 
   Future<void> clearPreferences() async {

@@ -4,6 +4,7 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/dashboard/widgets/outbound_mode.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -15,9 +16,9 @@ Glyph _glyphOf(HotAction action) {
     HotAction.start => AppGlyphs.playPause(0),
     HotAction.exit => AppGlyphs.close,
     HotAction.mode => AppGlyphs.split,
-    HotAction.ruleMode => AppGlyphs.rules,
-    HotAction.globalMode => AppGlyphs.language,
-    HotAction.directMode => AppGlyphs.target,
+    HotAction.ruleMode => outboundModeGlyphOf(Mode.rule),
+    HotAction.globalMode => outboundModeGlyphOf(Mode.global),
+    HotAction.directMode => outboundModeGlyphOf(Mode.direct),
     HotAction.proxy => AppGlyphs.shuffle,
     HotAction.tun => AppGlyphs.vpn,
     HotAction.copyEnv => AppGlyphs.code,

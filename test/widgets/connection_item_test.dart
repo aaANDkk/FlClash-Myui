@@ -37,7 +37,7 @@ TrackerInfo _tracker({
   List<String> chains = const [],
 }) {
   return TrackerInfo(
-    id: '1',
+    id: 1,
     start: DateTime(2026, 1, 1, 10, 30),
     metadata: Metadata(
       network: 'tcp',
@@ -419,7 +419,7 @@ void main() {
     expect(topOf('DOMAIN-SUFFIX,example.com'), lessThan(topOf('Auto')));
     expect(topOf('Auto'), lessThan(topOf('Tokyo 01')));
     expect(findRecordLine('Proxy group [URLTest]'), findsOneWidget);
-    expect(findRecordLine('Proxy Node [Trojan]'), findsOneWidget);
+    expect(findRecordLine('Node [Trojan]'), findsOneWidget);
     expect(find.text('38 ms'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

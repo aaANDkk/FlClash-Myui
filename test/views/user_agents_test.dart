@@ -121,6 +121,9 @@ void main() {
 
     await tester.tap(find.byTooltip(currentAppLocalizations.add));
     await tester.pumpAndSettle();
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
     await submitInput(tester, '  CustomUA/1.0  ');
 
     expect(saved(), [...defaultUserAgents, 'CustomUA/1.0']);

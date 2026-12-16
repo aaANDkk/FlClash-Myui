@@ -18,20 +18,23 @@ int _compare(String a, String b) {
 }
 
 void main() {
-  test('release builds pin a Flutter whose Linux engine draws without '
-      'glBlitFramebuffer in place', () {
+  test('release builds pin a Flutter that draws Linux windows in place and '
+      'AOT-compiles the app', () {
     final workflow =
         loadYaml(File('.github/workflows/build.yaml').readAsStringSync())
             as YamlMap;
     final pinned = (workflow['env'] as YamlMap)['FLUTTER_VERSION'] as String;
 
     expect(
-      _compare(pinned, '3.50.1'),
+      _compare(pinned, '3.50.2'),
       greaterThanOrEqualTo(0),
       reason:
           'Flutter 3.50.0 shifts the Linux window content by half its size '
           'on drivers without glBlitFramebuffer, all NVIDIA ones included '
-          '(flutter/flutter#195885, fixed in 3.50.1)',
+          '(flutter/flutter#195885, fixed in 3.50.1), and Dart 3.14.0 in '
+          '3.50.0 and 3.50.1 stops AOT compilation of '
+          '_SetupConfigApplier.apply with linearscan.cc "unreachable code" '
+          '(fixed by Dart 3.14.2 in 3.50.2)',
     );
   });
 }

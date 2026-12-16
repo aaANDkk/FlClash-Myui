@@ -8,14 +8,12 @@ const kTabScrollDuration = Duration(milliseconds: 300);
 class TabController extends ChangeNotifier {
   TabController({
     int initialIndex = 0,
-    Duration? animationDuration,
     required this.length,
     required TickerProvider vsync,
   }) : assert(length >= 0),
        assert(initialIndex >= 0 && (length == 0 || initialIndex < length)),
        _index = initialIndex,
        _previousIndex = initialIndex,
-       _animationDuration = animationDuration ?? kTabScrollDuration,
        _animationController = AnimationController.unbounded(
          value: initialIndex.toDouble(),
          vsync: vsync,
@@ -27,9 +25,6 @@ class TabController extends ChangeNotifier {
 
   Animation<double>? get animation => _animationController?.view;
   AnimationController? _animationController;
-
-  Duration get animationDuration => _animationDuration;
-  final Duration _animationDuration;
 
   final int length;
 
@@ -75,7 +70,7 @@ class TabController extends ChangeNotifier {
   int _indexIsChangingCount = 0;
 
   void animateTo(int value, {Duration? duration, Curve curve = Curves.ease}) {
-    _changeIndex(value, duration: duration ?? _animationDuration, curve: curve);
+    _changeIndex(value, duration: duration ?? kTabScrollDuration, curve: curve);
   }
 
   double get offset => _animationController!.value - _index.toDouble();
@@ -162,16 +157,12 @@ class _TabBarViewState extends State<TabBarView> {
     _warpUnderwayCount -= 1;
   }
 
-  Future<void> _animateToPage(
-    int page, {
-    required Duration duration,
-    required Curve curve,
-  }) async {
+  Future<void> _animateToPage(int page) async {
     _warpUnderwayCount += 1;
     await _pageController!.animateToPage(
       page,
-      duration: duration,
-      curve: curve,
+      duration: kTabScrollDuration,
+      curve: Curves.ease,
     );
     _warpUnderwayCount -= 1;
   }
@@ -257,22 +248,14 @@ class _TabBarViewState extends State<TabBarView> {
     final adjacentDestination =
         (_currentIndex! - _controller!.previousIndex).abs() == 1;
     if (adjacentDestination) {
-      _warpToAdjacentTab(_controller!.animationDuration);
+      _warpToAdjacentTab();
     } else {
-      _warpToNonAdjacentTab(_controller!.animationDuration);
+      _warpToNonAdjacentTab();
     }
   }
 
-  Future<void> _warpToAdjacentTab(Duration duration) async {
-    if (duration == Duration.zero) {
-      _jumpToPage(_currentIndex!);
-    } else {
-      await _animateToPage(
-        _currentIndex!,
-        duration: duration,
-        curve: Curves.ease,
-      );
-    }
+  Future<void> _warpToAdjacentTab() async {
+    await _animateToPage(_currentIndex!);
     if (mounted) {
       setState(() {
         _updateChildren();
@@ -281,7 +264,7 @@ class _TabBarViewState extends State<TabBarView> {
     return Future<void>.value();
   }
 
-  Future<void> _warpToNonAdjacentTab(Duration duration) async {
+  Future<void> _warpToNonAdjacentTab() async {
     final int previousIndex = _controller!.previousIndex;
     assert((_currentIndex! - previousIndex).abs() > 1);
 
@@ -304,16 +287,7 @@ class _TabBarViewState extends State<TabBarView> {
     // Make a first jump to the adjacent page.
     _jumpToPage(initialPage);
 
-    // Jump or animate to the destination page.
-    if (duration == Duration.zero) {
-      _jumpToPage(_currentIndex!);
-    } else {
-      await _animateToPage(
-        _currentIndex!,
-        duration: duration,
-        curve: Curves.ease,
-      );
-    }
+    await _animateToPage(_currentIndex!);
 
     if (mounted) {
       setState(() {

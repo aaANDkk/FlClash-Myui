@@ -5,6 +5,7 @@ import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/list_item.dart';
 import 'package:fl_clash/views/config/general.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -81,6 +82,31 @@ void main() {
     expect(find.text(l.tcpConcurrent), findsOneWidget);
   });
 
+  testWidgets('statistics hold the process lookup on until turned off', (
+    tester,
+  ) async {
+    await pumpGeneralView(tester);
+    final l = currentAppLocalizations;
+    Finder toggle(String title) => find.descendant(
+      of: find.widgetWithText(ListItem, title),
+      matching: find.byType(Switch),
+    );
+
+    expect(tester.widget<Switch>(toggle(l.alwaysFindProcess)).value, isTrue);
+    expect(
+      tester.widget<Switch>(toggle(l.alwaysFindProcess)).onChanged,
+      isNull,
+    );
+
+    await tester.tap(find.text(l.trafficUsage));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(toggle(l.alwaysFindProcess)).value, isFalse);
+    await tester.tap(find.text(l.alwaysFindProcess));
+    await tester.pumpAndSettle();
+    expect(config().findProcessMode, FindProcessMode.always);
+  });
+
   testWidgets('removing an override resets its value', (tester) async {
     container
         .read(patchClashConfigProvider.notifier)
@@ -103,6 +129,24 @@ void main() {
     expect(find.text('IPv6'), findsNothing);
   });
 
+  testWidgets('cross-origin access shows with the controller, on by '
+      'default, and turns off', (tester) async {
+    await pumpGeneralView(tester);
+    final l = currentAppLocalizations;
+    expect(find.text(l.externalControllerCors), findsNothing);
+    expect(find.textContaining(l.externalControllerCorsDesc), findsNothing);
+
+    await tester.tap(find.text(l.externalController));
+    await tester.pumpAndSettle();
+    expect(find.text(l.externalControllerCors), findsOneWidget);
+    expect(find.textContaining(l.externalControllerCorsDesc), findsOneWidget);
+    expect(config().externalControllerCors, isTrue);
+
+    await tester.tap(find.text(l.externalControllerCors));
+    await tester.pumpAndSettle();
+    expect(config().externalControllerCors, isFalse);
+  });
+
   testWidgets('the test URL takes only a URL', (tester) async {
     container
         .read(patchClashConfigProvider.notifier)
@@ -115,6 +159,9 @@ void main() {
 
     await tester.tap(find.text(l.testUrl));
     await tester.pumpAndSettle();
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
     await tester.enterText(find.byType(TextField), 'not a url');
     await tester.tap(find.text(l.submit));
     await tester.pumpAndSettle();

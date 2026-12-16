@@ -14,6 +14,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'ip_locate.dart';
+import 'ip_quality_text.dart';
 import 'risk_model.dart';
 import 'risk_provider.dart';
 import 'risk_view.dart';
@@ -30,7 +31,11 @@ double _measureSingleLineFlagsCardWidth(BuildContext context, IpRisk risk) {
   final textScaler = MediaQuery.textScalerOf(context);
   final locale = Localizations.maybeLocaleOf(context);
 
-  double measurePill(String label, {required bool emphasized, required double iconSize}) {
+  double measurePill(
+    String label, {
+    required bool emphasized,
+    required double iconSize,
+  }) {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
@@ -212,12 +217,9 @@ class _IpLookupViewState extends ConsumerState<IpLookupView>
     final outboundIp = entry.value?.ip ?? '';
     final activeIp = _queriedIp ?? outboundIp;
     final isOutbound =
-        activeIp.isNotEmpty &&
-        (_queriedIp == null || _queriedIp == outboundIp);
+        activeIp.isNotEmpty && (_queriedIp == null || _queriedIp == outboundIp);
     final isCustom =
-        _queriedIp != null &&
-        outboundIp.isNotEmpty &&
-        _queriedIp != outboundIp;
+        _queriedIp != null && outboundIp.isNotEmpty && _queriedIp != outboundIp;
 
     final probingOutbound =
         _queriedIp == null &&
@@ -242,7 +244,8 @@ class _IpLookupViewState extends ConsumerState<IpLookupView>
         ? null
         : locateState.value;
 
-    final riskFailed = riskState != null && !riskState.isLoading && risk == null;
+    final riskFailed =
+        riskState != null && !riskState.isLoading && risk == null;
     final attributionFailed =
         locateState != null && !locateState.isLoading && attribution == null;
 
@@ -256,143 +259,139 @@ class _IpLookupViewState extends ConsumerState<IpLookupView>
 
     final hidden = ref.watch(appSettingProvider.select((s) => s.hideIp));
 
-    return Theme(
-      data: Theme.of(context).copyWith(visualDensity: VisualDensity.standard),
-      child: Scaffold(
-        title: l.ipQuery,
-        iconActions: [
-          IconButtonData(
-            glyph: hidden ? AppGlyphs.eyeOff : AppGlyphs.eye,
-            tooltip: l.hideIp,
-            onPressed: () => ref
-                .read(appSettingProvider.notifier)
-                .update((s) => s.copyWith(hideIp: !hidden)),
-          ),
-        ],
-        body: Builder(
-          builder: (context) => NullStatusSwitcher(
-            isLoading: !_retrying && isLoading,
-            isEmpty: false,
-            loadingStatus: const Center(child: ActivityIndicator.page()),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const sidePadding = 16.0;
-                final isWide = constraints.maxWidth >= 760;
-                final showSubsequentLoading = !_retrying && isLoading;
-                return Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ListView(
-                      padding: EdgeInsets.fromLTRB(
-                        sidePadding,
-                        context.contentTopPadding,
-                        sidePadding,
-                        24 + context.bottomInset,
+    return Scaffold(
+      title: l.ipQuery,
+      iconActions: [
+        IconButtonData(
+          glyph: hidden ? AppGlyphs.eyeOff : AppGlyphs.eye,
+          tooltip: l.hideIp,
+          onPressed: () => ref
+              .read(appSettingProvider.notifier)
+              .update((s) => s.copyWith(hideIp: !hidden)),
+        ),
+      ],
+      body: Builder(
+        builder: (context) => NullStatusSwitcher(
+          isLoading: !_retrying && isLoading,
+          isEmpty: false,
+          loadingStatus: const Center(child: ActivityIndicator.page()),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const sidePadding = 16.0;
+              final isWide = constraints.maxWidth >= 760;
+              final showSubsequentLoading = !_retrying && isLoading;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      sidePadding,
+                      context.contentTopPadding,
+                      sidePadding,
+                      24 + context.bottomInset,
+                    ),
+                    children: [
+                      _IpSearchBar(
+                        controller: _controller,
+                        focusNode: _focusNode,
+                        showOutboundShortcut: isCustom,
+                        isWide: constraints.maxWidth >= 600,
+                        onSubmitted: _submitSearch,
+                        onUseOutbound: _useOutboundIp,
                       ),
-                      children: [
-                        _IpSearchBar(
-                          controller: _controller,
-                          focusNode: _focusNode,
-                          showOutboundShortcut: isCustom,
-                          isWide: constraints.maxWidth >= 600,
-                          onSubmitted: _submitSearch,
-                          onUseOutbound: _useOutboundIp,
+                      const SizedBox(height: 12),
+                      AnimatedSwitcher(
+                        duration: context.motionDuration(commonDuration),
+                        reverseDuration: context.motionDuration(
+                          const Duration(milliseconds: 160),
                         ),
-                        const SizedBox(height: 12),
-                        AnimatedSwitcher(
-                          duration: context.motionDuration(commonDuration),
-                          reverseDuration: context.motionDuration(
-                            const Duration(milliseconds: 160),
-                          ),
-                          switchInCurve: Easing.emphasizedDecelerate,
-                          switchOutCurve: Curves.easeIn,
-                          layoutBuilder: (currentChild, previousChildren) =>
-                              Align(
+                        switchInCurve: Easing.emphasizedDecelerate,
+                        switchOutCurve: Curves.easeIn,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Align(
+                              alignment: Alignment.topCenter,
+                              child: Stack(
                                 alignment: Alignment.topCenter,
-                                child: Stack(
-                                  alignment: Alignment.topCenter,
-                                  children: <Widget>[
-                                    ...previousChildren,
-                                    ?currentChild,
-                                  ],
-                                ),
+                                children: <Widget>[
+                                  ...previousChildren,
+                                  ?currentChild,
+                                ],
                               ),
-                          transitionBuilder: (child, animation) =>
-                              FadeTransition(
-                                opacity: animation,
-                                child:
-                                    child.key is ValueKey<String> &&
-                                            (child.key as ValueKey<String>)
-                                                .value
-                                                .startsWith('data:')
-                                        ? ScaleTransition(
-                                            scale: animation.drive(
-                                              Tween(begin: 0.96, end: 1.0),
-                                            ),
-                                            child: child,
-                                          )
-                                        : child,
-                              ),
-                          child: _buildContent(
-                            context,
-                            isWide: isWide,
-                            contentWidth: math.max(
-                              0.0,
-                              constraints.maxWidth - sidePadding * 2,
                             ),
-                            activeIp: activeIp,
-                            isOutbound: isOutbound,
-                            hidden: hidden,
-                            isLoading: isLoading,
-                            outboundFailed: outboundFailed,
-                            risk: risk,
-                            attribution: attribution,
-                            onRetry: () => _retryFailed(
-                              activeIp,
-                              riskFailed: riskFailed,
-                              attributionFailed: attributionFailed,
+                        transitionBuilder: (child, animation) =>
+                            FadeTransition(
+                              opacity: animation,
+                              child:
+                                  child.key is ValueKey<String> &&
+                                      (child.key as ValueKey<String>).value
+                                          .startsWith('data:')
+                                  ? ScaleTransition(
+                                      scale: animation.drive(
+                                        Tween(begin: 0.96, end: 1.0),
+                                      ),
+                                      child: child,
+                                    )
+                                  : child,
                             ),
+                        child: _buildContent(
+                          context,
+                          isWide: isWide,
+                          contentWidth: math.max(
+                            0.0,
+                            constraints.maxWidth - sidePadding * 2,
                           ),
-                        ),
-                      ],
-                    ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: AnimatedSwitcher(
-                          duration: context.motionDuration(commonDuration),
-                          reverseDuration: context.motionDuration(
-                            const Duration(milliseconds: 150),
+                          activeIp: activeIp,
+                          isOutbound: isOutbound,
+                          hidden: hidden,
+                          isLoading: isLoading,
+                          outboundFailed: outboundFailed,
+                          risk: risk,
+                          attribution: attribution,
+                          onRetry: () => _retryFailed(
+                            activeIp,
+                            riskFailed: riskFailed,
+                            attributionFailed: attributionFailed,
                           ),
-                          switchInCurve: Easing.emphasizedDecelerate,
-                          switchOutCurve: Curves.easeIn,
-                          transitionBuilder: (child, animation) =>
-                              ActivityPresence(
-                                animation: animation,
-                                child: FadeTransition(
-                                  opacity: animation,
-                                  child: ScaleTransition(
-                                    scale: animation.drive(
-                                      Tween(begin: 0.92, end: 1.0),
-                                    ),
-                                    child: child,
-                                  ),
-                                ),
-                              ),
-                          child: showSubsequentLoading
-                              ? Center(
-                                  key: ValueKey('loading:$activeIp'),
-                                  child: const ActivityIndicator.page(),
-                                )
-                              : const SizedBox.shrink(
-                                  key: ValueKey('loading:idle'),
-                                ),
                         ),
                       ),
+                    ],
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: AnimatedSwitcher(
+                        duration: context.motionDuration(commonDuration),
+                        reverseDuration: context.motionDuration(
+                          const Duration(milliseconds: 150),
+                        ),
+                        switchInCurve: Easing.emphasizedDecelerate,
+                        switchOutCurve: Curves.easeIn,
+                        transitionBuilder: (child, animation) =>
+                            ActivityPresence(
+                              animation: animation,
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: ScaleTransition(
+                                  scale: animation.drive(
+                                    Tween(begin: 0.92, end: 1.0),
+                                  ),
+                                  child: child,
+                                ),
+                              ),
+                            ),
+                        child: showSubsequentLoading
+                            ? Center(
+                                key: ValueKey('loading:$activeIp'),
+                                child: const ActivityIndicator.page(),
+                              )
+                            : const SizedBox.shrink(
+                                key: ValueKey('loading:idle'),
+                              ),
+                      ),
                     ),
-                  ],
-                );
-              },
-            ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -537,7 +536,11 @@ class _IpSearchBar extends StatelessWidget {
                 child: isWide
                     ? FilledButton.icon(
                         onPressed: onSubmitted,
-                        icon: const GlyphIcon(AppGlyphs.search, size: 17),
+                        icon: const GlyphIcon(
+                          AppGlyphs.search,
+                          size: 17,
+                          fill: 1,
+                        ),
                         label: Text(l.search),
                       )
                     : FilledButton(
@@ -617,7 +620,9 @@ class _IpRiskHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
     final cs = context.colorScheme;
-    final scoreColor = riskScoreColor(risk.displayScore);
+    final purityScore = risk.purityScore;
+    final purityLevel = risk.purityLevel;
+    final scoreColor = purityScoreColor(purityScore);
 
     final header = Row(
       children: [
@@ -628,7 +633,7 @@ class _IpRiskHeroCard extends StatelessWidget {
             children: [
               Flexible(
                 child: Text(
-                  l.ipRiskScore,
+                  l.ipScore,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyle.headline.of(context, emphasized: true),
@@ -637,10 +642,10 @@ class _IpRiskHeroCard extends StatelessWidget {
               const SizedBox(width: 2),
               MinIconButtonTheme(
                 child: IconButton(
-                  tooltip: l.ipRiskNoteTitle,
+                  tooltip: l.ipPurityNoteTitle,
                   onPressed: () => dialogs.showAlert(
-                    title: l.ipRiskNoteTitle,
-                    message: riskNoteMessage(context, risk),
+                    title: l.ipPurityNoteTitle,
+                    message: purityNoteMessage(context, risk),
                   ),
                   icon: const GlyphIcon(AppGlyphs.info, size: 16),
                 ),
@@ -649,7 +654,7 @@ class _IpRiskHeroCard extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        RiskLevelBadge(risk: risk),
+        PurityLevelBadge(score: purityScore, level: purityLevel),
       ],
     );
 
@@ -659,7 +664,7 @@ class _IpRiskHeroCard extends StatelessWidget {
       textBaseline: TextBaseline.alphabetic,
       children: [
         Text(
-          '${risk.displayScore}',
+          '$purityScore',
           maxLines: 1,
           style: AppTextStyle.display
               .of(context, emphasized: true)
@@ -696,16 +701,11 @@ class _IpRiskHeroCard extends StatelessWidget {
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  hidden ? '*****' : ip,
+                  hidden ? IpQualityText.mask : ip,
                   maxLines: 1,
-                  style: hidden
-                      ? AppTextStyle.title2
-                            .of(context, emphasized: true)
-                            .toJetBrainsMono
-                            .copyWith(color: cs.success)
-                      : AppTextStyle.title2
-                            .of(context, emphasized: true)
-                            .toTabular,
+                  style: AppTextStyle.title2
+                      .of(context, emphasized: true)
+                      .toTabular,
                 ),
               ),
             ),
@@ -722,11 +722,19 @@ class _IpRiskHeroCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        RiskInlineMetrics(risk: risk),
+        PurityInlineMetrics(risk: risk),
       ],
     );
 
-    final riskScale = RiskScaleSection(risk: risk, animate: true);
+    final bottomSection = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PurityScaleSection(score: purityScore, animate: true),
+        const SizedBox(height: 10),
+        FraudSummaryStrip(risk: risk),
+      ],
+    );
 
     return Card(
       radius: AppCorner.xl,
@@ -740,16 +748,13 @@ class _IpRiskHeroCard extends StatelessWidget {
           scoreBlock,
           const SizedBox(height: 9),
           if (fillHeight) const Spacer(flex: 1),
-          Divider(
-            height: 1,
-            thickness: Divider.separatorThicknessOf(context),
-          ),
+          Divider(height: 1, thickness: Divider.separatorThicknessOf(context)),
           const SizedBox(height: 9),
           if (fillHeight) const Spacer(flex: 1),
           ipColumn,
           const SizedBox(height: 11),
           if (fillHeight) const Spacer(flex: 2),
-          riskScale,
+          bottomSection,
         ],
       ),
     );
@@ -784,16 +789,11 @@ class _IpLookupErrorCard extends StatelessWidget {
           const SizedBox(height: 12),
           if (ip.isNotEmpty) ...[
             Text(
-              hidden ? '*****' : ip,
+              hidden ? IpQualityText.mask : ip,
               textAlign: TextAlign.center,
-              style: hidden
-                  ? AppTextStyle.headline
-                        .of(context, emphasized: true)
-                        .toJetBrainsMono
-                        .copyWith(color: cs.success)
-                  : AppTextStyle.headline
-                        .of(context, emphasized: true)
-                        .toTabular,
+              style: AppTextStyle.headline
+                  .of(context, emphasized: true)
+                  .toTabular,
             ),
             const SizedBox(height: 6),
           ],
@@ -815,7 +815,11 @@ class _IpLookupErrorCard extends StatelessWidget {
                   : FilledButton.icon(
                       key: const ValueKey('retry'),
                       onPressed: onRetry,
-                      icon: const GlyphIcon(AppGlyphs.refresh, size: 18),
+                      icon: const GlyphIcon(
+                        AppGlyphs.refresh,
+                        size: 18,
+                        fill: 1,
+                      ),
                       label: Text(l.retry),
                     ),
             ),

@@ -33,7 +33,6 @@ Future<void> _writeRelease(String directory) async {
       arch: os == ReleaseOs.android
           ? ReleaseArch.universal
           : ReleaseArch.values.byName(row['arch'] as String),
-      line: ReleaseLine.dev,
       version: _version,
       channel: 'stable',
       commit: 'c' * 40,

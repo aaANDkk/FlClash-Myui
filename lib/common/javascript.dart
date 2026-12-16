@@ -16,19 +16,14 @@ Future<Map<String, dynamic>> handleEvaluate(
   String scriptContent,
   Map<String, dynamic> config,
 ) async {
-  if (config['proxy-providers'] == null) {
-    config['proxy-providers'] = {};
-  }
+  final input = await compute(_encodeConfig, config);
   final String result;
   try {
-    result = await scriptEvaluator(
-      script: scriptContent,
-      config: json.encode(config),
-    );
+    result = await scriptEvaluator(script: scriptContent, config: input);
   } catch (e) {
     throw MessageException(e.toString());
   }
-  return _decodeConfig(result);
+  return compute(_decodeConfig, result);
 }
 
 /// What a target can name once [scriptContent] has run over [config].

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
@@ -21,18 +22,6 @@ final class HelperStartResponse {
   const HelperStartResponse({required this.sessionId, required this.pid});
 }
 
-final class HelperStopResponse {
-  final String sessionId;
-  final bool stopped;
-  final String? reason;
-
-  const HelperStopResponse({
-    required this.sessionId,
-    required this.stopped,
-    this.reason,
-  });
-}
-
 final class HelperException implements Exception {
   final String code;
   final String message;
@@ -51,6 +40,7 @@ final class HelperException implements Exception {
 final class HelperClient {
   final Dio _dio;
   final String Function() _expectedHelperPath;
+  final String Function()? _packagedHelperPath;
   final Future<String> Function() _readCoreSha256;
   final String Function() _baseUrl;
   String? _coreSha256Cache;
@@ -58,11 +48,21 @@ final class HelperClient {
   HelperClient({
     Dio? dio,
     String Function()? expectedHelperPath,
+    String Function()? packagedHelperPath,
     Future<String> Function()? readCoreSha256,
     String? baseUrl,
-  }) : _dio = dio ?? _createDio(),
+  }) : _dio =
+           dio ??
+           _createDio(
+             baseUrl == null && Platform.isLinux ? helperSocketPath : null,
+           ),
        _baseUrl = baseUrl == null ? _defaultBaseUrl : (() => baseUrl),
        _expectedHelperPath = expectedHelperPath ?? _defaultHelperPath,
+       _packagedHelperPath =
+           packagedHelperPath ??
+           (expectedHelperPath == null && Platform.isWindows
+               ? _packagedHelper
+               : null),
        _readCoreSha256 = readCoreSha256 ?? _readBundledCoreSha256;
 
   // The bundled manifest.json is a fixed build artifact; a usable value is read
@@ -87,19 +87,16 @@ final class HelperClient {
   // The Helper protocol never leaves the machine; never route it through a
   // proxy. Linux carries it over a Unix socket the systemd unit owns, so the
   // authority in the URL is a placeholder the connection factory ignores.
-  static Dio _createDio() {
+  static Dio _createDio(String? socketPath) {
     return Dio()
       ..httpClientAdapter = IOHttpClientAdapter(
         createHttpClient: () {
           final client = HttpClient();
           client.findProxy = (uri) => 'DIRECT';
-          if (Platform.isLinux) {
+          if (socketPath != null) {
             client.connectionFactory = (uri, proxyHost, proxyPort) {
               return Socket.startConnect(
-                InternetAddress(
-                  helperSocketPath,
-                  type: InternetAddressType.unix,
-                ),
+                InternetAddress(socketPath, type: InternetAddressType.unix),
                 0,
               );
             };
@@ -139,12 +136,52 @@ final class HelperClient {
     );
   }
 
-  static String _defaultHelperPath() {
+  static String _packagedHelper() {
     final context = _pathContext;
     return context.join(
       context.dirname(Platform.resolvedExecutable),
       Platform.isWindows ? '$appHelperService.exe' : appHelperService,
     );
+  }
+
+  /// The Windows service runs from a copy the elevated install made under Program
+  /// Files, named after the service like the Helper names it.
+  static String _defaultHelperPath() {
+    if (!Platform.isWindows) {
+      return _packagedHelper();
+    }
+    final programFiles = rust_api.programFilesDir();
+    return programFiles == null
+        ? ''
+        : _pathContext.join(
+            programFiles,
+            appHelperService,
+            '$appHelperService.exe',
+          );
+  }
+
+  Future<bool> _installedCopyIsCurrent(String installedPath) async {
+    final packagedPath = _packagedHelperPath?.call();
+    if (packagedPath == null) {
+      return true;
+    }
+    return Isolate.run(() {
+      try {
+        final packaged = File(packagedPath).readAsBytesSync();
+        final installed = File(installedPath).readAsBytesSync();
+        if (packaged.length != installed.length) {
+          return false;
+        }
+        for (var index = 0; index < packaged.length; index++) {
+          if (packaged[index] != installed[index]) {
+            return false;
+          }
+        }
+        return true;
+      } on FileSystemException {
+        return false;
+      }
+    });
   }
 
   Future<HelperReadiness> readiness({
@@ -155,37 +192,50 @@ final class HelperClient {
       return HelperReadiness.notReady;
     }
     final cancelToken = CancelToken();
-    final timeoutTimer = timeout == null
-        ? null
-        : Timer(
-            timeout,
-            () => cancelToken.cancel('helper ping deadline exceeded'),
-          );
+    final checking = _checkReadiness(cancelToken, logFailure);
     try {
-      final coreSha256 = await _readCoreSha256Once();
-      if (coreSha256.isEmpty) {
-        _logPingFailure('Core manifest is missing or invalid', logFailure);
-        return HelperReadiness.manifestMissing;
-      }
-      final response = await _dio.get<Object?>(
-        '$baseUrl/ping',
-        queryParameters: {'coreSha256': coreSha256},
-        cancelToken: cancelToken,
-        options: _options(ResponseType.plain, acceptAnyStatus: true),
-      );
-      return response.statusCode == HttpStatus.ok
-          ? _readyFromOk(response, logFailure)
-          : _notReadyFromPing(response, logFailure);
+      return await (timeout == null
+          ? checking
+          : checking.timeout(
+              timeout,
+              onTimeout: () {
+                cancelToken.cancel('helper ping deadline exceeded');
+                throw TimeoutException('helper ping deadline exceeded');
+              },
+            ));
     } catch (error) {
       _logPingFailure('helper ping failed: $error', logFailure);
       return HelperReadiness.notReady;
-    } finally {
-      timeoutTimer?.cancel();
     }
   }
 
-  HelperReadiness _readyFromOk(Response<Object?> response, bool logFailure) {
-    final protocolVersion = response.headers.value(helperProtocolVersionHeader);
+  Future<HelperReadiness> _checkReadiness(
+    CancelToken cancelToken,
+    bool logFailure,
+  ) async {
+    final coreSha256 = await _readCoreSha256Once();
+    if (cancelToken.isCancelled) return HelperReadiness.notReady;
+    if (coreSha256.isEmpty) {
+      _logPingFailure('Core manifest is missing or invalid', logFailure);
+      return HelperReadiness.manifestMissing;
+    }
+    final response = await _dio.get<Object?>(
+      '$baseUrl/ping',
+      queryParameters: {'coreSha256': coreSha256},
+      cancelToken: cancelToken,
+      options: _options(ResponseType.plain, acceptAnyStatus: true),
+    );
+    return response.statusCode == HttpStatus.ok
+        ? await _readyFromOk(response, logFailure)
+        : _notReadyFromPing(response, logFailure);
+  }
+
+  Future<HelperReadiness> _readyFromOk(
+    Response<Object?> response,
+    bool logFailure,
+  ) async {
+    final protocolVersion =
+        response.headers[helperProtocolVersionHeader]?.singleOrNull;
     final helperPath = response.data;
     if (helperPath is! String) {
       _logPingFailure('helper ping returned invalid response', logFailure);
@@ -203,6 +253,13 @@ final class HelperClient {
       _logPingFailure('helper executable path mismatch', logFailure);
       return HelperReadiness.notReady;
     }
+    if (!await _installedCopyIsCurrent(helperPath.trim())) {
+      _logPingFailure(
+        'helper copy differs from the packaged helper',
+        logFailure,
+      );
+      return HelperReadiness.notReady;
+    }
     return HelperReadiness.ready;
   }
 
@@ -211,7 +268,8 @@ final class HelperClient {
     bool logFailure,
   ) {
     final statusCode = response.statusCode;
-    final protocolVersion = response.headers.value(helperProtocolVersionHeader);
+    final protocolVersion =
+        response.headers[helperProtocolVersionHeader]?.singleOrNull;
     if (statusCode == HttpStatus.conflict) {
       final code = _mapFrom(response.data)?['code'];
       if (code == 'coreSha256Mismatch') {
@@ -292,7 +350,7 @@ final class HelperClient {
     }
   }
 
-  Future<HelperStopResponse> stop(String sessionId) async {
+  Future<void> stop(String sessionId) async {
     _validateSessionId(sessionId);
     try {
       final response = await _dio.post<Object?>(
@@ -300,7 +358,7 @@ final class HelperClient {
         data: {'sessionId': sessionId},
         options: _options(ResponseType.json, receiveTimeout: stopTimeout),
       );
-      return _parseStopResponse(response, sessionId);
+      _validateStopResponse(response, sessionId);
     } on HelperException {
       rethrow;
     } on DioException catch (error) {
@@ -312,7 +370,6 @@ final class HelperClient {
           throw HelperException(
             code: reason,
             message: 'Helper refused to stop the requested Core session',
-            details: data,
           );
         }
       }
@@ -326,10 +383,7 @@ final class HelperClient {
     }
   }
 
-  HelperStopResponse _parseStopResponse(
-    Response<Object?> response,
-    String sessionId,
-  ) {
+  void _validateStopResponse(Response<Object?> response, String sessionId) {
     final data = _responseMap(response, operation: 'stop');
     final returnedSession = data['sessionId'];
     final stopped = data['stopped'];
@@ -343,11 +397,6 @@ final class HelperClient {
         message: 'Helper returned an invalid stop response',
       );
     }
-    return HelperStopResponse(
-      sessionId: returnedSession as String,
-      stopped: stopped,
-      reason: reason as String?,
-    );
   }
 
   Map<String, Object?> _responseMap(

@@ -21,10 +21,6 @@ class BaseScrollBehavior extends ScrollBehavior {
   final EdgeInsets scrollbarPadding;
 
   @override
-  TargetPlatform getPlatform(BuildContext context) =>
-      Theme.of(context).platform;
-
-  @override
   Set<PointerDeviceKind> get dragDevices => {
     PointerDeviceKind.touch,
     PointerDeviceKind.stylus,

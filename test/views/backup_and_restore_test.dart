@@ -168,6 +168,23 @@ void main() {
       expect(tester.widget<IconButton>(toggle).tooltip, 'Hide password');
     });
 
+    testWidgets('the keyboard neither corrects nor learns the binding', (
+      tester,
+    ) async {
+      await pumpForm(tester, const WebDAVForm());
+
+      for (final title in ['Address', 'Account', 'Password']) {
+        final input = tester.widget<EditableText>(
+          find.descendant(
+            of: field(title),
+            matching: find.byType(EditableText),
+          ),
+        );
+        expect(input.autocorrect, isFalse, reason: title);
+        expect(input.enableIMEPersonalizedLearning, isFalse, reason: title);
+      }
+    });
+
     testWidgets('rejects a malformed address', (tester) async {
       await pumpForm(tester, const WebDAVForm());
 

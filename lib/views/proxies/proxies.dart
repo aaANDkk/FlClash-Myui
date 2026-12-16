@@ -160,10 +160,16 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   Widget build(BuildContext context) {
     final style = ref.watch(proxiesStyleSettingProvider);
     final isLoading = ref.watch(loadingProvider(LoadingTag.proxies));
+    final isInit = ref.watch(initProvider);
+    final isUnlisted =
+        !isInit &&
+        ref.watch(
+          currentGroupsStateProvider.select((state) => state.value.isEmpty),
+        );
     final picker = widget.picker;
     final primaryAction = _buildPrimaryAction();
     return Scaffold(
-      isLoading: isLoading,
+      isLoading: isLoading || !isInit,
       resizeToAvoidBottomInset: false,
       primaryAction: primaryAction,
       searchActions: [?primaryAction],
@@ -181,6 +187,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
       title: context.appLocalizations.proxies,
       searchState: AppBarSearchState(onSearch: _onSearch),
       body: switch (style.type) {
+        _ when isUnlisted => const SizedBox.shrink(),
         ProxiesType.tab => _tabView,
         ProxiesType.list => const ProxiesListView(),
       },

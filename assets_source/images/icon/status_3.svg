@@ -1,24 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- glyph.svg's geometry; the state shows only in the colors. -->
-<svg width="240" height="240" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+<svg width="240" height="240" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
   <title>status_3</title>
   <defs>
-    <linearGradient id="top" x1="0" y1="8.31" x2="0" y2="124.11" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1891A8"/>
-      <stop offset="1" stop-color="#008198"/>
+    <linearGradient id="fill" x1="41.79" y1="132.82" x2="211.03" y2="37.95" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#D24A4C"/>
+      <stop offset="0.25" stop-color="#E0523F"/>
+      <stop offset="0.5" stop-color="#EC6236"/>
+      <stop offset="0.75" stop-color="#F47A33"/>
+      <stop offset="1" stop-color="#FA953F"/>
     </linearGradient>
-    <linearGradient id="mid" x1="0" y1="96.53" x2="0" y2="177.59" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1A9B9B"/>
-      <stop offset="1" stop-color="#008B8C"/>
+    <linearGradient id="sheen" x1="83.16" y1="31.84" x2="150.26" y2="176.58" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff8ed" stop-opacity="0.3" />
+      <stop offset="0.27" stop-color="#fff5eb" stop-opacity="0.102" />
+      <stop offset="0.63" stop-color="#fff5eb" stop-opacity="0" />
+      <stop offset="1" stop-color="#9a4a3a" stop-opacity="0.08" />
     </linearGradient>
-    <linearGradient id="dot" x1="0" y1="184.76" x2="0" y2="231.08" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4BC7A6"/>
-      <stop offset="1" stop-color="#37B796"/>
-    </linearGradient>
+    <radialGradient id="pearl" cx="200.26" cy="41.05" r="68.42" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff2cc" stop-opacity="0.18" />
+      <stop offset="0.45" stop-color="#fff2cc" stop-opacity="0.117" />
+      <stop offset="1" stop-color="#fff2cc" stop-opacity="0" />
+    </radialGradient>
+    <g id="shape">
+      <g stroke-width="46.32" stroke-linecap="round">
+        <line x1="59.68" y1="100.95" x2="180.02" y2="31.47"/>
+        <line x1="90.56" y1="154.43" x2="150.74" y2="119.69"/>
+      </g>
+      <circle cx="121.44" cy="207.92" r="23.16" stroke="none"/>
+    </g>
   </defs>
-  <g stroke-width="46.32" stroke-linecap="round">
-    <line x1="59.68" y1="100.95" x2="180.02" y2="31.47" stroke="url(#top)"/>
-    <line x1="90.56" y1="154.43" x2="150.74" y2="119.69" stroke="url(#mid)"/>
+  <use xlink:href="#shape" fill="url(#fill)" stroke="url(#fill)"/>
+  <g id="lights">
+    <use xlink:href="#shape" fill="url(#sheen)" stroke="url(#sheen)"/>
+    <use xlink:href="#shape" fill="url(#pearl)" stroke="url(#pearl)"/>
   </g>
-  <circle cx="121.44" cy="207.92" r="23.16" fill="url(#dot)"/>
 </svg>

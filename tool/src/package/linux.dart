@@ -207,7 +207,7 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
     '\n\n',
     '%defattr(-,root,root)\n',
     '\n',
-    '%attr(4755, root, root) %{_datadir}/pixmaps/%{name}.png\n',
+    '%attr(0644, root, root) %{_datadir}/pixmaps/%{name}.png\n',
   ].join();
 }
 
@@ -301,7 +301,8 @@ TargetPlan planRpm(PackageContext context) {
 
 String sanitizeRpath(String rpath) {
   final entries = <String>[];
-  for (final entry in rpath.split(':')) {
+  for (final entry in rpath.trim().split(':')) {
+    if (entry.isEmpty || entry == '.') continue;
     final sanitized = p.posix.isAbsolute(entry) ? r'$ORIGIN' : entry;
     if (!entries.contains(sanitized)) entries.add(sanitized);
   }

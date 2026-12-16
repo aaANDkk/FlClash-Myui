@@ -74,6 +74,7 @@ abstract class Profile with _$Profile {
     required Duration autoUpdateDuration,
     SubscriptionInfo? subscriptionInfo,
     @Default(true) bool autoUpdate,
+    @Default(false) bool trustInbounds,
     @Default(false) bool directUpdate,
     @Default({}) Map<String, String> selectedMap,
     @Default({}) Set<String> unfoldSet,
@@ -137,8 +138,6 @@ extension ProfilesExt on List<Profile> {
 }
 
 extension ProfileExtension on Profile {
-  bool get realAutoUpdate => type == ProfileType.url && autoUpdate;
-
   String get realLabel => label.takeFirstValid([defaultLabel]);
 
   String get defaultLabel => url.webUri?.host ?? id.toString();
@@ -156,65 +155,81 @@ extension ProfileExtension on Profile {
 
   String get updatingKey => 'profile_$id';
 
-  Future<Profile?> checkAndUpdateAndCopy({
+  /// Where the config is kept; only [saveFile] puts a file there.
+  Future<File> get file async =>
+      File(await appPath.getProfilePath(id.toString()));
+
+  /// Downloads a subscription that is being created.
+  Future<Profile> update({required ValidateConfig validate}) async =>
+      (await _update(validate, null, direct: directUpdate))!;
+
+  /// Downloads a subscription that already has a row. Null, with the file
+  /// left alone, when [accept] turns the download down.
+  Future<Profile?> refresh({
     required ValidateConfig validate,
-  }) async {
-    if (type != ProfileType.url) {
-      return null;
-    }
-    final mFile = await _getFile(false);
-    if (await mFile.exists()) {
-      return null;
-    }
-    return update(validate: validate);
-  }
+    required bool Function() accept,
+  }) => _update(validate, accept, direct: directUpdate);
 
-  Future<File> _getFile([bool autoCreate = true]) async {
-    final path = await appPath.getProfilePath(id.toString());
-    final file = File(path);
-    final isExists = await file.exists();
-    if (!isExists && autoCreate) {
-      return file.create(recursive: true);
-    }
-    return file;
-  }
-
-  Future<File> get file async {
-    return _getFile();
-  }
-
-  Future<Profile> update({required ValidateConfig validate}) async {
+  Future<Profile?> _update(
+    ValidateConfig validate,
+    bool Function()? accept,
+    {bool direct = false}
+  ) async {
     final response = await request.getFileResponseForUrl(
       url,
-      direct: directUpdate,
+      direct: direct,
     );
-    final disposition = response.headers.value('content-disposition');
-    final userinfo = response.headers.value('subscription-userinfo');
+    final disposition = response.headers.firstValue('content-disposition');
+    final userinfo = response.headers.firstValue('subscription-userinfo');
     return copyWith(
       label: label.takeFirstValid([
         getFileNameForDisposition(disposition),
         defaultLabel,
       ]),
       subscriptionInfo: SubscriptionInfo.formHString(userinfo),
-    ).saveFile(
+    )._saveFile(
       decompressUnlabeled(response.data ?? Uint8List(0)),
       validate: validate,
+      accept: accept,
     );
   }
 
+  /// [onWrite] runs once [bytes] are valid, as the last thing before they
+  /// replace the file.
   Future<Profile> saveFile(
     Uint8List bytes, {
     required ValidateConfig validate,
+    void Function()? onWrite,
+  }) async => (await _saveFile(
+    bytes,
+    validate: validate,
+    accept: () {
+      onWrite?.call();
+      return true;
+    },
+  ))!;
+
+  Future<Profile?> _saveFile(
+    Uint8List bytes, {
+    required ValidateConfig validate,
+    bool Function()? accept,
   }) async {
-    final path = await appPath.tempFilePath;
+    final path = await appPath.coreTempFilePath;
     final tempFile = File(path);
-    await tempFile.safeWriteAsBytes(bytes);
-    if (await validate(path, ageSecretKey) case final issue?) {
-      throw MessageException(issue);
+    try {
+      await tempFile.safeWriteAsBytes(bytes);
+      if (await validate(path, ageSecretKey) case final issue?) {
+        throw MessageException(issue);
+      }
+      final mFile = await file;
+      await mFile.parent.create(recursive: true);
+      if (accept?.call() == false) {
+        return null;
+      }
+      await tempFile.copy(mFile.path);
+    } finally {
+      await tempFile.safeDelete();
     }
-    final mFile = await file;
-    await tempFile.copy(mFile.path);
-    await tempFile.safeDelete();
     return copyWith(lastUpdateDate: DateTime.now());
   }
 }

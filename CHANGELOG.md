@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.9.6 (2026-12-15)
+
+**Breaking Changes**
+
+- **core** The Go core is gone. Profiles that use the relay group (use dialer-proxy instead), Shadowsocks ciphers only sing-shadowsocks2 has, or a smart group's LightGBM options load with a warning, and those items are skipped (5e1d1d5)
+- **core** External dashboards can no longer restart or upgrade the core: /restart and /upgrade are not served (5e1d1d5)
+
+**Features**
+
+- **core** FlClash now runs on the Concord core, with smart groups, faster rule loading and a built-in Rust TUN stack on every platform (5e1d1d5)
+- **tailscale** Join a tailnet from the app, see its status, and pick an upstream for each profile (503bd17)
+- **mitm** Import Surge, Loon and Quantumult X modules to rewrite and script HTTPS traffic (6542230)
+- **requests** Inspect each request's route and timeline, and filter captured traffic on desktop (11a3170)
+- **usage** Traffic statistics show totals and rank apps, domains and nodes by day, week or month, with the proxy share on a ring (58bf395)
+- **proxies** Search large proxy groups, and delay results appear as they arrive (bf11949)
+- **profiles** Import editable configuration templates, and subscription updates no longer overwrite unsaved changes (7e648b0)
+- **dashboard** The dashboard shows outbound quality, memory history and a simpler traffic usage card (c7b2777)
+- **ui** Refreshed navigation, icons, text selection and accessibility (0fd5a45)
+
+**Bug Fixes**
+
+- **android** The VPN starts and restarts in step with your settings and app selection (474c59c)
+- **desktop** The desktop service starts, stops and answers the tray more reliably (e64db21)
+
 ## v0.9.5 (2026-11-26)
 
 **Features**

@@ -1,6 +1,6 @@
 use ropey::Rope;
 use std::io::ErrorKind;
-use std::sync::{RwLock, RwLockReadGuard};
+use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 pub struct Buffer {
     rope: RwLock<Rope>,
@@ -48,7 +48,11 @@ impl Buffer {
     }
 
     pub fn rope(&self) -> RwLockReadGuard<'_, Rope> {
-        self.rope.read().unwrap()
+        self.rope.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write_rope(&self) -> RwLockWriteGuard<'_, Rope> {
+        self.rope.write().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Shares the tree instead of copying it, so a long scan need not hold the lock.
@@ -97,13 +101,13 @@ impl Buffer {
     }
 
     pub fn insert(&self, char_idx: usize, text: &str) {
-        let mut rope = self.rope.write().unwrap();
+        let mut rope = self.write_rope();
         let idx = char_idx.min(rope.len_chars());
         rope.insert(idx, text);
     }
 
     pub fn remove(&self, start: usize, end: usize) {
-        let mut rope = self.rope.write().unwrap();
+        let mut rope = self.write_rope();
         let len = rope.len_chars();
         let start = start.min(len);
         rope.remove(start..end.clamp(start, len));
@@ -226,5 +230,20 @@ mod tests {
         buffer.remove(2, 10);
         buffer.remove(3, 1);
         assert_eq!(buffer.text(), "ab");
+    }
+
+    #[test]
+    fn reads_and_edits_survive_a_poisoned_lock() {
+        let buffer = Buffer::new("abc");
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = buffer.rope.write().unwrap();
+            panic!("poison the buffer lock");
+        }));
+
+        assert!(buffer.rope.read().is_err());
+        assert_eq!(buffer.text(), "abc");
+        buffer.insert(3, "d");
+        buffer.remove(1, 2);
+        assert_eq!(buffer.text(), "acd");
     }
 }

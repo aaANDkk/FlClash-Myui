@@ -55,8 +55,8 @@ begin
   end;
 end;
 
-// FlClash and FlClash rs ship processes of the same names, so a name alone
-// would also end the other installation's.
+// Another FlClash installation ships processes of the same names, so a name
+// alone would also end that installation's.
 procedure KillProcesses;
 var
   AppDir: String;
@@ -90,7 +90,10 @@ begin
   AppPath := ExpandConstant('{app}\\{{EXECUTABLE_NAME}}');
   if FileExists(AppPath) then
   begin
-    Exec(AppPath, '--clear-stale-proxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if IsUninstaller then
+      Exec(AppPath, '--clear-stale-proxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+    else
+      ExecAsOriginalUser(AppPath, '--clear-stale-proxy', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -101,6 +104,36 @@ end;
 
 // The value name is appName, which DISPLAY_NAME follows, and the schemes are
 // protocolSchemes, both in lib/common.
+function ProtocolSchemes: TArrayOfString;
+begin
+  Result := ['clash', 'clashmeta', 'flclash'];
+end;
+
+// Formats match run_value and url_command in plugins/rust_api; the app rewrites
+// both on its next start, this covers a reboot before that.
+procedure RepointUserRegistrations;
+var
+  AppPath: String;
+  Schemes: TArrayOfString;
+  Value: String;
+  i: Integer;
+begin
+  AppPath := ExpandConstant('{app}\{{EXECUTABLE_NAME}}');
+  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{{DISPLAY_NAME}}', Value) and PointsIntoApp(Value) then
+  begin
+    RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', '{{DISPLAY_NAME}}', AppPath);
+  end;
+
+  Schemes := ProtocolSchemes;
+  for i := 0 to GetArrayLength(Schemes)-1 do
+  begin
+    if RegQueryStringValue(HKCU, 'Software\Classes\' + Schemes[i] + '\shell\open\command', '', Value) and PointsIntoApp(Value) then
+    begin
+      RegWriteStringValue(HKCU, 'Software\Classes\' + Schemes[i] + '\shell\open\command', '', '"' + AppPath + '" "%1"');
+    end;
+  end;
+end;
+
 procedure RemoveUserRegistrations;
 var
   Schemes: TArrayOfString;
@@ -116,7 +149,7 @@ begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', '{{DISPLAY_NAME}}');
   end;
 
-  Schemes := ['clash', 'clashmeta', 'flclash'];
+  Schemes := ProtocolSchemes;
   for i := 0 to GetArrayLength(Schemes)-1 do
   begin
     if RegQueryStringValue(HKCU, 'Software\Classes\' + Schemes[i] + '\shell\open\command', '', Value) and PointsIntoApp(Value) then
@@ -139,6 +172,7 @@ begin
   if CurStep = ssPostInstall then
   begin
     ClearStaleProxy;
+    RepointUserRegistrations;
   end;
 end;
 

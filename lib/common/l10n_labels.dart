@@ -16,6 +16,7 @@ extension PageLabelL10n on PageLabel {
       PageLabel.requests => appLocalizations.requests,
       PageLabel.resources => appLocalizations.resources,
       PageLabel.dns => appLocalizations.dnsQueries,
+      PageLabel.usage => appLocalizations.trafficUsage,
     };
   }
 }
@@ -204,6 +205,21 @@ extension ServiceStartFailureL10n on ServiceStartFailure {
       ServiceStartFailure.vpnPermission =>
         appLocalizations.vpnPermissionNotGranted,
       ServiceStartFailure.service => appLocalizations.vpnServiceStartFailed,
+    };
+  }
+}
+
+extension TailnetPhaseL10n on TailnetPhase {
+  String get label {
+    final appLocalizations = currentAppLocalizations;
+    return switch (this) {
+      TailnetPhase.off => appLocalizations.tailnetOff,
+      TailnetPhase.idle => appLocalizations.tailnetIdle,
+      TailnetPhase.connecting => appLocalizations.connecting,
+      TailnetPhase.needsLogin => appLocalizations.needsSignIn,
+      TailnetPhase.needsApproval => appLocalizations.needsApproval,
+      TailnetPhase.connected => appLocalizations.connected,
+      TailnetPhase.failed => appLocalizations.tailnetFailed,
     };
   }
 }

@@ -1,8 +1,4 @@
-tags: with_gvisor
-go_ldflags: "-w -s"
-core_version: v1.19.34
-core_dir: core
-core_name: FlClashCore
-output_dir: libclash
+concord_dir: concord
+core_bundle_id: com.follow.clash.core
+product_name: FlClash
 helper_dir: services/helper
-helper_name: FlClashHelperService

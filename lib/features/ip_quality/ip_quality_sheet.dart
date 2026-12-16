@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'ip_locate.dart';
+import 'ip_quality_text.dart';
 import 'risk_model.dart';
 import 'risk_provider.dart';
 import 'risk_view.dart';
@@ -124,118 +125,110 @@ class _IpRiskSheetState extends ConsumerState<IpRiskSheet>
     final ipLabel = widget.outbound && widget.proxyName == null
         ? l.outboundIpAddress
         : l.ipAddress;
-    return Theme(
-      data: Theme.of(context).copyWith(visualDensity: VisualDensity.standard),
-      child: Scaffold(
-        title: widget.proxyName != null
-            ? l.ipRiskCheck
-            : (widget.outbound ? l.outboundIp : l.ipDetails),
-        iconActions: [
-          IconButtonData(
-            glyph: hidden ? AppGlyphs.eyeOff : AppGlyphs.eye,
-            tooltip: l.hideIp,
-            onPressed: () => ref
-                .read(appSettingProvider.notifier)
-                .update((s) => s.copyWith(hideIp: !hidden)),
-          ),
-        ],
-        body: Builder(
-          builder: (context) => NullStatusSwitcher(
-            key: ValueKey(switchKey),
-            isLoading: !_retrying && isLoading,
-            loadingStatus: const Center(child: ActivityIndicator.page()),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                16,
-                context.contentTopPadding + 12,
-                16,
-                20 + context.bottomInset,
-              ),
-              children: [
-                Card(
-                  radius: AppCorner.xl,
-                  child: ListItem(
-                    leading: const GlyphIcon(AppGlyphs.location),
-                    title: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          ipLabel,
-                          style: AppTextStyle.footnote
-                              .of(context)
-                              .copyWith(color: cs.onSurfaceVariant),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          hidden
-                              ? '*****'
-                              : (effectiveIp.isNotEmpty ? effectiveIp : '--'),
-                          style: hidden
-                              ? AppTextStyle.headline
-                                    .of(context, emphasized: true)
-                                    .toJetBrainsMono
-                                    .copyWith(color: cs.success)
-                              : AppTextStyle.headline.of(
-                                  context,
-                                  emphasized: true,
-                                ),
-                        ),
-                      ],
-                    ),
-                    trailing: MinIconButtonTheme(
-                      child: IconButton(
-                        tooltip: l.copy,
-                        onPressed: effectiveIp.isEmpty
-                            ? null
-                            : () =>
-                                  dialogs.copyToClipboard(context, effectiveIp),
-                        icon: const GlyphIcon(AppGlyphs.copy, size: 16),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                AnimatedSwitcher(
-                  duration: context.motionDuration(commonDuration),
-                  reverseDuration: context.motionDuration(
-                    const Duration(milliseconds: 150),
-                  ),
-                  switchInCurve: Easing.emphasizedDecelerate,
-                  switchOutCurve: Curves.easeIn,
-                  layoutBuilder: (currentChild, previousChildren) => Align(
-                    alignment: Alignment.topCenter,
-                    child: Stack(
-                      alignment: Alignment.topCenter,
-                      children: <Widget>[...previousChildren, ?currentChild],
-                    ),
-                  ),
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: child.key == const ValueKey('data')
-                        ? ScaleTransition(
-                            scale: animation.drive(
-                              Tween(begin: 0.92, end: 1.0),
-                            ),
-                            child: child,
-                          )
-                        : child,
-                  ),
-                  child: _buildBody(
-                    context,
-                    isLoading: isLoading,
-                    risk: risk,
-                    attribution: attribution,
-                    hidden: hidden,
-                    onRetry: () => _retry(
-                      effectiveIp,
-                      riskFailed: riskFailed,
-                      attributionFailed: attributionFailed,
-                    ),
-                  ),
-                ),
-              ],
+    return Scaffold(
+      title: widget.proxyName != null
+          ? l.ipRiskCheck
+          : (widget.outbound ? l.outboundIp : l.ipDetails),
+      iconActions: [
+        IconButtonData(
+          glyph: hidden ? AppGlyphs.eyeOff : AppGlyphs.eye,
+          tooltip: l.hideIp,
+          onPressed: () => ref
+              .read(appSettingProvider.notifier)
+              .update((s) => s.copyWith(hideIp: !hidden)),
+        ),
+      ],
+      body: Builder(
+        builder: (context) => NullStatusSwitcher(
+          key: ValueKey(switchKey),
+          isLoading: !_retrying && isLoading,
+          loadingStatus: const Center(child: ActivityIndicator.page()),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              context.contentTopPadding + 12,
+              16,
+              20 + context.bottomInset,
             ),
+            children: [
+              Card(
+                radius: AppCorner.xl,
+                child: ListItem(
+                  leading: const GlyphIcon(AppGlyphs.location),
+                  title: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        ipLabel,
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        hidden
+                            ? IpQualityText.mask
+                            : (effectiveIp.isNotEmpty ? effectiveIp : '--'),
+                        style: AppTextStyle.headline.of(
+                          context,
+                          emphasized: true,
+                        ),
+                      ),
+                    ],
+                  ),
+                  trailing: MinIconButtonTheme(
+                    child: IconButton(
+                      tooltip: l.copy,
+                      onPressed: effectiveIp.isEmpty
+                          ? null
+                          : () =>
+                                dialogs.copyToClipboard(context, effectiveIp),
+                      icon: const GlyphIcon(AppGlyphs.copy, size: 16),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              AnimatedSwitcher(
+                duration: context.motionDuration(commonDuration),
+                reverseDuration: context.motionDuration(
+                  const Duration(milliseconds: 150),
+                ),
+                switchInCurve: Easing.emphasizedDecelerate,
+                switchOutCurve: Curves.easeIn,
+                layoutBuilder: (currentChild, previousChildren) => Align(
+                  alignment: Alignment.topCenter,
+                  child: Stack(
+                    alignment: Alignment.topCenter,
+                    children: <Widget>[...previousChildren, ?currentChild],
+                  ),
+                ),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: child.key == const ValueKey('data')
+                      ? ScaleTransition(
+                          scale: animation.drive(
+                            Tween(begin: 0.92, end: 1.0),
+                          ),
+                          child: child,
+                        )
+                      : child,
+                ),
+                child: _buildBody(
+                  context,
+                  isLoading: isLoading,
+                  risk: risk,
+                  attribution: attribution,
+                  hidden: hidden,
+                  onRetry: () => _retry(
+                    effectiveIp,
+                    riskFailed: riskFailed,
+                    attributionFailed: attributionFailed,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -308,7 +301,11 @@ class _IpRiskSheetState extends ConsumerState<IpRiskSheet>
                     : FilledButton.icon(
                         key: const ValueKey('retry'),
                         onPressed: onRetry,
-                        icon: const GlyphIcon(AppGlyphs.refresh, size: 18),
+                        icon: const GlyphIcon(
+                          AppGlyphs.refresh,
+                          size: 18,
+                          fill: 1,
+                        ),
                         label: Text(l.retry),
                       ),
               ),

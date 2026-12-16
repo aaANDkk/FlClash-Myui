@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:fl_clash/core/core.dart';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
@@ -65,14 +66,12 @@ class _ClashProvidersViewState extends ConsumerState<ClashProvidersView> {
     ClashProvider provider, {
     ClashProvider? previous,
     List<int>? content,
-    bool refresh = false,
   }) async {
     final saved = await globalState.loadingRun(
       () => _providersAction.putProvider(
         provider,
         previous: previous,
         content: content,
-        refresh: refresh,
       ),
       title: provider.label,
       tag: LoadingTag.ruleProviders,
@@ -97,27 +96,27 @@ class _ClashProvidersViewState extends ConsumerState<ClashProvidersView> {
     if (res == null || !mounted) {
       return;
     }
-    if (res case [final single]) {
-      final label = single.label.isNotEmpty
-          ? single.label
-          : _uniqueLabel(single.url.urlFileName.fileStem);
-      await _put(ClashProvider.create(label: label, url: single.url));
-      return;
+    switch (res) {
+      case NamedUrl(:final label, :final url):
+        final name = label.isNotEmpty
+            ? label
+            : _uniqueLabel(url.urlFileName.fileStem);
+        await _put(ClashProvider.create(label: name, url: url));
+      case UrlBatch(:final urls):
+        final reserved = _reservedLabels();
+        final providers = <ClashProvider>[];
+        for (final url in urls) {
+          final label = _uniqueLabel(url.urlFileName.fileStem, reserved);
+          reserved.add(label);
+          providers.add(ClashProvider.create(label: label, url: url));
+        }
+        await globalState.batchRun(
+          providers,
+          _providersAction.putProvider,
+          concurrency: maxConcurrentImports,
+          tag: LoadingTag.ruleProviders,
+        );
     }
-    final reserved = _reservedLabels();
-    final providers = <ClashProvider>[];
-    for (final item in res) {
-      final label = _uniqueLabel(item.url.urlFileName.fileStem, reserved);
-      reserved.add(label);
-      providers.add(ClashProvider.create(label: label, url: item.url));
-    }
-    await globalState.batchRun(
-      providers,
-      _providersAction.putProvider,
-      label: (provider) => provider.url,
-      concurrency: maxConcurrentImports,
-      tag: LoadingTag.ruleProviders,
-    );
   }
 
   Future<void> _handleImportFromFile() async {
@@ -233,7 +232,7 @@ class _ClashProvidersViewState extends ConsumerState<ClashProvidersView> {
           load: () async => provider.isTextContent
               ? openEditorFile(await provider.path)
               : CodeForgeDocument.fromText(
-                  await core.dumpRuleSet(await provider.path),
+                  await core.api.dumpRules(await provider.path),
                 ),
           schema: EditorSchema.provider,
         ),
@@ -294,7 +293,11 @@ class _ClashProvidersViewState extends ConsumerState<ClashProvidersView> {
           glyph: AppGlyphs.sync,
           label: appLocalizations.sync,
           onPressed: () {
-            _put(provider, previous: provider, refresh: true);
+            globalState.loadingRun(
+              () => _providersAction.refreshProvider(provider),
+              title: provider.label,
+              tag: LoadingTag.ruleProviders,
+            );
           },
         ),
       PopupMenuItem(
@@ -629,6 +632,7 @@ class _ProviderFormState extends State<_ProviderForm> {
                   keyboardType: TextInputType.url,
                   textInputAction: TextInputAction.done,
                   autocorrect: false,
+                  enableIMEPersonalizedLearning: false,
                   onChanged: _handleChanged,
                   onFieldSubmitted: (_) => _handleSubmit(),
                 ),

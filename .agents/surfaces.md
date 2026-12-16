@@ -29,7 +29,7 @@ nothing nests below it, so a design that needs a fifth level needs fewer contain
   inside a card. A branch on `isInBottomSheet` or on where a widget is placed to choose its fill is the bug this
   replaces.
 - Sheets are `page` level, like a page, so a section looks the same in a sheet and in a page. In dark mode a sheet
-  presents a level up, as iOS presents a sheet on its elevated backgrounds: `ThemeData.elevatedColorScheme` moves every level
+  presents a level up, as iOS presents a sheet on its elevated backgrounds: `ThemeData.elevated` moves every level
   up one, so the sheet's page takes the tone of the cards it covers, its cards the tone of a block, and its blocks
   the tone of an inset, under pure black too. The sheet
   routes apply it through `ElevatedSurfaceTheme`; a sheet opened from a sheet keeps the same lift. A scrim barely
@@ -39,10 +39,11 @@ nothing nests below it, so a design that needs a fifth level needs fewer contain
 - What floats over content, dialogs, menus, popups, the mobile dock, toasts, takes `SurfaceLevel.floatingOf`: `card`
   in light, `block` in dark. A shadow does not show on a dark page, so a float has to come out lighter than the cards
   it covers, and its content scopes to that level so a block inside still steps away from it.
-- Shadows mark what floats, plus the dashboard cards. Cards in a scrolling list have none; a grid of proxies with a
-  blurred shadow each costs raster time for no extra layering. A render object that paints a shadow itself draws it
-  with `drawRSuperellipse`, as `ShapeDecoration` does: Impeller blurs a superellipse in one analytic pass, but a path
-  through an offscreen Gaussian blur on every frame, which made the shadows the largest raster cost of an opening menu.
+- Shadows mark what floats, plus the dashboard cards and the status card's exit flag. Cards in a scrolling list have
+  none; a grid of proxies with a blurred shadow each costs raster time for no extra layering. A render object that
+  paints a shadow itself draws it with `drawRSuperellipse`, as `ShapeDecoration` does: Impeller blurs a superellipse in
+  one analytic pass, but a path through an offscreen Gaussian blur on every frame, which made the shadows the largest
+  raster cost of an opening menu.
   A shadow is black at an opacity, so one measured on iOS darkens FlClash's surfaces as it darkens iOS's own: the
   surfaces differ from iOS's too little to call for retuning, and over the dark page, which is not black, a shadow
   shows where iOS's would not.
@@ -111,21 +112,52 @@ Color marks the one item that differs, never the structure around it.
 - **Status** values (delay, availability, success, warning): the color goes on text, a glyph, or a small chip, never
   on a whole card. `success` and `warning` come from fixed green and orange palettes that ignore the seed, like
   Material's `error`; harmonizing pulled orange toward red under rose seeds until warning and error matched. Text takes
-  tone 40 in light and 80 in dark, a chip takes `successContainer`/`warningContainer` (90/30) with the `on` role
-  (30/90). The containers cap their chroma at 16, near `errorContainer`: green otherwise keeps about 60 at tone 90 and
-  fills a chip with a vivid slab. Content on a `success` or `warning` fill takes `onSuccess`/`onWarning` (100/20),
-  never the container color, which shares the fill's hue and only just clears 4.5:1. A delay under 600 ms is success, above it warning, a failure error: `ColorScheme.delayColor`.
-- **Root access** on the dashboard's status card: a 1.5 dp `primary` border over its content, with no chip.
-  Its fill stays at its level, and a screen reader gets the state from the card's label.
+  tone 40 in light and 80 in dark. A delay under 600 ms is success, above it warning, a failure error:
+  `ColorScheme.delayColor`.
+- **Solid status marks**, a dashboard chip, the bar's live status button, a badge, an action button, a filled disc in
+  a status card's hero: `successFill`, `warningFill`, or `errorFill` with its `on` role, and `primary` with `onPrimary`
+  where the mark states no status. A status fill is built as its style builds primary (`StatusFills`, carried by the
+  scheme), so a status button is as strong as the filled button beside it. `vivid` and `tinted` put iOS 27's
+  systemGreen, systemOrange and systemRed through the rule that keeps primary from its seed, in white content up to
+  tone 60 and dark content above; `soft` and `monochrome` take the status palettes at Material's primary tones, 40 in
+  light and 80 in dark, which are the text tones. A container was tried on these and read as gray beside a vivid
+  primary: at tone 90 red, orange and blue hold a chroma of 13 to 20 whatever the palette. The text tones under a
+  vivid primary gave a forest green and a brown in light and pastels in dark, and the vivid fills under `soft` made a
+  status chip louder than the primary button beside it.
+- **Status washes**, the tint behind a status card's hero, a banner, a record label: `successContainer`,
+  `warningContainer`, or `errorContainer` (90/30) with the `on` role (30/90). The first two cap their chroma at 16,
+  near `errorContainer`: green otherwise keeps about 60 at tone 90 and fills the wash with a vivid slab.
+  A thin line drawn on a wash takes the text tone, `success` or `error`: a vivid fill stays near 3:1 on its own wash,
+  enough for a disc and too little for a 2 dp line.
+- **Root access** on the dashboard's status card: a soft ring of hues around the card while su is granted
+  (`SuAccessGlow`), with no chip; its fill stays at its level, and a screen reader gets the state from the card's
+  label. `suAccessGlowShown` keeps it off for now, so the card stays plain.
 - **Destructive** action in an alert: `ColorScheme.destructive`, iOS 27's systemRed in both modes, not `error`. A
   menu's `danger` item still takes `error`.
 - **Data series** on one chart: the first is primary, the second primary at 45% over the card
   (`DashboardColors.series2`), so they differ by lightness under any seed. Tertiary is not a series color.
 - **Text**: titles and values `onSurface`, labels and secondary lines `onSurfaceVariant`. `outline` is not a text
   color, and a value is never tinted primary.
-- **Marks** that only identify, a country badge, a group or service icon, a source avatar, sit on a neutral well with
-  `onSurfaceVariant`. An app's own icon is drawn bare, with no well; an app without one gets a letter on a filled tile
-  as large as the platform's icons look (`appIconBodies` in `lib/plugins/app_icon.dart`).
+- **Marks** that only identify, a group or service icon, a source avatar, sit on a neutral well with
+  `onSurfaceVariant`. An app's own icon and the status card's exit flag are drawn bare, with no well or outline, the
+  flag over a soft shadow (`DashboardShadows.mark`); an exit without a flag shows a globe on a well. An app without an
+  icon gets a letter on a filled tile as large as the platform's icons look (`appIconBodies` in
+  `lib/plugins/app_icon.dart`).
+  With "filled prefix icons" on, a plain leading glyph gets one `GlyphBadge`. A service badge or an inset well
+  already has its own backing and stays as drawn.
+- **Filled prefix icons** identify functions. Each glyph has one group across the app, assigned statically in
+  `lib/ui/icons/glyph_tones.dart`. Choose by function first. Every navigation or settings section with three or
+  more distinct actions must show at least two groups, including after platform and preference filters. If a
+  section would be uniform, assign the closest alternative group to one glyph. Vary that choice between sections
+  on the same page. Never pick by row index. Lists repeating one kind of data (devices, nodes, rules) keep the
+  same glyph color throughout.
+  `ColorScheme.glyphFills` provides each plate and its ink independently of status colors. Connections and routing
+  take primary. Data and resources rotate the seed hue by +108°, settings and interaction by −60°. A rotation
+  landing within 35° of the error hue continues in its direction to 45° past it. Both use primary's tone and
+  chroma (bounded to 32–100, subject to gamut). System and security keep the seed hue at a quarter of that
+  chroma, capped at 12. Below primary chroma 24, a 14-tone step separates the two near-neutrals.
+  Monochrome keeps one hue at chroma 6 and distinguishes the groups by tone (12/29/45/58 in light,
+  95/82/69/56 in dark, shifted together by up to two tones with the seed).
 - `primaryContainer`, `secondaryContainer`, and `tertiaryContainer` are neither surface nor selection fills. Keep
   them out of cards, rows, marks, and navigation indicators. The code editor's completion popup is the one exception:
   it fills the highlighted suggestion with `primaryContainer` (`lib/features/editor/completion_popup.dart`).
@@ -165,6 +197,10 @@ error tints on a label still stand out, where a fill on every other row competed
 a full-width divider were the one structural line left on screens otherwise drawn with fills. Laid out as a table,
 where a row is one line read across many columns, they drop the gap and give every other row the raised fill, inset
 and rounded like the column header, so the eye keeps its row; the dashboard's table does the same.
+
+A detail page copies on a tap only the values one pastes elsewhere: a host, address, port, process path, domain or
+answer. Times, durations, traffic, sizes, types and states are not copyable. `DetailRow.text` is not copyable unless it
+passes `copyable: true`; a row copies nothing by default.
 
 Every divider takes its color from `Divider.colorOf`: `onSurface` at 14%, never `outlineVariant`. A
 translucent line keeps the same contrast on the page, a card, or the chrome, in both modes; `outlineVariant` stood out
@@ -220,7 +256,8 @@ the geometry of a Material 3 list tile without its ink, so nothing in a list nee
   them, and the selected destination's content takes primary, as iOS's tab bar marks its selection.
 - With Liquid Glass on (Theme settings), the dock, the buttons of a page's bar, a docked search, popup
   menus, and alerts are glass from `prism_ui/lib/liquid_glass.dart` instead of a fill, and the dock's platter takes the
-  secondary hue and chroma at tone 90, or at tone 4 in dark, which sinks it below the bar as iOS 27 does.
+  secondary hue and chroma at tone 90, or at tone 4 in dark, which sinks it below the bar as iOS 27 does. A
+  `SegmentedControl`'s thumb is glass only while it is lifted.
 - The proxies page's group tabs are compact choice chips, the current group in the chosen segment's solid `primary`.
   Once they overflow, a tonal button at their end opens every group as a popup menu, the current one checked and
   scrolled into view. A profile can carry dozens of groups, so the menu stops at seven rows and half of the next.
@@ -229,8 +266,8 @@ the geometry of a Material 3 list tile without its ink, so nothing in a list nee
 
 - `prism_ui/lib/surface.dart`: `SurfaceLevel`, `SurfaceScope`, `context.surfaceLevel`, `context.raisedSurfaceLevel`,
   and `ColorScheme.chromeSurface`.
-- `prism_ui/lib/color.dart`: `seededColorScheme` and the status palettes; `lib/ui/delay_color.dart` maps a
-  delay onto them.
+- `prism_ui/lib/color.dart`: `seededColorScheme`, the status palettes and the solid status fills;
+  `lib/ui/delay_color.dart` maps a delay onto the palettes.
 - `lib/views/dashboard/style.dart`: `DashboardColors` maps `page`, `card`, `tone`, and `tone2` onto the levels and
   adds the dashboard's switch, series, and status colors.
 

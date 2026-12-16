@@ -229,23 +229,26 @@ void main() {
   });
 
   group('rule list text', () {
-    test('reads back what it writes, quoting only what YAML would misread', () {
-      final rules = [
-        Rule.parse('DOMAIN-SUFFIX,example.com,PROXY'),
-        Rule.parse(r'DOMAIN-REGEX,^a: b$,DIRECT'),
-        Rule.parse("DOMAIN-KEYWORD,it's #1,DIRECT"),
-        Rule.parse('MATCH,DIRECT'),
-      ];
-      final text = encodeRuleList(rules);
+    test(
+      'reads back what it writes, quoting only what YAML would misread',
+      () async {
+        final rules = [
+          Rule.parse('DOMAIN-SUFFIX,example.com,PROXY'),
+          Rule.parse(r'DOMAIN-REGEX,^a: b$,DIRECT'),
+          Rule.parse("DOMAIN-KEYWORD,it's #1,DIRECT"),
+          Rule.parse('MATCH,DIRECT'),
+        ];
+        final text = encodeRuleList(rules);
 
-      expect(text.split('\n').first, '- DOMAIN-SUFFIX,example.com,PROXY');
-      expect(
-        decodeRuleList(text).map((entry) => entry.rule.rawValue),
-        rules.map((rule) => rule.rawValue),
-      );
-    });
+        expect(text.split('\n').first, '- DOMAIN-SUFFIX,example.com,PROXY');
+        expect(
+          (await decodeRuleList(text)).map((entry) => entry.rule.rawValue),
+          rules.map((rule) => rule.rawValue),
+        );
+      },
+    );
 
-    test('takes a whole rules section and bare lines too', () {
+    test('takes a whole rules section and bare lines too', () async {
       for (final content in [
         'rules:\n  - DOMAIN,example.com,DIRECT\n  - MATCH,PROXY\n',
         'DOMAIN,example.com,DIRECT\n\nMATCH,PROXY\n',
@@ -253,16 +256,17 @@ void main() {
         '  - DOMAIN,example.com,DIRECT # mine\n-MATCH,PROXY\r\n',
         "rules:\n- 'DOMAIN,example.com,DIRECT'\n    - MATCH,PROXY\n",
       ]) {
-        expect(decodeRuleList(content).map((entry) => entry.rule.rawValue), [
-          'DOMAIN,example.com,DIRECT',
-          'MATCH,PROXY',
-        ], reason: content);
+        expect(
+          (await decodeRuleList(content)).map((entry) => entry.rule.rawValue),
+          ['DOMAIN,example.com,DIRECT', 'MATCH,PROXY'],
+          reason: content,
+        );
       }
-      expect(decodeRuleList(''), isEmpty);
-      expect(decodeRuleList('rules:'), isEmpty);
+      expect(await decodeRuleList(''), isEmpty);
+      expect(await decodeRuleList('rules:'), isEmpty);
     });
 
-    test('reports the line of an entry with no rule type', () {
+    test('reports the line of an entry with no rule type', () async {
       for (final (content, line) in [
         ('- DOMAIN,example.com,DIRECT\n\n- example.com,DIRECT', 3),
         ('- MATCH,DIRECT\n- {DOMAIN: example.com}', 2),
@@ -271,8 +275,8 @@ void main() {
         ('42', 1),
         ('rules: {a: 1}', 1),
       ]) {
-        expect(
-          () => decodeRuleList(content),
+        await expectLater(
+          decodeRuleList(content),
           throwsA(
             isA<RuleLineException>().having(
               (error) => error.line,
@@ -285,8 +289,9 @@ void main() {
       }
     });
 
-    test('keeps the id of each rule whose text is unchanged', () {
-      final ids = decodeRuleList(
+    test('keeps the id of each rule whose text is unchanged and gives each '
+        'new one its own', () async {
+      final ids = (await decodeRuleList(
         [
           '- domain,a.com,DIRECT',
           '- DOMAIN,c.com,DIRECT',
@@ -298,10 +303,10 @@ void main() {
           Rule.parse('DOMAIN,b.com,DIRECT', id: 2),
           Rule.parse('DOMAIN,a.com,DIRECT', id: 3),
         ],
-      ).map((entry) => entry.rule.id).toList();
+      )).map((entry) => entry.rule.id).toList();
 
       expect([ids[0], ids[2]], [1, 3]);
-      expect({ids[1], ids[3]}.intersection({1, 2, 3}), isEmpty);
+      expect([ids[1], ids[3]], everyElement(greaterThan(3)));
       expect(ids[1], isNot(ids[3]));
     });
   });

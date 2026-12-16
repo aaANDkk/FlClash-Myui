@@ -78,7 +78,7 @@ class DnsQueryDetailView extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final id = dnsQuery.id;
     final related = id == null
-        ? const <String>[]
+        ? const <int>[]
         : ref.watch(requestsProvider.select((log) => log.resolvedBy(id)));
     final failed = dnsQuery.isFailed;
     final answers = dnsQuery.answers;
@@ -159,8 +159,7 @@ class DnsQueryDetailView extends ConsumerWidget {
                     title: '${appLocalizations.answers} ${answers.length}',
                     atTop: !failed,
                     items: [
-                      for (final answer in answers)
-                        IpAddressRow(address: answer),
+                      for (final answer in answers) IpAddressRow(address: answer),
                     ],
                   ),
                 ),

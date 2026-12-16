@@ -387,6 +387,7 @@ void main() {
     await tester.pump();
     final editable = tester.state<EditableTextState>(find.byType(EditableText));
     expect(editable.widget.focusNode.hasFocus, isTrue);
+    expect(editable.widget.autocorrect, isFalse);
 
     await tester.enterText(find.byType(TextFormField), '80x');
     await tester.pump();

@@ -4,7 +4,8 @@ import 'dart:ffi' show Abi;
 
 const releaseFilePrefix = 'FlClash';
 
-enum ReleaseLine { dev, rs }
+/// The Core executable beside the app, without the platform's extension.
+const coreFileName = 'FlClashCore';
 
 enum ReleaseOs { windows, macos, linux, android }
 
@@ -13,25 +14,13 @@ enum ReleaseArch { amd64, arm64, armv7, universal }
 enum ReleaseForm { setup, portable }
 
 /// GitHub rewrites `+` in asset names, so a rebuild tag such as
-/// `v0.9.4-rs.1+2` names its files `0.9.4-rs.1.2`.
+/// `v0.9.4-pre.1+2` names its files `0.9.4-pre.1.2`.
 String releaseVersionOfTag(String tag) {
   final version = tag.startsWith('v') ? tag.substring(1) : tag;
   return version.replaceAll('+', '.');
 }
 
-/// File names carry no line, so an rs version says so in its first
-/// prerelease identifier, as an rs tag such as `v0.9.4-rs.1` does.
-bool isRsReleaseVersion(String version) {
-  final dash = version.indexOf('-');
-  return dash != -1 && version.substring(dash + 1).split('.').first == 'rs';
-}
-
-String nightlyReleaseVersion(
-  ReleaseLine line,
-  String base,
-  DateTime commitDate,
-  String commit,
-) {
+String nightlyReleaseVersion(String base, DateTime commitDate, String commit) {
   if (commit.length < 7) {
     throw ArgumentError.value(commit, 'commit', 'needs at least 7 characters');
   }
@@ -40,8 +29,7 @@ String nightlyReleaseVersion(
       '${utc.year.toString().padLeft(4, '0')}'
       '${utc.month.toString().padLeft(2, '0')}'
       '${utc.day.toString().padLeft(2, '0')}';
-  final channel = line == ReleaseLine.rs ? 'rs.nightly' : 'nightly';
-  return '$base-$channel.$day.${commit.substring(0, 7)}';
+  return '$base-nightly.$day.${commit.substring(0, 7)}';
 }
 
 final _version = RegExp(r'^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$');

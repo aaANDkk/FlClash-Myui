@@ -1,5 +1,8 @@
+import 'dart:collection';
+
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/form/rule.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -241,6 +244,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('a.com'), findsOneWidget);
       expect(find.text('CN'), findsNothing);
+    });
+
+    testWidgets('entering and leaving selection keep the search results', (
+      tester,
+    ) async {
+      var reads = 0;
+      final source = UnmodifiableListView(
+        Iterable<Rule>.generate(100, (index) {
+          reads++;
+          return _rule(index + 1, 'node$index.test');
+        }),
+      );
+      await pumpRules(tester, source);
+      reads = 0;
+      await search(tester, 'node9');
+      expect(reads, greaterThanOrEqualTo(source.length));
+      reads = 0;
+
+      for (final editing in [true, false]) {
+        await tester.tap(find.byType(Checkbox).first);
+        await tester.pumpAndSettle();
+        final rows = tester.widgetList<RuleItem>(find.byType(RuleItem));
+        expect(rows.first.isSelected, editing);
+        expect(rows.every((row) => row.isEditing == editing), isTrue);
+        expect(reads, 0);
+      }
+    });
+
+    testWidgets('checking another match only rebuilds the changed rule', (
+      tester,
+    ) async {
+      await pumpRules(tester, [
+        _rule(1, 'a.com'),
+        _rule(2, 'b.com'),
+        _rule(3, 'c.net'),
+      ]);
+      await search(tester, 'com');
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      final rebuilt = <int>[];
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget case RuleItem(:final rule)) rebuilt.add(rule.id);
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      await tester.tap(find.byType(Checkbox).last);
+      await tester.pumpAndSettle();
+
+      expect(rebuilt, [2]);
+      expect(
+        tester
+            .widgetList<RuleItem>(find.byType(RuleItem))
+            .map((row) => row.isSelected),
+        [true, true],
+      );
     });
 
     testWidgets('select all and delete reach only the matches', (tester) async {

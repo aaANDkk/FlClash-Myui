@@ -5,9 +5,9 @@ which page edits it. Choose the path when you add a setting or move one.
 
 | Path    | Who reads the setting                       | Watched provider                       | Acts                          | Effect                                     |
 |---------|---------------------------------------------|----------------------------------------|-------------------------------|--------------------------------------------|
-| Update  | Core, and Go can change it in place         | `updateParamsProvider`                 | `CoreManager`, automatically  | Patches the running config, no reload      |
+| Update  | Core, and it can change it in place          | `updateParamsProvider`                 | `CoreManager`, automatically  | Patches the running config, no reload      |
 | Apply   | Core, only when it parses a config          | `setupPatchProvider`                   | `CoreManager`, automatically  | Rebuilds the profile and reloads the Core  |
-| Restart | Android service, when it starts             | `vpnOptionsProvider`                   | `VpnManager` asks the user    | Stop and start of the service              |
+| Restart | Android service, when it starts             | `vpnOptionsProvider`                   | `VpnManager` asks the user    | One `restart` command to the service       |
 
 Update and apply run on their own, debounced. A restart never does: rebuilding the tunnel cuts every connection
 through it, so `VpnManager` only shows a notifier and the user taps its restart action. A setting that only Flutter
@@ -16,8 +16,8 @@ reads takes no path.
 ## Update
 
 `CoreManager` hands each change of `updateParamsProvider` to `SetupAction.updateConfigDebounce`. `updateConfig` then sends
-`PatchClashConfig.toUpdateParams` to Go's `updateConfig` in `core/config.go`. That function writes the fields into the
-running config and calls the runtime setter for each one, or `updateListeners` for the inbounds. Nothing is re-parsed.
+`configPatchOf(PatchClashConfig, ...)` to the Core's `config.patch`. It writes the fields into the
+running config and calls the runtime setter for each one, or rebinds the inbounds. Nothing is re-parsed.
 
 The update path carries these fields:
 
@@ -25,45 +25,56 @@ The update path carries these fields:
   `secret`, `geo-auto-update`, `geo-update-interval`, `geox-url`, and the `tun` keys of `Tun.coreJson`: `enable`,
   `device`, `stack`, and `auto-route`, always on.
 - From `PatchClashConfig`, only while picked in `generalOverrideKeys`: `ipv6`, `tcp-concurrent` and `unified-delay`.
-  Unpicked, they go as null and Go leaves the profile's value running.
+  Unpicked, they go as null and the Core leaves the profile's value running.
+- `AppSettingProps.trafficStatistics`, which sends `find-process-mode` as `always` while on and leaves the saved
+  mode as picked.
 - `NetworkProps.authentication`, and `coreOptionsProvider`'s `CoreOptions`, sent as `options`:
   `PatchClashConfig.testUrl`, `AppSettingProps.checkCertificate` as `skip-cert-verify`, and `Mitm.capture` as
   `mitm-capture`, which `setupOnly` resets and `coreJson` leaves out of the `mitm` section.
   `SetupParams.options` carries the same object, so a Core holds them from its first config.
 
-On desktop, `updateListeners` rebuilds the TUN from the patched `tun`. Enabling TUN may need authorization first. When
+On desktop, the Core rebuilds the TUN from the patched `tun`. Enabling TUN may need authorization first. When
 `requestAdmin` gets it newly granted, `updateConfig` restarts the Core instead of patching it. On Android,
-`updateListeners` skips TUN, so a `tun` update reaches the VPN only through a restart.
+the Core skips TUN, so a `tun` update reaches the VPN only through a restart.
 
 To move a setting onto this path:
 
-1. Add it to Dart `UpdateParams` and `toUpdateParams`.
-2. Add it to Go `UpdateParams` in `core/protocol.go` and apply it in `updateConfig`.
-3. Reset it in `PatchClashConfig.setupOnly`. If you skip this, every change also reloads the profile. The
+1. Add it to `ConfigPatch` (`lib/core/api/core_api.dart`) and `configPatchOf` (`lib/core/api/mapping.dart`), and to
+   `ConfigPatchParams` in `concord/crates/proto/src/types/config.rs`, and apply it in the Core's `config_patch`.
+2. Reset it in `PatchClashConfig.setupOnly`. If you skip this, every change also reloads the profile. The
    `PatchClashConfig.setupOnly` test in `test/models/config_test.dart` fails until its fixture changes the field and
    `setupOnly` resets it.
-4. Keep writing it in `_makeRealProfileTask`, so a full apply hands the Core the same value. A general override is
-   written there through `generalOverrideJson` and sent by `toUpdateParams` only while picked, so both paths leave an
-   unpicked one to the profile.
+3. Keep writing it in `_makeRealProfileTask`, so a full apply hands the Core the same value. A general override is
+   written there through `generalOverrideJson` and sent by `configPatchOf` only while picked, so both paths leave an
+   unpicked one to the profile. `external-controller` and `secret` are the exception: a hosted Core takes them,
+   with the host credential, only from its host and warns about any it finds in a config, so the task writes them
+   empty. Every apply carries them as `config.apply`'s `host` (`HostSettings`), `SharedState` keeps the same
+   object so a native start on Android applies them too, and a resume that applies nothing patches them in.
 
-Prefer update whenever Go has a setter for the setting, because an apply reloads the whole config.
+Prefer update whenever the Core has a setter for the setting, because an apply reloads the whole config.
 
 ## Apply
 
 `CoreManager` answers each change of `setupPatchProvider` with `applyProfileDebounce(silence: true)`. That call
-rebuilds the profile YAML and hands it to Go's `applyConfig` through `setupConfig`. The provider holds three values:
+rebuilds the profile YAML and hands it to the Core's `config.apply` through `setupConfig`.
+
+`ConfigInputs` is everything the profile build takes from the settings. The build gets it as its argument,
+`inputsApplied` compares it, and `setupPatchProvider` is it with what update carries reset, `authentication`
+included. That leaves:
 
 - `PatchClashConfig.setupOnly`: the config with every field that update carries reset to its default.
 - `NetworkProps.appendSystemDns`.
+- `Config.tailscale`. The task writes it as the whole `mesh` section, or removes the section while it is off, whatever
+  the profile says, so only the app joins a network. A backup carries no auth key.
 - `NetworkProps.bypassPrivateRoute` on desktop, where the task adds the private ranges to the TUN's final
   `route-exclude-address`.
 
 A change to anything else in `PatchClashConfig` therefore reaches it. Today that is the DNS, TUN and general overrides
-(`dns`, `dnsOverrideKeys`, `tunOverride`, `tunOverrideKeys`, `generalOverrideKeys`, `geodata-loader`), `hosts`, the
+(`dns`, `dnsOverrideKeys`, `tunOverride`, `tunOverrideKeys`, `generalOverrideKeys`), `hosts`, the
 extra inbound ports (`port`, `socks-port`, `redir-port`, `tproxy-port`), the dialer options (`keep-alive-*`,
 `disable-keep-alive`, `interface-name`, its mode, `routing-mark`), `global-ua` and `mitm` but its `capture`, which the
 task writes over the profile's own section. A new `PatchClashConfig` field written by `_makeRealProfileTask` lands here without further
-work. A value the profile build reads from another settings object has to be added to `setupPatchProvider`.
+work. A value the profile build takes from another settings object is added to `ConfigInputs`.
 
 `applyProfileDebounce` waits for the changes to stop for at least 2 s, and no less than the last push to the Core
 took, up to 10 s. The floor takes in a few switches flipped in a row and keeps a change made just before leaving a page
@@ -101,21 +112,21 @@ database once instead of watching them. Content is applied explicitly by whateve
 `VpnService.handleStart` builds the tunnel once from `VpnOptions` and never reads them again.
 `ServiceController.start` uses `enable` to choose between `VpnService` and `ProxyService`.
 
-`vpnOptionsProvider` derives the options the service would start with now. `runningVpnOptionsProvider` records what
-the last listener start handed it. The route list is subtracted in an isolate by `vpnRouteAddressProvider`, which
-reruns only when the route lists or `bypassPrivateRoute` change, so `vpnOptionsProvider` is async: a start awaits it
-before recording, the Android Core awaits it before its first `syncState`, and the shared state keeps the last options
-while new routes compute rather than handing the service an empty list. `SetupAction` owns every start and stop: it
-sets the record on a start and clears it on a stop, on-demand SSID suspension included.
+`vpnOptionsProvider` derives the options the service would start with now. The last service observation in
+`androidServiceViewProvider` pairs the held run's ID with its actual options.
+`vpnRouteAddressProvider` subtracts the route list in an isolate when the lists or `bypassPrivateRoute` change.
+A start awaits the options before sync. The shared state keeps the previous options during computation.
+Only a service observation changes the displayed running options and run clock.
 
-`VpnManager` shows the notifier whenever a change leaves `VpnOptions.effective` different from the recorded options.
-Repeated changes refresh the same notifier instead of stacking new ones. Changing a setting back to the running value
-asks for nothing. The tap runs `SetupAction.restartVpn`: a stop, then a start, and only while a run is up.
+`VpnManager` compares effective options on a settled, connected run. The banner rechecks the difference and run
+on tap. The tap fixes the effective options, run and Core session. Direct delivery and preload check the same
+target against both the synced and current options. A stale tap leaves preload to finish its own request.
+The host checks the controller and RunId before replacing the native request. A new run gets its own start time.
+A current successful restart receipt resets traffic unless a terminal report already did so.
 
 | `VpnOptions` field     | Taken from                                                    | The service reads it                   |
 |------------------------|---------------------------------------------------------------|----------------------------------------|
 | `enable`               | `VpnProps.enable`, off in safe mode                           | always                                 |
-| `stack`                | `Tun.stack`                                                   | with the VPN                           |
 | `ipv6`, `dnsHijacking` | `VpnProps`                                                    | with the VPN                           |
 | `allowBypass`          | `VpnProps`                                                    | with the VPN                           |
 | `accessControlProps`   | `VpnProps.accessControlProps`                                 | `enable`, `mode` and that mode's list  |
@@ -135,9 +146,9 @@ To add a VPN option:
 2. If the service reads it only under a condition, put that condition in `VpnOptions.effective`, which mirrors
    `ServiceController.start` and `VpnService.handleStart`.
 
-The notifier stays off while nothing runs, during on-demand suspension, in safe mode, and on desktop, where
-`VpnManager` is not mounted. When Flutter reattaches to a service that is already running, it records the current
-options, because the service does not report the options it was started with.
+The notice stays off while nothing runs, during on-demand suspension, in safe mode, and on desktop, where
+`VpnManager` is not mounted. An unknown observation retains the last run for display but disables restart until
+the service reports its state again.
 
 ## One Setting, Several Paths
 
@@ -157,7 +168,7 @@ Each path watches its own provider, so a single setting can take more than one o
 For a new or moved setting, answer each question. More than one answer can be yes.
 
 1. Does the Android service read it when it starts? Then it belongs in `VpnOptions` and takes the restart path.
-2. Does the Core read it, and can Go change it in place? Then it belongs in `UpdateParams` and takes the update path.
+2. Does the Core read it, and can it change it in place? Then it belongs in `ConfigPatch` and takes the update path.
 3. Does the Core read it only when it parses a config? Then write it into the generated config, and it takes the
    apply path.
 4. Does only Flutter read it? Then it takes no path.

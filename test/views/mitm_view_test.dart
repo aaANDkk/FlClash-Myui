@@ -1,10 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/mitm_trust.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
-import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/mitm.dart';
@@ -14,16 +13,20 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/ui/list_item.dart';
 import 'package:fl_clash/views/config/advanced.dart';
 import 'package:fl_clash/views/config/mitm.dart';
+import 'package:fl_clash/views/config/mitm_hosts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:prism_ui/prism_ui.dart';
 
+import '../helpers/core_mocks.dart';
+import '../helpers/glyph_finders.dart';
+import '../helpers/keep_alive.dart';
+import '../helpers/module_reads.dart';
+import '../helpers/test_database_providers.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
-
-class _MockCore extends Mock implements CoreHandlerInterface {}
 
 class _FakeStore implements MitmTrustStore {
   _FakeStore(
@@ -90,10 +93,10 @@ final _renewed = _certificate.copyWith(
 
 void main() {
   late ProviderContainer container;
-  late _MockCore core;
+  late CoreMocks mocks;
 
   setUpAll(() {
-    registerFallbackValue(const MitmRules());
+    registerFallbackValue(<String, Object?>{});
   });
 
   Mitm saved() => container.read(patchClashConfigProvider).mitm;
@@ -107,33 +110,46 @@ void main() {
     MitmTrustStore? store,
     bool safeMode = false,
     Widget view = const MitmOptionsView(isAndroid: false),
+    List<(MitmModule, Future<MitmModuleDetails?> Function())> modules =
+        const [],
   }) async {
     tester.view.physicalSize = const Size(1000, 2000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    core = _MockCore();
-    when(() => core.getMitmCertificate()).thenAnswer((_) async => certificate);
+    mocks = coreMocks();
     when(
-      () => core.generateMitmCertificate(),
-    ).thenAnswer((_) async => _certificate);
-    when(() => core.validateMitm(any())).thenAnswer((invocation) async {
-      final rules = invocation.positionalArguments.single as MitmRules;
+      () => mocks.api.mitmCertificate(),
+    ).thenAnswer((_) async => certificate?.toJson());
+    when(
+      () => mocks.api.generateMitmCertificate(),
+    ).thenAnswer((_) async => _certificate.toJson());
+    when(() => mocks.api.validateMitm(any())).thenAnswer((invocation) async {
+      final config = invocation.positionalArguments.single as Map;
       return {
-        for (final list in MitmList.values)
-          list: {
-            for (final (index, line) in rules.linesOf(list).indexed)
-              if (line.startsWith('bad')) index: 'unknown type',
-          },
+        'issues': {
+          for (final list in MitmList.values)
+            list.key: [
+              for (final (index, line)
+                  in (config[list.key] as List).cast<String>().indexed)
+                if (line.startsWith('bad'))
+                  {'index': index, 'message': 'unknown type'},
+            ],
+        },
       };
     });
     container = ProviderContainer(
       overrides: [
         profilesProvider.overrideWith(TestProfiles.new),
-        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreHandlerProvider.overrideWithValue(mocks.controller),
         safeModeProvider.overrideWithValue(safeMode),
         mitmTrustStoreProvider.overrideWithValue(store),
+        mitmModulesProvider.overrideWith(
+          () => TestMitmModules([for (final (module, _) in modules) module]),
+        ),
+        for (final (module, read) in modules)
+          mitmModuleContentProvider(module.id).overrideWith((ref) => read()),
       ],
     );
     addTearDown(container.dispose);
@@ -178,7 +194,7 @@ void main() {
     await tester.tap(find.text(currentAppLocalizations.generateCertificate));
     await tester.pumpAndSettle();
 
-    verify(() => core.generateMitmCertificate()).called(1);
+    verify(() => mocks.api.generateMitmCertificate()).called(1);
     expect(find.text(_certificate.subject), findsOneWidget);
     expect(
       find.text(currentAppLocalizations.mitmTrustNotInstalled),
@@ -190,128 +206,112 @@ void main() {
     );
   });
 
-  if (rsFeature) {
-    for (final isAndroid in [true, false]) {
-      testWidgets(
-        'the MITM group ${isAndroid ? 'says' : 'does not say'} what root adds '
-        '${isAndroid ? 'on' : 'off'} Android',
-        (tester) async {
-          await pumpView(
-            tester,
-            view: AdvancedConfigView(isAndroid: isAndroid),
-          );
-
-          expect(
-            find.text(currentAppLocalizations.mitmAndroidRootDesc),
-            isAndroid ? findsOneWidget : findsNothing,
-          );
-        },
-      );
-    }
-  }
-
-  if (rsFeature) {
-    testWidgets('turning on asks first and generates a missing certificate', (
-      tester,
-    ) async {
-      await pumpView(tester, view: const AdvancedConfigView());
-
-      await toggleEnable(tester);
-      expect(find.text(currentAppLocalizations.mitmEnableTip), findsOneWidget);
-      await tester.tap(button(currentAppLocalizations.cancel));
-      await tester.pumpAndSettle();
-      expect(saved().enable, isFalse);
-      verifyNever(() => core.generateMitmCertificate());
-
-      await toggleEnable(tester);
-      await tester.tap(button(currentAppLocalizations.confirm));
-      await tester.pumpAndSettle();
-
-      expect(saved().enable, isTrue);
-      verify(() => core.generateMitmCertificate()).called(1);
-    });
-  }
-
-  if (rsFeature) {
-    testWidgets('turning on keeps the certificate there is', (tester) async {
-      await pumpView(
-        tester,
-        certificate: _certificate,
-        view: const AdvancedConfigView(),
-      );
-
-      await toggleEnable(tester);
-      await tester.tap(button(currentAppLocalizations.confirm));
-      await tester.pumpAndSettle();
-
-      expect(saved().enable, isTrue);
-      verifyNever(() => core.generateMitmCertificate());
-    });
-  }
-
-  if (rsFeature) {
-    testWidgets('a certificate that fails to generate leaves it off', (
-      tester,
-    ) async {
-      await pumpView(tester, view: const AdvancedConfigView());
-      when(() => core.generateMitmCertificate()).thenAnswer(
-        (_) => Future.error(
-          const CoreMethodException(code: 'core_error', message: 'disk full'),
-        ),
-      );
-
-      await toggleEnable(tester);
-      await tester.tap(button(currentAppLocalizations.confirm));
-      await tester.pumpAndSettle();
-
-      expect(saved().enable, isFalse);
-      expect(find.textContaining('disk full'), findsOneWidget);
-    });
-  }
-
-  if (rsFeature) {
-    testWidgets('turning off asks nothing', (tester) async {
-      await pumpView(
-        tester,
-        certificate: _certificate,
-        mitm: const Mitm(enable: true),
-        view: const AdvancedConfigView(),
-      );
-
-      await toggleEnable(tester);
-
-      expect(saved().enable, isFalse);
-      expect(find.text(currentAppLocalizations.mitmEnableTip), findsNothing);
-    });
-  }
-
-  if (rsFeature) {
+  for (final isAndroid in [true, false]) {
     testWidgets(
-      'the advanced page lists MITM and opens the rest from options',
+      'the MITM group ${isAndroid ? 'says' : 'does not say'} what root adds '
+      '${isAndroid ? 'on' : 'off'} Android',
       (tester) async {
-        await pumpView(
-          tester,
-          certificate: _certificate,
-          view: const AdvancedConfigView(),
+        await pumpView(tester, view: AdvancedConfigView(isAndroid: isAndroid));
+
+        expect(
+          find.text(currentAppLocalizations.mitmAndroidRootDesc),
+          isAndroid ? findsOneWidget : findsNothing,
         );
-
-        for (final label in [
-          currentAppLocalizations.httpsDecryption,
-          currentAppLocalizations.mitmModules,
-          currentAppLocalizations.hostname,
-        ]) {
-          expect(find.text(label), findsOneWidget);
-        }
-        expect(find.text(currentAppLocalizations.httpCapture), findsNothing);
-
-        await tester.tap(find.text(currentAppLocalizations.options));
-        await tester.pumpAndSettle();
-
-        expect(find.text(currentAppLocalizations.httpCapture), findsNothing);
-        expect(find.text(_certificate.subject), findsOneWidget);
       },
     );
   }
+
+  testWidgets('turning on asks first and generates a missing certificate', (
+    tester,
+  ) async {
+    await pumpView(tester, view: const AdvancedConfigView());
+
+    await toggleEnable(tester);
+    expect(find.text(currentAppLocalizations.mitmEnableTip), findsOneWidget);
+    await tester.tap(button(currentAppLocalizations.cancel));
+    await tester.pumpAndSettle();
+    expect(saved().enable, isFalse);
+    verifyNever(() => mocks.api.generateMitmCertificate());
+
+    await toggleEnable(tester);
+    await tester.tap(button(currentAppLocalizations.confirm));
+    await tester.pumpAndSettle();
+
+    expect(saved().enable, isTrue);
+    verify(() => mocks.api.generateMitmCertificate()).called(1);
+  });
+
+  testWidgets('turning on keeps the certificate there is', (tester) async {
+    await pumpView(
+      tester,
+      certificate: _certificate,
+      view: const AdvancedConfigView(),
+    );
+
+    await toggleEnable(tester);
+    await tester.tap(button(currentAppLocalizations.confirm));
+    await tester.pumpAndSettle();
+
+    expect(saved().enable, isTrue);
+    verifyNever(() => mocks.api.generateMitmCertificate());
+  });
+
+  testWidgets('a certificate that fails to generate leaves it off', (
+    tester,
+  ) async {
+    await pumpView(tester, view: const AdvancedConfigView());
+    when(() => mocks.api.generateMitmCertificate()).thenAnswer(
+      (_) => Future.error(
+        const CoreMethodException(code: 'core_error', message: 'disk full'),
+      ),
+    );
+
+    await toggleEnable(tester);
+    await tester.tap(button(currentAppLocalizations.confirm));
+    await tester.pumpAndSettle();
+
+    expect(saved().enable, isFalse);
+    expect(find.textContaining('disk full'), findsOneWidget);
+  });
+
+  testWidgets('turning off asks nothing', (tester) async {
+    await pumpView(
+      tester,
+      certificate: _certificate,
+      mitm: const Mitm(enable: true),
+      view: const AdvancedConfigView(),
+    );
+
+    await toggleEnable(tester);
+
+    expect(saved().enable, isFalse);
+    expect(find.text(currentAppLocalizations.mitmEnableTip), findsNothing);
+  });
+
+  testWidgets('the advanced page lists MITM and opens the rest from options', (
+    tester,
+  ) async {
+    await pumpView(
+      tester,
+      certificate: _certificate,
+      view: const AdvancedConfigView(),
+    );
+
+    for (final label in [
+      currentAppLocalizations.httpsDecryption,
+      currentAppLocalizations.mitmModules,
+      currentAppLocalizations.hostname,
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text(currentAppLocalizations.httpCapture), findsNothing);
+
+    await tester.tap(find.text(currentAppLocalizations.options));
+    await tester.pumpAndSettle();
+
+    expect(find.text(currentAppLocalizations.httpCapture), findsNothing);
+    expect(find.text(_certificate.subject), findsOneWidget);
+  });
 
   group('the certificate row', () {
     Finder row() => find.text(_certificate.subject);
@@ -482,7 +482,7 @@ void main() {
         findsOneWidget,
       );
       expect(saved().trustedFingerprint, isNull);
-      verifyNever(() => core.generateMitmCertificate());
+      verifyNever(() => mocks.api.generateMitmCertificate());
 
       await tester.tap(row());
       await tester.pumpAndSettle();
@@ -600,8 +600,8 @@ void main() {
     final store = _FakeStore(MitmTrust.ready);
     await pumpView(tester, certificate: _certificate, store: store);
     when(
-      () => core.generateMitmCertificate(),
-    ).thenAnswer((_) async => _renewed);
+      () => mocks.api.generateMitmCertificate(),
+    ).thenAnswer((_) async => _renewed.toJson());
 
     await tester.tap(find.text(currentAppLocalizations.regenerateCertificate));
     await tester.pumpAndSettle();
@@ -636,8 +636,8 @@ void main() {
       safeMode: true,
     );
     when(
-      () => core.generateMitmCertificate(),
-    ).thenAnswer((_) async => _renewed);
+      () => mocks.api.generateMitmCertificate(),
+    ).thenAnswer((_) async => _renewed.toJson());
 
     await tester.tap(find.text(currentAppLocalizations.regenerateCertificate));
     await tester.pumpAndSettle();
@@ -654,57 +654,427 @@ void main() {
     );
   });
 
-  if (rsFeature) {
-    testWidgets('the hostname list counts and marks the lines the Core skips', (
+  testWidgets('the hostname list counts and marks the lines the Core skips', (
+    tester,
+  ) async {
+    await pumpView(
+      tester,
+      mitm: const Mitm(hostname: ['a.test', 'bad host']),
+      view: const AdvancedConfigView(),
+    );
+
+    expect(
+      find.text(currentAppLocalizations.invalidOfCount(1, 2)),
+      findsOneWidget,
+    );
+    expect(find.text(currentAppLocalizations.urlRewrite), findsNothing);
+    await tester.tap(find.text(currentAppLocalizations.hostname));
+    await tester.pumpAndSettle();
+
+    expect(find.text('bad host'), findsOneWidget);
+    expect(find.text('unknown type'), findsOneWidget);
+  });
+
+  testWidgets('a hostname entry takes one host', (tester) async {
+    await pumpView(tester, view: const AdvancedConfigView());
+
+    await tester.tap(find.text(currentAppLocalizations.hostname));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(currentAppLocalizations.add));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(PopupMenu),
+        matching: find.text(currentAppLocalizations.add),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'a.test, b.test');
+    await tester.tap(button(currentAppLocalizations.confirm));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        currentAppLocalizations.singleValueTip(
+          currentAppLocalizations.hostname,
+        ),
+      ),
+      findsOneWidget,
+    );
+    expect(saved().hostname, isEmpty);
+  });
+
+  group('the hostname page', () {
+    final date = DateTime(2026, 11, 24);
+    MitmModule entry(int id, String name, {bool enabled = true}) =>
+        MitmModule(id: id, name: name, enabled: enabled, lastUpdateTime: date);
+    MitmModuleDetails details(String name) => moduleDetails(
+      '[MITM]\nhostname = $name.test, -skip.$name.test\nhostname = glued$name x',
+      moduleRead(
+        views: {
+          'hostname': [
+            lineEntry(
+              1,
+              MitmLineView.hosts(
+                entries: [
+                  MitmHostEntry(host: '$name.test'),
+                  MitmHostEntry(host: 'skip.$name.test', exclude: true),
+                ],
+              ),
+            ),
+            lineEntry(
+              2,
+              MitmLineView.hosts(
+                entries: [
+                  MitmHostEntry(host: 'glued$name x', reason: 'unsupported'),
+                ],
+              ),
+            ),
+          ],
+        },
+        issues: {
+          'hostname': [lineIssue(2, '"glued$name x": unsupported')],
+        },
+      ),
+    );
+    (MitmModule, Future<MitmModuleDetails?> Function()) module(
+      int id,
+      String name, {
+      bool enabled = true,
+    }) => (entry(id, name, enabled: enabled), () async => details(name));
+
+    testWidgets('lists each enabled module after the hosts written here', (
       tester,
     ) async {
       await pumpView(
         tester,
-        mitm: const Mitm(hostname: ['a.test', 'bad host']),
+        mitm: const Mitm(hostname: ['mine.test']),
         view: const AdvancedConfigView(),
+        modules: [module(1, 'ads'), module(2, 'off', enabled: false)],
       );
+      final l10n = currentAppLocalizations;
 
       expect(
-        find.text(currentAppLocalizations.invalidOfCount(1, 2)),
-        findsOneWidget,
-      );
-      expect(find.text(currentAppLocalizations.urlRewrite), findsNothing);
-      await tester.tap(find.text(currentAppLocalizations.hostname));
-      await tester.pumpAndSettle();
-
-      expect(find.text('bad host'), findsOneWidget);
-      expect(find.text('unknown type'), findsOneWidget);
-    });
-  }
-
-  if (rsFeature) {
-    testWidgets('a hostname entry takes one host', (tester) async {
-      await pumpView(tester, view: const AdvancedConfigView());
-
-      await tester.tap(find.text(currentAppLocalizations.hostname));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip(currentAppLocalizations.add));
-      await tester.pumpAndSettle();
-      await tester.tap(
         find.descendant(
-          of: find.byType(PopupMenu),
-          matching: find.text(currentAppLocalizations.add),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextFormField), 'a.test, b.test');
-      await tester.tap(button(currentAppLocalizations.confirm));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text(
-          currentAppLocalizations.singleValueTip(
-            currentAppLocalizations.hostname,
-          ),
+          of: find.byType(MitmHostnameItem),
+          matching: find.text(l10n.itemsCount(1)),
         ),
         findsOneWidget,
       );
-      expect(saved().hostname, isEmpty);
+      await tester.tap(find.text(l10n.hostname));
+      await tester.pumpAndSettle();
+
+      expect(find.text(l10n.custom), findsOneWidget);
+      expect(find.text('mine.test'), findsOneWidget);
+      expect(find.text('ads'), findsOneWidget);
+      expect(find.text('ads.test'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.widgetWithText(MitmHostRowItem, 'skip.ads.test'),
+          matching: find.text(l10n.mitmExcluded),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('gluedads x'), findsOneWidget);
+      expect(find.text('unsupported'), findsOneWidget);
+      expect(find.text('off'), findsNothing);
+      expect(find.text('off.test'), findsNothing);
+
+      await tester.tap(find.text('gluedads x'));
+      await tester.pumpAndSettle();
+      expect(find.text('ads'), findsNWidgets(2));
+      await tester.tap(find.text(l10n.confirm));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('ads.test'));
+      await tester.pumpAndSettle();
+      expect(find.text(l10n.confirm), findsNothing);
     });
-  }
+
+    testWidgets('a search reaches into the modules and drops those it misses', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        mitm: const Mitm(hostname: ['mine.test']),
+        view: const AdvancedConfigView(),
+        modules: [module(1, 'ads'), module(2, 'trk')],
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byGlyph(AppGlyphs.search));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'skip.trk');
+      await tester.pump();
+      expect(find.text('skip.trk.test'), findsOneWidget);
+      expect(find.text('trk'), findsOneWidget);
+      expect(find.text('ads'), findsNothing);
+      expect(find.text('mine.test'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'nowhere');
+      await tester.pump();
+      expect(
+        find.text(currentAppLocalizations.noSearchResults),
+        findsOneWidget,
+      );
+    });
+
+    bool headsPage(WidgetTester tester, String title) =>
+        tester.widget<ListHeader>(find.widgetWithText(ListHeader, title)).atTop;
+
+    testWidgets('the first section shown heads the page', (tester) async {
+      await pumpView(
+        tester,
+        mitm: const Mitm(hostname: ['mine.test']),
+        view: const AdvancedConfigView(),
+        modules: [module(1, 'ads'), module(2, 'trk')],
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      await tester.pumpAndSettle();
+      expect(headsPage(tester, currentAppLocalizations.custom), isTrue);
+      expect(headsPage(tester, 'ads'), isFalse);
+
+      await tester.tap(find.byGlyph(AppGlyphs.search));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'trk');
+      await tester.pump();
+      expect(headsPage(tester, 'trk'), isTrue);
+    });
+
+    testWidgets('with no host written here a module heads the page', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        view: const AdvancedConfigView(),
+        modules: [module(1, 'ads'), module(2, 'trk')],
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.custom), findsNothing);
+      expect(headsPage(tester, 'ads'), isTrue);
+      expect(headsPage(tester, 'trk'), isFalse);
+    });
+
+    testWidgets('modules read while the page moves in wait until it settles', (
+      tester,
+    ) async {
+      final read = Completer<MitmModuleDetails?>();
+      await pumpView(
+        tester,
+        mitm: const Mitm(hostname: ['mine.test']),
+        view: const AdvancedConfigView(),
+        modules: [(entry(1, 'ads'), () => read.future)],
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      bool moving() {
+        if (find.text('mine.test').evaluate().isEmpty) {
+          return false;
+        }
+        final page = tester.element(find.text('mine.test'));
+        final value = ModalRoute.of(page)!.animation!.value;
+        return isRouteMoving(page) && value > 0;
+      }
+
+      var frames = 0;
+      while (!moving()) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(++frames, lessThan(30));
+      }
+      await tester.pump(const Duration(milliseconds: 16));
+      read.complete(details('ads'));
+      var movingFrames = 0;
+      while (moving()) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.text('ads'), findsNothing);
+        movingFrames++;
+      }
+      expect(movingFrames, greaterThan(0));
+      await tester.pumpAndSettle();
+      expect(find.text('ads'), findsOneWidget);
+    });
+
+    testWidgets('a module row asks nothing to keep it alive, and one pressed '
+        'and scrolled away comes back at rest', (tester) async {
+      final hosts = [for (var i = 0; i < 80; i++) 'h$i.ads.test'];
+      await pumpView(
+        tester,
+        view: const AdvancedConfigView(),
+        modules: [
+          (
+            entry(1, 'ads'),
+            () async => moduleDetails(
+              '[MITM]\nhostname = glued x\nhostname = ${hosts.join(', ')}',
+              moduleRead(
+                views: {
+                  'hostname': [
+                    lineEntry(
+                      1,
+                      const MitmLineView.hosts(
+                        entries: [
+                          MitmHostEntry(host: 'glued x', reason: 'unsupported'),
+                        ],
+                      ),
+                    ),
+                    lineEntry(
+                      2,
+                      MitmLineView.hosts(
+                        entries: [
+                          for (final host in hosts) MitmHostEntry(host: host),
+                        ],
+                      ),
+                    ),
+                  ],
+                },
+                issues: {
+                  'hostname': [lineIssue(1, '"glued x": unsupported')],
+                },
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      await tester.pumpAndSettle();
+
+      await expectRowNeedsNoKeepAlive(
+        tester,
+        find.widgetWithText(MitmHostRowItem, 'glued x'),
+      );
+    });
+
+    testWidgets('a host written here rebuilds none of the module rows', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        mitm: const Mitm(hostname: ['mine.test']),
+        view: const AdvancedConfigView(),
+        modules: [module(1, 'ads')],
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      await tester.pumpAndSettle();
+
+      var built = 0;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is MitmHostRowItem) {
+          built++;
+        }
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = null);
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update(
+            (state) => state.copyWith(
+              mitm: state.mitm.copyWith(hostname: ['mine.test', 'more.test']),
+            ),
+          );
+      await tester.pumpAndSettle();
+      debugOnRebuildDirtyWidget = null;
+
+      expect(find.text('more.test'), findsOneWidget);
+      expect(built, 0);
+    });
+
+    testWidgets('without enabled modules the page has no sections', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        mitm: const Mitm(hostname: ['mine.test']),
+        view: const AdvancedConfigView(),
+        modules: [module(2, 'off', enabled: false)],
+      );
+
+      expect(
+        find.descendant(
+          of: find.byType(MitmHostnameItem),
+          matching: find.text(currentAppLocalizations.itemsCount(1)),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(currentAppLocalizations.hostname));
+      await tester.pumpAndSettle();
+      expect(find.text(currentAppLocalizations.custom), findsNothing);
+      expect(find.text('mine.test'), findsOneWidget);
+    });
+
+    testWidgets('a module still being read shows no empty page', (
+      tester,
+    ) async {
+      final read = Completer<MitmModuleDetails?>();
+      await pumpView(
+        tester,
+        view: const AdvancedConfigView(),
+        modules: [(entry(1, 'ads'), () => read.future)],
+      );
+      final l10n = currentAppLocalizations;
+      await tester.tap(find.text(l10n.hostname));
+      for (var frame = 0; frame < 10; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+
+      expect(find.text(l10n.nullTip(l10n.hostname)), findsNothing);
+      expect(find.text('ads.test'), findsNothing);
+
+      read.complete(details('ads'));
+      await tester.pumpAndSettle();
+      expect(find.text('ads.test'), findsOneWidget);
+      expect(find.text(l10n.nullTip(l10n.hostname)), findsNothing);
+    });
+
+    testWidgets('a module that cannot be read says so in its section', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        mitm: const Mitm(hostname: ['mine.test']),
+        view: const AdvancedConfigView(),
+        modules: [
+          (entry(1, 'ads'), () async => throw StateError('no core')),
+          module(2, 'trk'),
+        ],
+      );
+      final l10n = currentAppLocalizations;
+      await tester.tap(find.text(l10n.hostname));
+      await tester.pumpAndSettle();
+
+      expect(find.text('ads'), findsOneWidget);
+      expect(find.text(l10n.mitmModuleHostsUnread), findsOneWidget);
+      expect(find.text('Bad state: no core'), findsOneWidget);
+      expect(find.text('trk.test'), findsOneWidget);
+
+      await tester.tap(find.byGlyph(AppGlyphs.search));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'trk');
+      await tester.pump();
+      expect(find.text(l10n.mitmModuleHostsUnread), findsNothing);
+    });
+
+    testWidgets('a search matches the excluded tag and the reason', (
+      tester,
+    ) async {
+      await pumpView(
+        tester,
+        view: const AdvancedConfigView(),
+        modules: [module(1, 'ads')],
+      );
+      final l10n = currentAppLocalizations;
+      await tester.tap(find.text(l10n.hostname));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byGlyph(AppGlyphs.search));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), l10n.mitmExcluded);
+      await tester.pump();
+      expect(find.text('skip.ads.test'), findsOneWidget);
+      expect(find.text('ads.test'), findsNothing);
+
+      await tester.enterText(find.byType(TextField), 'unsupported');
+      await tester.pump();
+      expect(find.text('gluedads x'), findsOneWidget);
+      expect(find.text('skip.ads.test'), findsNothing);
+    });
+  });
 }

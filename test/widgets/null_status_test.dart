@@ -360,6 +360,44 @@ void main() {
     }
   });
 
+  testWidgets('a load that ends while the page is dragged reveals its content '
+      'only once the drag is over', (tester) async {
+    final loading = ValueNotifier(true);
+    addTearDown(loading.dispose);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      HostApp(navigatorKey: navigator, home: const SizedBox()),
+    );
+    navigator.currentState!.push(
+      HostPageRoute<void>(
+        builder: (_) => ValueListenableBuilder(
+          valueListenable: loading,
+          builder: (_, isLoading, _) => NullStatusSwitcher(
+            isLoading: isLoading,
+            isEmpty: false,
+            child: const Text('content', key: ValueKey('content')),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+
+    navigator.currentState!.didStartUserGesture();
+    loading.value = false;
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const ValueKey('content')), findsNothing);
+
+    navigator.currentState!.didStopUserGesture();
+    for (var frame = 0; frame < 10; frame++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byKey(const ValueKey('content')), findsOneWidget);
+  });
+
   testWidgets('keeps the shown side when a later load starts', (tester) async {
     await tester.pumpWidget(_switcher(isEmpty: false));
     await tester.pumpAndSettle();

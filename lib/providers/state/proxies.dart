@@ -6,21 +6,37 @@ GroupsState currentGroupsState(Ref ref) {
     patchClashConfigProvider.select((state) => state.mode),
   );
   final groups = ref.watch(groupsProvider);
-  final shown = switch (mode) {
-    Mode.direct => const <Group>[],
-    Mode.global => groups,
-    Mode.rule => groups.where((item) => item.hidden == false),
-  };
-  return GroupsState(value: shown.map(_withoutSelection).toList());
+  return GroupsState(
+    value: EqualUnmodifiableListView<Group>([
+      for (final group in _shownGroups(mode, groups)) _withoutSelection(group),
+    ]),
+  );
 }
 
+Iterable<Group> _shownGroups(Mode mode, List<Group> groups) => switch (mode) {
+  Mode.direct => const <Group>[],
+  Mode.global => groups,
+  Mode.rule => groups.where((item) => item.hidden == false),
+};
+
 Group _withoutSelection(Group group) {
-  final all = group.all.any(_hasSelection)
-      ? [
-          for (final proxy in group.all)
-            _hasSelection(proxy) ? proxy.copyWith(now: '') : proxy,
-        ]
-      : group.all;
+  final source = group.all;
+  List<Proxy>? stripped;
+  for (var i = 0; i < source.length; i++) {
+    final proxy = source[i];
+    if (_hasSelection(proxy)) {
+      stripped ??= source.sublist(0, i);
+      stripped.add(proxy.copyWith(now: ''));
+    } else if (stripped != null) {
+      stripped.add(proxy);
+    }
+  }
+  final all = stripped == null
+      ? source
+      : EqualUnmodifiableListView<Proxy>(stripped);
+  if (group.now == '' && identical(all, source)) {
+    return group;
+  }
   return group.copyWith(now: '', all: all);
 }
 
@@ -95,6 +111,8 @@ GroupsState _hideTimeoutProxies(Ref ref, GroupsState groups) {
   );
 }
 
+final _proxySearchCache = ProxySearchCache();
+
 /// Searches before hiding, so a group whose matches all timed out keeps them,
 /// and with them its delay test, instead of dropping out of the results.
 @riverpod
@@ -104,20 +122,7 @@ GroupsState filterGroupsState(Ref ref, String query) {
     return ref.watch(visibleGroupsStateProvider);
   }
   final currentGroups = ref.watch(currentGroupsStateProvider);
-  final matches = <Proxy, bool>{};
-  final groups = currentGroups.value
-      .map((group) {
-        return group.copyWith(
-          all: group.all
-              .where(
-                (proxy) =>
-                    matches[proxy] ??= searchQuery.matches(proxy.searchFields),
-              )
-              .toList(),
-        );
-      })
-      .where((group) => group.all.isNotEmpty)
-      .toList();
+  final groups = _proxySearchCache.filter(currentGroups.value, searchQuery);
   return _hideTimeoutProxies(ref, currentGroups.copyWith(value: groups));
 }
 
@@ -155,6 +160,10 @@ ProxiesTabState proxiesTabState(Ref ref) {
 
 @riverpod
 bool isStart(Ref ref) {
+  final wanted = ref.watch(
+    androidServiceViewProvider.select((s) => s.last?.wanted),
+  );
+  if (wanted != null) return wanted;
   return ref.watch(runTimeProvider.select((state) => state != null));
 }
 
@@ -273,3 +282,9 @@ String? selectedProxyName(Ref ref, String groupName) {
   );
   return (isProxies: isProxies, sortNum: sortNum, sortType: sortType);
 }
+
+final servicePausedProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(androidServiceViewProvider.select((s) => s.last?.paused)) ??
+      ref.watch(suspendProvider),
+);

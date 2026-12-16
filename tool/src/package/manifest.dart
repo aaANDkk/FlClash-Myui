@@ -15,7 +15,6 @@ class ManifestEntry {
     required this.name,
     required this.sha256,
     required this.size,
-    required this.line,
     required this.version,
     required this.channel,
     required this.os,
@@ -29,7 +28,6 @@ class ManifestEntry {
       name: json['name'] as String,
       sha256: json['sha256'] as String,
       size: json['size'] as int,
-      line: ReleaseLine.values.byName(json['line'] as String),
       version: json['version'] as String,
       channel: json['channel'] as String,
       os: ReleaseOs.values.byName(json['os'] as String),
@@ -45,7 +43,6 @@ class ManifestEntry {
   final String name;
   final String sha256;
   final int size;
-  final ReleaseLine line;
   final String version;
   final String channel;
   final ReleaseOs os;
@@ -57,7 +54,6 @@ class ManifestEntry {
     'name': name,
     'sha256': sha256,
     'size': size,
-    'line': line.name,
     'version': version,
     'channel': channel,
     'os': os.name,
@@ -79,7 +75,6 @@ Future<ManifestEntry> describeArtifact(
     name: artifact.name,
     sha256: (await sha256.bind(file.openRead()).first).toString(),
     size: file.lengthSync(),
-    line: context.line,
     version: context.version,
     channel: context.channel,
     os: context.os,
@@ -94,13 +89,13 @@ String checksumsText(List<ManifestEntry> entries) {
 }
 
 String writeManifest(String directory, List<ManifestEntry> entries) {
-  final lines = {for (final entry in entries) (entry.line, entry.version)};
-  if (lines.length != 1) {
+  final versions = {for (final entry in entries) entry.version};
+  if (versions.length != 1) {
     throw PackageError(
-      'one manifest holds one line and version, these artifacts have $lines',
+      'one manifest holds one version, these artifacts have $versions',
     );
   }
-  final checksums = releaseChecksumsName(lines.single.$2);
+  final checksums = releaseChecksumsName(versions.single);
   final sorted = [...entries]..sort((a, b) => a.name.compareTo(b.name));
   File(p.join(directory, checksums)).writeAsStringSync(checksumsText(sorted));
   File(p.join(directory, manifestName)).writeAsStringSync(

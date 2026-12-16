@@ -1,13 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
+import 'package:archive/archive_io.dart';
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/database/backup.dart';
 import 'package:fl_clash/database/database.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/database.dart' show iconSetsProvider;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +17,7 @@ import 'package:path/path.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../helpers/app_paths.dart';
+import '../helpers/database.dart';
 import '../helpers/preferences.dart';
 
 Profile _profile(int id, String label) =>
@@ -38,12 +41,7 @@ void main() {
   });
 
   setUp(() {
-    testDatabase = Database(NativeDatabase.memory());
-    database = testDatabase;
-  });
-
-  tearDown(() async {
-    await testDatabase.close();
+    testDatabase = useTestDatabase();
   });
 
   // AppStateManager's listen keeps the settings alive while a restore awaits.
@@ -84,6 +82,336 @@ void main() {
       return keptPath;
     }
 
+    Future<String> archiveWith({
+      List<String>? sql,
+      Map<String, Object?> config = const {'version': 1},
+      List<int>? bytes,
+    }) async {
+      final file = File(join(kept.path, backupDatabaseName));
+      if (sql != null) {
+        final db = Database.onFile(file);
+        try {
+          await db.customSelect('SELECT 1').get();
+          for (final statement in sql) {
+            await db.customStatement(statement);
+          }
+        } finally {
+          await db.close();
+        }
+        bytes = await file.readAsBytes();
+      }
+      final archive = join(kept.path, 'source.zip');
+      final encoder = ZipFileEncoder()..create(archive);
+      encoder.addArchiveFile(
+        ArchiveFile.string(configJsonName, json.encode(config)),
+      );
+      if (bytes != null) {
+        encoder.addArchiveFile(
+          ArchiveFile(backupDatabaseName, bytes.length, bytes),
+        );
+      }
+      await encoder.close();
+      return archive;
+    }
+
+    ProviderContainer targetWith(RestoreStrategy strategy) {
+      final target = buildContainer();
+      target
+          .read(appSettingProvider.notifier)
+          .update((state) => state.copyWith(restoreStrategy: strategy));
+      return target;
+    }
+
+    Future<void> seedTarget() async {
+      await testDatabase.profilesDao.putAll([
+        _profile(9, 'Target').toCompanion(),
+      ]);
+    }
+
+    Future<Database> restoreToFile(
+      String source,
+      RestoreStrategy strategy,
+    ) async {
+      final file = File(join(kept.path, 'target.sqlite'));
+      final previous = database;
+      database = testDatabase = Database.onFile(file);
+      try {
+        await seedTarget();
+        await actionOf(
+          targetWith(strategy),
+        ).restore(RestoreOption.all, (_) async => source);
+      } finally {
+        await testDatabase.close();
+        database = testDatabase = previous;
+      }
+      final reopened = Database.onFile(file);
+      addTearDown(reopened.close);
+      return reopened;
+    }
+
+    const script =
+        "INSERT INTO scripts (id, label, last_update_time) VALUES (3, 'Good', 1)";
+    const broken =
+        'INSERT INTO profiles (id, type, label, url, extend_type, '
+        'auto_update_duration_millis, auto_update, selected_map, unfold_set) '
+        "VALUES (2, 'future', 'Future', '', 'standard', 0, 1, '{}', '[]')";
+
+    for (final strategy in RestoreStrategy.values) {
+      for (final (name, sql) in <(String, List<String>?)>[
+        ('no database', null),
+        ('empty database', []),
+        ('old empty database', ['PRAGMA user_version = 26']),
+        ('one script', [script]),
+        ('all rows unreadable', [broken]),
+        ('unreadable profile and readable script', [broken, script]),
+      ]) {
+        test('restore $name with ${strategy.name}', () async {
+          final source = await archiveWith(sql: sql);
+          final reopened = await restoreToFile(source, strategy);
+          final replace =
+              strategy == RestoreStrategy.override &&
+              sql != null &&
+              !sql.contains(broken);
+          expect(
+            await reopened.profilesDao.ids().get(),
+            replace ? isEmpty : [9],
+          );
+          expect(
+            await reopened.scriptsDao.ids().get(),
+            sql?.contains(script) == true ? [3] : isEmpty,
+          );
+        });
+      }
+    }
+
+    test('a skipped row keeps the target and merges readable peers', () async {
+      final source = await archiveWith(
+        sql: [broken, broken.replaceFirst("2, 'future'", "4, 'file'")],
+      );
+      await seedTarget();
+      await actionOf(
+        targetWith(RestoreStrategy.override),
+      ).restore(RestoreOption.all, (_) async => source);
+      expect(
+        await testDatabase.profilesDao.ids().get(),
+        unorderedEquals([4, 9]),
+      );
+    });
+
+    test(
+      'legacy rows merge even when the target requests replacement',
+      () async {
+        final source = await archiveWith(
+          config: const {
+            'scripts': [
+              {'id': 'old', 'label': 'Old', 'content': 'function main() {}'},
+            ],
+          },
+        );
+        await seedTarget();
+        await actionOf(
+          targetWith(RestoreStrategy.override),
+        ).restore(RestoreOption.all, (_) async => source);
+        expect(await testDatabase.profilesDao.ids().get(), [9]);
+        expect(
+          (await testDatabase.scriptsDao.query().get()).single.label,
+          'Old',
+        );
+      },
+    );
+
+    for (final (name, sql, bytes) in <(String, List<String>?, List<int>?)>[
+      ('truncated', null, [1, 2, 3]),
+      ('uninitialized', ['PRAGMA user_version = 0'], null),
+      (
+        'invalid rule',
+        ["INSERT INTO rules (id, rule_action) VALUES (1, 'FUTURE')"],
+        null,
+      ),
+    ]) {
+      test('rejects $name before changing the target', () async {
+        final source = await archiveWith(sql: sql, bytes: bytes);
+        await seedTarget();
+        final file = File(await appPath.getProfilePath('9'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('kept');
+        final target = targetWith(RestoreStrategy.override);
+        target.read(excludeSSIDsProvider.notifier).value = ['keep'];
+        await expectLater(
+          actionOf(target).restore(RestoreOption.all, (_) async => source),
+          throwsA(anything),
+        );
+        expect(await testDatabase.profilesDao.ids().get(), [9]);
+        expect(file.readAsStringSync(), 'kept');
+        expect(target.read(excludeSSIDsProvider), ['keep']);
+      });
+    }
+
+    const oldSet = IconSet(id: 7, name: 'Kept');
+    const remote = IconSet(
+      id: 8,
+      name: 'Subscription',
+      order: 2,
+      url: 'https://example.invalid/icons.json',
+      icons: [IconSetIcon(name: 'Foo', url: 'https://example.invalid/foo.png')],
+    );
+    test(
+      'local and subscribed icon sets survive a full backup and reopen',
+      () async {
+        final source = buildContainer();
+        final subscription = source.listen(iconSetsProvider, (_, _) {});
+        await source.read(iconSetsProvider.future);
+        await source
+            .read(iconSetsActionProvider.notifier)
+            .importContent(
+              'Local.json',
+              '{"icons":[{"name":"Test.png","url":"https://example.invalid/test.png"}]}',
+            );
+        final stored = testDatabase.iconSetsDao.query();
+        final local = (await stored.watch().firstWhere(
+          (rows) => rows.isNotEmpty,
+        )).single;
+        expect(local.name, 'Local');
+        expect(local.icons.single.name, 'Test.png');
+        expect(local.lastUpdateTime, isNotNull);
+        subscription.close();
+        await testDatabase.iconSetsDao.putAll([remote.toCompanion()]);
+        final before = await stored.get();
+        final archive = await backupToKept(actionOf(source));
+        final reopened = await restoreToFile(archive, RestoreStrategy.override);
+        expect(await reopened.iconSetsDao.query().get(), before);
+      },
+    );
+
+    const insertSet =
+        "INSERT INTO icon_sets (id, name, url, icons) VALUES (8, 'Updated', '', '[]')";
+    for (final (name, sql, option, strategy, expected)
+        in <
+          (String, List<String>, RestoreOption, RestoreStrategy, List<String>)
+        >[
+          (
+            'missing table',
+            ['DROP TABLE icon_sets', 'PRAGMA user_version = 16'],
+            RestoreOption.all,
+            RestoreStrategy.override,
+            ['Subscription', 'Kept'],
+          ),
+          (
+            'rewound version',
+            [insertSet, 'PRAGMA user_version = 16'],
+            RestoreOption.all,
+            RestoreStrategy.override,
+            ['Updated'],
+          ),
+          ('empty table', [], RestoreOption.all, RestoreStrategy.override, []),
+          (
+            'empty merge',
+            [],
+            RestoreOption.all,
+            RestoreStrategy.compatible,
+            ['Subscription', 'Kept'],
+          ),
+          (
+            'profiles only',
+            [insertSet],
+            RestoreOption.onlyProfiles,
+            RestoreStrategy.override,
+            ['Subscription', 'Kept'],
+          ),
+          (
+            'merge by id',
+            [insertSet],
+            RestoreOption.all,
+            RestoreStrategy.compatible,
+            ['Kept', 'Updated'],
+          ),
+          (
+            'replace',
+            [insertSet],
+            RestoreOption.all,
+            RestoreStrategy.override,
+            ['Updated'],
+          ),
+        ]) {
+      test('restore icons with $name', () async {
+        final archive = await archiveWith(sql: sql);
+        await testDatabase.iconSetsDao.putAll([
+          oldSet.toCompanion(),
+          remote.toCompanion(),
+        ]);
+        await actionOf(
+          targetWith(strategy),
+        ).restore(option, (_) async => archive);
+        expect(
+          (await testDatabase.iconSetsDao.query().get()).map(
+            (item) => item.name,
+          ),
+          expected,
+        );
+      });
+    }
+
+    test('an unreadable icon set guards all tables against deletion', () async {
+      final archive = await archiveWith(
+        sql: [
+          insertSet,
+          "INSERT INTO icon_sets (id, name, url, icons) VALUES (4, 'Broken', '', '{')",
+        ],
+      );
+      await seedTarget();
+      await testDatabase.iconSetsDao.putAll([oldSet.toCompanion()]);
+      await actionOf(
+        targetWith(RestoreStrategy.override),
+      ).restore(RestoreOption.all, (_) async => archive);
+      expect(await testDatabase.profilesDao.ids().get(), [9]);
+      expect(
+        (await testDatabase.iconSetsDao.query().get()).map((item) => item.id),
+        [7, 8],
+      );
+    });
+
+    test('an aborted restore rolls the icon replacement back', () async {
+      final archive = await archiveWith(sql: [insertSet, script]);
+      await seedTarget();
+      await testDatabase.iconSetsDao.putAll([oldSet.toCompanion()]);
+      await testDatabase.customStatement(
+        "CREATE TRIGGER fail BEFORE INSERT ON scripts BEGIN SELECT RAISE(ABORT, 'stop'); END",
+      );
+      await expectLater(
+        actionOf(
+          targetWith(RestoreStrategy.override),
+        ).restore(RestoreOption.all, (_) async => archive),
+        throwsA(predicate((error) => error.toString().contains('stop'))),
+      );
+      expect(await testDatabase.profilesDao.ids().get(), [9]);
+      expect(await testDatabase.iconSetsDao.query().get(), [oldSet]);
+    });
+
+    test('a settings archive skips module checks and file cleanup', () async {
+      final archive = await archiveWith(
+        config: const {
+          'version': 1,
+          'excludeSSIDs': ['from backup'],
+        },
+      );
+      final module = MitmModule(
+        id: 19,
+        name: 'Missing file',
+        lastUpdateTime: DateTime(2026),
+      );
+      await testDatabase.mitmModulesDao.putAll([module.toCompanion()]);
+      final file =
+          File(join(await appPath.mitmModulesDirPath, 'unlisted.sgmodule'))
+            ..createSync(recursive: true)
+            ..writeAsStringSync('kept');
+      addTearDown(() => file.safeDelete());
+      final target = targetWith(RestoreStrategy.override);
+      await actionOf(target).restore(RestoreOption.all, (_) async => archive);
+      expect(file.existsSync(), isTrue);
+      expect(await testDatabase.mitmModulesDao.query().get(), [module]);
+      expect(target.read(excludeSSIDsProvider), ['from backup']);
+    });
+
     test('restores the rows, files and settings a backup carries', () async {
       await testDatabase.profilesDao.putAll([
         _profile(1, 'Backed up').toCompanion(0),
@@ -110,8 +438,8 @@ void main() {
       expect(workDirs(), isEmpty);
     });
 
-    test('brings back the attachments of local modules and cleans the '
-        'rest', () async {
+    test('brings back the attachments of local modules and leaves other '
+        'files to the Core', () async {
       final module = MitmModule(
         id: 9,
         name: 'Mine',
@@ -137,7 +465,7 @@ void main() {
 
       expect(restored, isTrue);
       expect(own.readAsStringSync(), '{}');
-      expect(stale.existsSync(), isFalse);
+      expect(stale.existsSync(), isTrue);
     });
 
     test('removes the work directory when delivery fails', () async {
@@ -187,6 +515,77 @@ void main() {
       expect(workDirs(), isEmpty);
     });
 
+    test(
+      'an archive with too many entries reports the specific limit',
+      () async {
+        final tooMany = join(kept.path, 'many.zip');
+        final encoder = ZipFileEncoder()..create(tooMany);
+        encoder.addArchiveFile(
+          ArchiveFile.string(configJsonName, json.encode({'version': 1})),
+        );
+        for (var i = 0; i < maxBackupEntries; i++) {
+          encoder.addArchiveFile(
+            ArchiveFile.bytes('profiles/$i.yaml', const []),
+          );
+        }
+        await encoder.close();
+        final container = buildContainer();
+
+        await expectLater(
+          actionOf(container).restore(RestoreOption.all, (_) async => tooMany),
+          throwsA(
+            isA<MessageException>().having(
+              (error) => error.message,
+              'message',
+              currentAppLocalizations.backupTooManyFiles(maxBackupEntries),
+            ),
+          ),
+        );
+        expect(workDirs(), isEmpty);
+      },
+    );
+
+    test('an entry that inflates past its declared size is refused', () async {
+      const declared = 16;
+      final lying = join(kept.path, 'lying.zip');
+      final encoder = ZipFileEncoder()..create(lying);
+      encoder.addArchiveFile(
+        ArchiveFile.string(configJsonName, json.encode({'version': 1})),
+      );
+      encoder.addArchiveFile(
+        ArchiveFile.bytes('profiles/1.yaml', Uint8List(1 << 20)),
+      );
+      await encoder.close();
+      final bytes = File(lying).readAsBytesSync();
+      final view = ByteData.sublistView(bytes);
+      for (var i = 0; i + 4 <= bytes.length; i++) {
+        final signature = view.getUint32(i, Endian.little);
+        final sizeAt = switch (signature) {
+          0x04034b50 => i + 22,
+          0x02014b50 => i + 24,
+          _ => null,
+        };
+        if (sizeAt != null &&
+            view.getUint32(sizeAt, Endian.little) == 1 << 20) {
+          view.setUint32(sizeAt, declared, Endian.little);
+        }
+      }
+      File(lying).writeAsBytesSync(bytes);
+      final container = buildContainer();
+
+      await expectLater(
+        actionOf(container).restore(RestoreOption.all, (_) async => lying),
+        throwsA(
+          isA<MessageException>().having(
+            (error) => error.message,
+            'message',
+            currentAppLocalizations.invalidBackupFile,
+          ),
+        ),
+      );
+      expect(workDirs(), isEmpty);
+    });
+
     test('removes the staging an earlier version left behind', () async {
       final legacyArchive = File(join(home.path, 'backup.zip'))
         ..writeAsStringSync('stale');
@@ -205,7 +604,12 @@ void main() {
       final container = buildContainer();
 
       await actionOf(container).applyRestore(
-        MigrationData(profiles: [_profile(1, 'From backup')]),
+        MigrationData(
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            profiles: [_profile(1, 'From backup')],
+          ),
+        ),
         RestoreOption.onlyProfiles,
       );
 
@@ -226,7 +630,12 @@ void main() {
           );
 
       await actionOf(container).applyRestore(
-        MigrationData(profiles: [_profile(1, 'From backup')]),
+        MigrationData(
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            profiles: [_profile(1, 'From backup')],
+          ),
+        ),
         RestoreOption.onlyProfiles,
       );
 
@@ -247,7 +656,12 @@ void main() {
           );
 
       await actionOf(container).applyRestore(
-        MigrationData(profiles: [_profile(1, 'From backup')]),
+        MigrationData(
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            profiles: [_profile(1, 'From backup')],
+          ),
+        ),
         RestoreOption.onlyProfiles,
       );
 
@@ -270,9 +684,8 @@ void main() {
       );
       for (final path in [
         await dropped.path,
-        await dropped.compiledPath,
+        await dropped.legacyCompiledPath,
         await kept.path,
-        await kept.compiledPath,
       ]) {
         File(path).createSync(recursive: true);
       }
@@ -285,18 +698,15 @@ void main() {
           );
 
       await actionOf(container).applyRestore(
-        const MigrationData(clashProviders: [kept]),
+        const MigrationData(
+          snapshot: DatabaseSnapshot(complete: true, clashProviders: [kept]),
+        ),
         RestoreOption.onlyProfiles,
       );
 
       expect(File(await dropped.path).existsSync(), isFalse);
-      expect(File(await dropped.compiledPath).existsSync(), isFalse);
+      expect(File(await dropped.legacyCompiledPath).existsSync(), isFalse);
       expect(File(await kept.path).existsSync(), isTrue);
-      expect(
-        File(await kept.compiledPath).existsSync(),
-        isFalse,
-        reason: 'the restored source is compiled again on first use',
-      );
     });
 
     test('rows that fail to restore take their files back out', () async {
@@ -318,7 +728,12 @@ void main() {
 
       await expectLater(
         actionOf(buildContainer()).applyRestore(
-          MigrationData(profiles: [_profile(41, 'One'), _profile(42, 'Two')]),
+          MigrationData(
+            snapshot: DatabaseSnapshot(
+              complete: true,
+              profiles: [_profile(41, 'One'), _profile(42, 'Two')],
+            ),
+          ),
           RestoreOption.onlyProfiles,
           stagingDirPath: staging.path,
         ),
@@ -337,26 +752,23 @@ void main() {
 
       await actionOf(container).applyRestore(
         const MigrationData(
-          proxyGroups: [
-            ProxyGroup(
-              id: 1,
-              profileId: 7,
-              name: 'Selector',
-              type: GroupType.Selector,
-            ),
-          ],
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            proxyGroups: [
+              ProxyGroup(
+                id: 1,
+                profileId: 7,
+                name: 'Selector',
+                type: GroupType.Selector,
+              ),
+            ],
+          ),
         ),
         RestoreOption.onlyProfiles,
       );
 
       final stored = await testDatabase.proxyGroupsDao.query(7).get();
-      expect(
-        stored.map((item) => item.name),
-        ['Selector'],
-        reason:
-            'proxyGroups belongs in the guard that decides whether the batch '
-            'runs, not only in the batch body',
-      );
+      expect(stored.map((item) => item.name), ['Selector']);
     });
   });
 
@@ -483,7 +895,13 @@ void main() {
       final before = target.read(currentProfileIdProvider);
 
       await actionOf(target).applyRestore(
-        MigrationData(configMap: configMap, profiles: [_profile(1, 'P')]),
+        MigrationData(
+          configMap: configMap,
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            profiles: [_profile(1, 'P')],
+          ),
+        ),
         RestoreOption.onlyProfiles,
       );
 
@@ -496,7 +914,12 @@ void main() {
       final before = container.read(currentProfileIdProvider);
 
       await actionOf(container).applyRestore(
-        MigrationData(profiles: [_profile(1, 'P')]),
+        MigrationData(
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            profiles: [_profile(1, 'P')],
+          ),
+        ),
         RestoreOption.all,
       );
 
@@ -525,7 +948,10 @@ void main() {
             'currentProfileId': 'not an int',
             'appSettingProps': {'hideIp': true},
           },
-          profiles: [_profile(1, 'From backup')],
+          snapshot: DatabaseSnapshot(
+            complete: true,
+            profiles: [_profile(1, 'From backup')],
+          ),
         ),
         RestoreOption.all,
       );

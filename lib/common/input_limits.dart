@@ -11,6 +11,7 @@ abstract final class TextInputLimits {
   static const hostValue = url;
   static const userName = 128;
   static const password = 512;
+  static const pem = 65536;
   static const userAgent = 512;
   static const fileName = 255;
   static const port = 5;

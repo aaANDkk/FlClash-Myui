@@ -1,11 +1,10 @@
 package com.follow.clash
 
-import com.follow.clash.models.SharedState
+import com.follow.clash.common.BroadcastAction
 import io.flutter.embedding.engine.FlutterEngine
-import kotlinx.coroutines.Deferred
 
 object ServiceState {
-    private val machine = ServiceStateMachine(AndroidServiceStateHost)
+    internal val machine = ServiceStateMachine(AndroidServiceStateHost)
 
     val runState = machine.runState
 
@@ -18,23 +17,14 @@ object ServiceState {
     fun detachFlutterEngine(engine: FlutterEngine) =
         AndroidServiceStateHost.detachFlutterEngine(engine)
 
-    suspend fun handleToggleAction() = machine.handleToggleAction()
+    fun handleToggleAction() = machine.handleToggleAction()
 
-    suspend fun handleStartAction() = machine.handleStartAction()
+    fun handleStartAction() = machine.handleStartAction()
 
-    suspend fun handleStopAction() = machine.handleStopAction()
+    fun handleStopAction() = machine.handleStopAction()
 
-    suspend fun handleVpnRevokeAction() = machine.handleVpnRevokeAction()
+    fun handleBootCompleted() = machine.handleBootCompleted()
 
-    internal suspend fun awaitRunningService(): ServiceRuntime? = machine.awaitRunningService()
-
-    fun requestStart(): Deferred<Boolean> = machine.requestStart()
-
-    fun requestStop(): Deferred<Boolean> = machine.requestStop()
-
-    fun syncSharedState(state: SharedState) = machine.syncSharedState(state)
-
-    internal fun captureRequestToken(): RunRequest = machine.captureRequestToken()
-
-    internal suspend fun handleServiceLost(token: RunRequest) = machine.handleServiceLost(token)
+    fun handleBroadcast(action: BroadcastAction, extra: (String) -> Long?) =
+        machine.handleBroadcast(action, extra)
 }

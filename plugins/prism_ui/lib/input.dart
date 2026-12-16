@@ -53,6 +53,8 @@ class _SecretTextFormFieldState extends State<SecretTextFormField> {
       controller: widget.controller,
       obscureText: _obscure,
       keyboardType: TextInputType.visiblePassword,
+      autocorrect: false,
+      enableIMEPersonalizedLearning: false,
       maxLines: _obscure ? 1 : widget.maxLines,
       minLines: 1,
       inputFormatters: _limited(widget.inputFormatters, widget.maxLength),
@@ -99,6 +101,9 @@ class InputDialog extends StatefulWidget {
   final bool? obscureText;
   final int? maxLength;
   final List<TextInputFormatter>? inputFormatters;
+
+  /// Passing [TextInputType.url] also turns off correction and learning;
+  /// null shows the same keyboard with both left on.
   final TextInputType? keyboardType;
   final bool selectAll;
 
@@ -168,6 +173,8 @@ class _InputDialogState extends State<InputDialog> {
   @override
   Widget build(BuildContext context) {
     final localizations = UiLocalizations.of(context);
+    // Not the type in effect: a name gets the URL keyboard too, by default.
+    final holdsUrl = widget.keyboardType == TextInputType.url;
     final decoration = InputDecoration(
       suffixText: suffixText,
       hintText: widget.hintText ?? widget.labelText,
@@ -222,6 +229,8 @@ class _InputDialogState extends State<InputDialog> {
                   widget.maxLength,
                 ),
                 keyboardType: widget.keyboardType ?? TextInputType.url,
+                autocorrect: !holdsUrl,
+                enableIMEPersonalizedLearning: !holdsUrl,
                 maxLines: null,
                 minLines: 1,
                 controller: _textController,

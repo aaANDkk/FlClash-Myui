@@ -73,6 +73,10 @@ void main() {
     );
   });
 
+  test('a test runner outside an app bundle has nothing to replace', () {
+    expect(selfUpdateAsset, isNull);
+  });
+
   group('releaseChecksum', () {
     const digest =
         'ff6a953c0f5c12e6bdc97b49428b565b64c4a62d85e50081823ba297407529b1';

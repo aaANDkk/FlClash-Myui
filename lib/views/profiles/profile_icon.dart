@@ -241,3 +241,42 @@ class ProfileTypeBadgeCircle extends StatelessWidget {
     );
   }
 }
+
+/// Uniform circular red exclamation badge used as the right anchor on expired
+/// profile cards so they share the same 28dp circular rhythm as other cards
+/// without duplicating the red expired subtitle text.
+class ProfileExpiredBadgeCircle extends StatelessWidget {
+  const ProfileExpiredBadgeCircle({super.key, this.size = 28});
+
+  static const _exclamationGlyph = Glyph([
+    GlyphPolyline([
+      GlyphVertex(12, 4.8),
+      GlyphVertex(12, 13.4),
+    ], role: GlyphRole.line),
+    GlyphCircle(12, 18.4, 1.45, role: GlyphRole.line, solid: true),
+  ]);
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = context.colorScheme;
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final error = colorScheme.error;
+    return Container(
+      width: size,
+      height: size,
+      decoration: ShapeDecoration(
+        color: error.withValues(alpha: isDark ? 0.18 : 0.12),
+        shape: AppShape.full,
+      ),
+      alignment: Alignment.center,
+      child: GlyphIcon(
+        _exclamationGlyph,
+        size: size * 0.56,
+        fill: 1,
+        color: error,
+      ),
+    );
+  }
+}

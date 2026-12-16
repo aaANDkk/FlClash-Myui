@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:fl_clash/core/desktop/privilege.dart' show windows;
+import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:rust_api/rust_api.dart' as rust_api;
 
 import 'constant.dart';
@@ -21,7 +24,7 @@ class _SystemAutostartEntry implements AutostartEntry {
     if (system.isWindows) {
       return windows?.hasTask(appName) ?? Future.value(false);
     }
-    return rust_api.isAutostartEnabled(
+    return AutoLaunch.isAutostartEnabled(
       id: appName,
       executable: Platform.resolvedExecutable,
     );
@@ -29,7 +32,7 @@ class _SystemAutostartEntry implements AutostartEntry {
 
   Future<void> _clearLegacyWindowsRunEntry() async {
     try {
-      await rust_api.setAutostart(
+      await AutoLaunch.setAutostart(
         id: appName,
         displayName: appName,
         executable: Platform.resolvedExecutable,
@@ -56,12 +59,31 @@ class _SystemAutostartEntry implements AutostartEntry {
       }
       return true;
     }
-    return rust_api.setAutostart(
+    return AutoLaunch.setAutostart(
       id: appName,
       displayName: appName,
       executable: Platform.resolvedExecutable,
       enabled: enabled,
     );
+  }
+}
+
+class AndroidAutostartEntry implements AutostartEntry {
+  const AndroidAutostartEntry();
+
+  @override
+  Future<bool> isEnabled() => _guarded(() => App().isBootRestoreEnabled());
+
+  @override
+  Future<bool> setEnabled(bool enabled) =>
+      _guarded(() => App().setBootRestore(enabled));
+
+  Future<bool> _guarded(Future<bool> Function() call) async {
+    try {
+      return await call();
+    } on PlatformException {
+      return false;
+    }
   }
 }
 
@@ -76,7 +98,22 @@ class AutoLaunch {
   }
 
   @visibleForTesting
-  static AutostartEntry entry = const _SystemAutostartEntry();
+  static AutostartEntry entry = system.isAndroid
+      ? const AndroidAutostartEntry()
+      : const _SystemAutostartEntry();
+
+  @visibleForTesting
+  static Future<bool> Function({required String id, required String executable})
+  isAutostartEnabled = rust_api.isAutostartEnabled;
+
+  @visibleForTesting
+  static Future<bool> Function({
+    required String id,
+    required String displayName,
+    required String executable,
+    required bool enabled,
+  })
+  setAutostart = rust_api.setAutostart;
 
   Future<bool> get isEnable => entry.isEnabled();
 
@@ -103,4 +140,6 @@ class AutoLaunch {
   }
 }
 
-final autoLaunch = system.isDesktop && !safeModeBuild ? AutoLaunch() : null;
+final autoLaunch = (system.isDesktop || system.isAndroid) && !safeModeBuild
+    ? AutoLaunch()
+    : null;

@@ -1,60 +1,52 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-
 import 'package:fl_clash/common/constant.dart';
-import 'package:fl_clash/core/method.dart';
-import 'package:fl_clash/core/spill.dart';
-import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/core/api/channels/ffi_channel.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart';
 
-import '../helpers/app_paths.dart';
+import '../core/api/fake_concord_library.dart';
 
-const _vpnOptions = VpnOptions(
-  enable: true,
+const _options = VpnOptions(
+  enable: false,
   port: 7890,
   ipv6: false,
-  dnsHijacking: true,
+  dnsHijacking: false,
   accessControlProps: AccessControlProps(),
   allowBypass: false,
   systemProxy: false,
   bypassDomain: [],
-  stack: 'gvisor',
 );
-
-class _RecordingListener with ServiceListener {
-  final events = <CoreEvent>[];
-
-  @override
-  void onServiceEvent(CoreEvent event) => events.add(event);
-}
 
 class _RecordingStopListener with ServiceListener {
   var stops = 0;
-  final failures = <ServiceStartFailure?>[];
+  final revisions = <int>[];
+  final controls = <int?>[];
 
   @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
+  void onServiceStopped(int revision, [int? control]) {
     stops++;
-    failures.add(failure);
+    revisions.add(revision);
+    controls.add(control);
   }
+}
+
+class _UsageListener with ServiceListener {
+  var kept = 0;
+
+  @override
+  void onUsageKept() => kept++;
 }
 
 class _ThrowingListener with ServiceListener {
   var called = false;
 
   @override
-  void onServiceEvent(CoreEvent event) {
+  void onServiceStopped(int revision, [int? control]) {
     called = true;
-    throw StateError('listener boom');
-  }
-
-  @override
-  void onServiceStopped([ServiceStartFailure? failure]) {
     throw StateError('listener boom');
   }
 }
@@ -65,9 +57,16 @@ class _MutatingListener with ServiceListener {
   _MutatingListener(this.target);
 
   @override
-  void onServiceEvent(CoreEvent event) {
+  void onServiceStopped(int revision, [int? control]) {
     Service().removeListener(target);
   }
+}
+
+Future<void> sendRun() async {
+  final service = Service();
+  final (revision, taken) = service.claimStart();
+  await taken;
+  return service.start(revision);
 }
 
 void main() {
@@ -75,46 +74,30 @@ void main() {
 
   const channelName = '$packageName/service';
   const channel = MethodChannel(channelName);
-  const coreChannel = MethodChannel('$packageName/core');
   const codec = StandardMethodCodec();
 
   late List<MethodCall> calls;
 
-  void mockChannel(
-    Future<Object?>? Function(MethodCall call) handler, {
-    MethodChannel target = channel,
-  }) {
+  void mockChannel(Future<Object?>? Function(MethodCall call) handler) {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(target, (call) async {
+        .setMockMethodCallHandler(channel, (call) async {
           calls.add(call);
           return handler(call);
         });
   }
 
-  void mockCoreChannel(Future<Object?>? Function(MethodCall call) handler) =>
-      mockChannel(handler, target: coreChannel);
-
-  Future<void> emitFromPlatform(Object? arguments) async {
-    final payload = json.encode(
-      CoreMethodCall(method: CoreMethod.message, arguments: arguments).toJson(),
-    );
-    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .handlePlatformMessage(
-          channelName,
-          codec.encodeMethodCall(MethodCall('event', utf8.encode(payload))),
-          null,
-        );
-  }
+  setUpAll(() {
+    Service.framesFactory = ({onSession}) =>
+        FfiFrameChannel(library: FakeConcordLibrary.new, onSession: onSession);
+  });
 
   setUp(() {
     calls = <MethodCall>[];
   });
 
   tearDown(() {
-    for (final target in [channel, coreChannel]) {
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(target, null);
-    }
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null);
   });
 
   test('is a singleton so the platform handler is installed once', () {
@@ -122,31 +105,111 @@ void main() {
   });
 
   group('lifecycle commands', () {
-    test('start and stop report the platform result', () async {
-      mockChannel((call) async => call.method == 'start');
+    ServiceRun observed(Map<String, dynamic> actual) =>
+        ServiceObservation.fromSnapshot(1, {
+          'seq': 1,
+          'intent': 1,
+          'wanted': true,
+          'paused': false,
+          'settled': true,
+          'run': {'generation': 1, 'serial': 1},
+          'actual': actual,
+        }).actual!;
 
-      expect(await Service().start(), isTrue);
-      expect(await Service().stop(), isFalse);
-      expect(calls.map((call) => call.method), ['start', 'stop']);
-    });
-
-    test('an absent start or stop result is treated as failure', () async {
-      mockChannel((_) async => null);
-
-      expect(await Service().start(), isFalse);
-      expect(await Service().stop(), isFalse);
-    });
-
-    test('an absent shutdown result is treated as success', () async {
-      mockChannel((_) async => null);
-
+    test('the observation supplies the actual options and start time', () {
+      final actual = _options.copyWith(port: 7891);
+      final startedAt = DateTime(2026, 1, 1, 10);
       expect(
-        await Service().shutdown(),
-        isTrue,
-        reason:
-            'shutdown defaults the opposite way from start/stop: a service '
-            'that cannot answer is already gone',
+        observed({
+          'options': jsonDecode(jsonEncode(actual)),
+          'startedAt': startedAt.millisecondsSinceEpoch,
+        }),
+        (options: actual, startedAt: startedAt),
       );
+    });
+
+    test('a run command names its claim and carries no options', () async {
+      mockChannel((_) async => null);
+
+      await sendRun();
+      await Service().cancel(7);
+
+      expect(calls.map((call) => call.method), ['claim', 'start', 'cancel']);
+      expect(calls[1].arguments, calls[0].arguments);
+      expect((calls[1].arguments as Map).keys, ['revision']);
+      expect(calls[2].arguments, {'revision': 7});
+    });
+
+    test('Android installs the route sets sent by Flutter', () async {
+      final sent = <String, Object?>{};
+      mockChannel((_) async => null);
+      const all = ['0.0.0.0/0', '::/0'];
+      for (final (name, tun, bypass, ipv6) in [
+        ('all', const Tun(), false, true),
+        ('ipv4', const Tun(), false, false),
+        ('excluded', const Tun(routeExcludeAddress: all), false, true),
+        (
+          'private',
+          const Tun(routeAddress: ['10.0.0.0/8', 'fc00::/7']),
+          true,
+          true,
+        ),
+        ('ipv6', const Tun(routeExcludeAddress: ['0.0.0.0/0']), false, true),
+      ]) {
+        final options = _options.copyWith(
+          enable: true,
+          ipv6: ipv6,
+          routeAddress: await tun.vpnRouteAddress(bypassPrivateRoute: bypass),
+        );
+        await Service().syncState(
+          SharedState(
+            setupParams: const SetupParams(
+              selectedMap: {},
+              options: CoreOptions(testUrl: ''),
+            ),
+            stopTip: '',
+            startTip: '',
+            currentProfileName: '',
+            stopText: '',
+            onlyStatisticsProxy: false,
+            vpnOptions: options,
+          ),
+        );
+        sent[name] = json.decode(calls.last.arguments as String)['vpnOptions'];
+      }
+      final fixture = File('test/fixtures/vpn_routes.json');
+      if (autoUpdateGoldenFiles) {
+        await fixture.writeAsString(json.encode(sent));
+      }
+      expect(sent, json.decode(await fixture.readAsString()));
+    });
+
+    test(
+      'adopting a legacy run reports full routes instead of the requested empty set',
+      () async {
+        final reply = await File('test/fixtures/vpn_run.json').readAsString();
+        final requested = _options.copyWith(enable: true, ipv6: true);
+        final run = observed(jsonDecode(reply) as Map<String, dynamic>);
+        expect(run.options.effective.routeAddress, ['0.0.0.0/0', '::/0']);
+        expect(run.options.effective, isNot(requested.effective));
+      },
+    );
+
+    test('a restart requires the owning claim and the observed run', () async {
+      for (final accepted in [true, false]) {
+        mockChannel((_) async => accepted ? 0 : null);
+        final (revision, reply) = Service().restart(7, (
+          generation: 8,
+          serial: 9,
+        ));
+        expect(await reply, accepted);
+        expect(calls.last.arguments, {
+          'revision': revision,
+          'expected': 7,
+          'generation': 8,
+          'serial': 9,
+        });
+      }
     });
 
     test('init and syncState fall back to an empty payload', () async {
@@ -156,9 +219,12 @@ void main() {
       expect(
         await Service().syncState(
           const SharedState(
+            setupParams: SetupParams(
+              selectedMap: {},
+              options: CoreOptions(testUrl: ''),
+            ),
             stopTip: 'stopTip',
             startTip: 'startTip',
-            localNetworkTip: 'localNetworkTip',
             currentProfileName: 'profile',
             stopText: 'stop',
             onlyStatisticsProxy: false,
@@ -168,12 +234,95 @@ void main() {
       );
     });
 
+    List<(String, Object?)> sent() => [
+      for (final call in calls) (call.method, call.arguments),
+    ];
+
+    test('a recording switch is sent only once the one before is '
+        'answered', () async {
+      final opened = Completer<void>();
+      mockChannel((call) async {
+        if (call.arguments == true) {
+          await opened.future;
+        }
+        return null;
+      });
+
+      final on = Service().setUsageRecording(true);
+      final off = Service().setUsageRecording(false);
+      await pumpEventQueue();
+
+      expect(sent(), [('setUsageRecording', true)]);
+
+      opened.complete();
+      await on;
+      await off;
+      expect(sent(), [
+        ('setUsageRecording', true),
+        ('setUsageRecording', false),
+      ]);
+    });
+
+    test('a switch the service could not carry out still lets the next '
+        'one through', () async {
+      mockChannel((call) async {
+        if (call.arguments == true) {
+          throw PlatformException(code: 'USAGE_SPOOL');
+        }
+        return null;
+      });
+
+      final on = Service().setUsageRecording(true);
+      final off = Service().setUsageRecording(false);
+
+      await expectLater(on, throwsA(isA<PlatformException>()));
+      await off;
+      expect(sent(), [
+        ('setUsageRecording', true),
+        ('setUsageRecording', false),
+      ]);
+    });
+
+    test('the kept usage is listed, read and dropped by name', () async {
+      mockChannel((call) async {
+        return switch (call.method) {
+          'listUsage' => ['1.json'],
+          'readUsage' => '{"id":1}',
+          _ => null,
+        };
+      });
+
+      final files = await Service().listUsage();
+      final batch = await Service().readUsage(files.single);
+      await Service().dropUsage(files.single);
+      await Service().clearUsage();
+
+      expect(batch, '{"id":1}');
+      expect(calls.map((call) => call.method), [
+        'listUsage',
+        'readUsage',
+        'dropUsage',
+        'clearUsage',
+      ]);
+      expect(calls[1].arguments, '1.json');
+      expect(calls[2].arguments, '1.json');
+    });
+
+    test('a service with nothing kept lists nothing', () async {
+      mockChannel((_) async => null);
+
+      expect(await Service().listUsage(), isEmpty);
+    });
+
     test('syncState sends the encoded shared state', () async {
       mockChannel((_) async => 'ok');
       const state = SharedState(
+        setupParams: SetupParams(
+          selectedMap: {},
+          options: CoreOptions(testUrl: ''),
+        ),
         stopTip: 'stopTip',
         startTip: 'startTip',
-        localNetworkTip: 'localNetworkTip',
         currentProfileName: 'profile',
         stopText: 'stop',
         onlyStatisticsProxy: true,
@@ -184,40 +333,27 @@ void main() {
       final sent = json.decode(calls.single.arguments as String);
       expect(sent['currentProfileName'], 'profile');
       expect(sent['onlyStatisticsProxy'], isTrue);
-      expect(sent, isNot(contains('setupParams')));
     });
   });
 
   group('stop reports', () {
     late _RecordingStopListener listener;
 
-    Future<void> reportStopped(Object? revision, {String? failure}) async {
+    Future<void> reportStopped(Object? revision, {int? control}) async {
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
             channelName,
             codec.encodeMethodCall(
-              MethodCall('stopped', {'revision': revision, 'failure': failure}),
+              MethodCall('stopped', {'revision': revision, 'control': control}),
             ),
             null,
           );
     }
 
-    int lastRevision() =>
-        calls
-                .lastWhere(
-                  (call) => call.method == 'start' || call.method == 'stop',
-                )
-                .arguments
-            as int;
-
-    final startedAt = DateTime(2026, 8, 16);
-    final runningReply = <String, Object?>{
-      'startedAt': startedAt.millisecondsSinceEpoch,
-      'options': json.encode(_vpnOptions),
-    };
+    int lastRevision() => (calls.last.arguments as Map)['revision'] as int;
 
     setUp(() {
-      mockChannel((call) async => call.method != 'isRunRequested');
+      mockChannel((_) async => null);
       listener = _RecordingStopListener();
       Service().addListener(listener);
     });
@@ -225,137 +361,66 @@ void main() {
     tearDown(() => Service().removeListener(listener));
 
     test('every command carries a revision newer than the last', () async {
-      await Service().start();
+      await sendRun();
       final first = lastRevision();
-      await Service().stop();
+      await Service().stop().$2;
 
       expect(lastRevision(), greaterThan(first));
     });
 
     test(
-      'a report for the start in force reaches the listeners once',
+      'a report for the newest command reaches the listeners with its number',
       () async {
-        await Service().start();
+        await sendRun();
 
         await reportStopped(lastRevision());
+
+        expect(listener.revisions, [lastRevision()]);
+      },
+    );
+
+    test('a stop report identifies the controlling claim', () async {
+      await reportStopped(8, control: 7);
+      expect(listener.revisions, [8]);
+      expect(listener.controls, [7]);
+    });
+
+    test(
+      'a restart carries a newer revision and its report is heard',
+      () async {
+        await sendRun();
+        final first = lastRevision();
+        await Service().restart(first, (generation: 1, serial: 1)).$2;
+
+        expect(calls.last.method, 'restart');
+        expect(lastRevision(), greaterThan(first));
+
         await reportStopped(lastRevision());
 
         expect(listener.stops, 1);
       },
     );
 
-    test('a start the service gave up names why', () async {
-      await Service().start();
-
-      await reportStopped(lastRevision(), failure: 'vpn_permission');
-
-      expect(listener.failures, [ServiceStartFailure.vpnPermission]);
-    });
-
-    test('a report older than the newest command is dropped', () async {
-      await Service().start();
-      final stale = lastRevision();
-      await Service().stop();
-      await Service().start();
-
-      await reportStopped(stale);
-
-      expect(listener.stops, 0);
-    });
-
-    test('a delayed report does not stop a newer native run', () async {
-      await Service().start();
-      final revision = lastRevision();
-      var nativeRunning = true;
-      mockChannel((_) async => nativeRunning);
-
-      await reportStopped(revision);
-      expect(listener.stops, 0);
-
-      nativeRunning = false;
-      await reportStopped(revision);
-      expect(listener.stops, 1);
-    });
-
-    test('a newer Flutter start supersedes a stop being checked', () async {
-      await Service().start();
-      final revision = lastRevision();
-      final nativeState = Completer<bool>();
-      mockChannel(
-        (call) async =>
-            call.method == 'isRunRequested' ? await nativeState.future : true,
-      );
-
-      final report = reportStopped(revision);
-      await Service().start();
-      nativeState.complete(false);
-      await report;
-
-      expect(listener.stops, 0);
-    });
-
     test(
-      'adopts the native run and receives stops without a start command',
+      'a report older than the newest command is passed on with its number',
       () async {
-        await Service().stop();
-        final revision = lastRevision();
-        calls.clear();
-        mockChannel(
-          (call) async =>
-              call.method == 'getRunningService' ? runningReply : false,
-        );
+        await sendRun();
+        final stale = lastRevision();
+        await Service().stop().$2;
 
-        expect(await Service().adoptRunningService(), (
-          startedAt: startedAt,
-          options: _vpnOptions,
-        ));
-        expect(calls.map((call) => call.method), ['getRunningService']);
+        await reportStopped(stale);
 
-        await reportStopped(revision);
-        await reportStopped(revision);
-        expect(listener.stops, 1);
+        expect(listener.revisions, [stale]);
       },
     );
 
-    test('a stop report supersedes an outstanding adoption read', () async {
-      await Service().stop();
-      final revision = lastRevision();
-      final pending = Completer<Map<String, Object?>>();
-      mockChannel((_) => pending.future);
+    test('a report without a number is dropped', () async {
+      await sendRun();
 
-      final adoption = Service().adoptRunningService();
-      await reportStopped(revision);
-      pending.complete(runningReply);
+      await reportStopped(null);
 
-      expect(await adoption, isNull);
       expect(listener.stops, 0);
     });
-
-    test('a newer command supersedes an outstanding adoption read', () async {
-      final pending = Completer<Map<String, Object?>>();
-      mockChannel(
-        (call) async =>
-            call.method == 'getRunningService' ? await pending.future : true,
-      );
-
-      final adoption = Service().adoptRunningService();
-      expect(await Service().stop(), isTrue);
-      pending.complete(runningReply);
-
-      expect(await adoption, isNull);
-    });
-
-    test(
-      'a report is dropped while Flutter itself asked for the stop',
-      () async {
-        await Service().start();
-        await Service().stop();
-
-        await reportStopped(lastRevision());
-
-        expect(listener.stops, 0);
-      },
-    );
 
     test('a throwing listener does not starve the next one', () async {
       final throwing = _ThrowingListener();
@@ -363,7 +428,7 @@ void main() {
       Service().addListener(throwing);
       Service().addListener(listener);
       addTearDown(() => Service().removeListener(throwing));
-      await Service().start();
+      await sendRun();
 
       await reportStopped(lastRevision());
 
@@ -371,201 +436,95 @@ void main() {
     });
   });
 
-  group('adoptRunningService', () {
-    test('treats an absent service as stopped', () async {
+  test(
+    'restore distinguishes an adopted run, an accepted auto start and refusal',
+    () async {
+      final stamp = DateTime.utc(2026, 8, 16).millisecondsSinceEpoch;
+      mockChannel((_) async => stamp);
+      expect(await Service().restore(autoRun: false).$2, stamp);
+      mockChannel((_) async => 0);
+      expect((calls.single.arguments as Map)['autoRun'], isNot(true));
+      expect(await Service().restore(autoRun: true).$2, 0);
+      expect((calls.last.arguments as Map)['autoRun'], isTrue);
       mockChannel((_) async => null);
-      expect(await Service().adoptRunningService(), isNull);
+      expect(await Service().restore(autoRun: false).$2, isNull);
+    },
+  );
+
+  group('frames', () {
+    setUp(Service.resetInstance);
+
+    tearDown(() async {
+      await Service().frames.close();
+      Service.resetInstance();
+    });
+
+    test('the platform learns the session that opens and ends', () async {
+      mockChannel((_) async => null);
+      final frames = Service().frames;
+
+      frames.connect();
+      frames.disconnect();
+      await pumpEventQueue();
+
+      expect(calls.map((call) => call.method), ['session', 'session']);
+      expect(calls.map((call) => call.arguments), [1, 0]);
+    });
+
+    test('a platform without the report does not break the session', () async {
+      mockChannel((_) async => throw MissingPluginException());
+      final frames = Service().frames..connect();
+      await pumpEventQueue();
+
+      expect(frames.generation, isNotNull);
     });
   });
 
-  group('invokeMethod', () {
-    test('encodes the call and decodes the response envelope', () async {
-      mockCoreChannel(
-        (_) async => utf8.encode(
-          json.encode(
-            const CoreMethodResponse(id: '7', result: {'up': 1}).toJson(),
-          ),
-        ),
-      );
+  test('a batch the platform says it kept reaches the listeners', () async {
+    final listener = _UsageListener();
+    Service().addListener(listener);
+    addTearDown(() => Service().removeListener(listener));
 
-      final response = await Service().invokeMethod(
-        const CoreMethodCall(
-          id: '7',
-          method: CoreMethod.trafficCurrent,
-          arguments: true,
-        ),
-      );
-
-      final sent =
-          json.decode(calls.single.arguments as String) as Map<String, Object?>;
-      expect(calls.single.method, 'invokeMethod');
-      expect(sent['id'], '7');
-      expect(sent['method'], CoreMethod.trafficCurrent.wireName);
-      expect(
-        sent['arguments'],
-        isTrue,
-        reason: 'arguments stay structured JSON, never a pre-encoded string',
-      );
-      expect(response.id, '7');
-      expect(response.result, {'up': 1});
-      expect(response.error, isNull);
-    });
-
-    test('decodes a large UTF-8 envelope off the calling isolate', () async {
-      final names = List.generate(5000, (index) => '节点-$index');
-      mockCoreChannel(
-        (_) async => utf8.encode(
-          json.encode(CoreMethodResponse(id: '3', result: names).toJson()),
-        ),
-      );
-
-      final response = await Service().invokeMethod(
-        const CoreMethodCall(id: '3', method: CoreMethod.proxyList),
-      );
-
-      expect(response.result, names);
-    });
-
-    test(
-      'runs the call\'s own model where it decodes a large envelope',
-      () async {
-        final names = List.generate(5000, (index) => '节点-$index');
-        mockCoreChannel(
-          (_) async => utf8.encode(
-            json.encode(CoreMethodResponse(id: '3', result: names).toJson()),
-          ),
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          channelName,
+          codec.encodeMethodCall(const MethodCall('usageKept')),
+          null,
         );
 
-        final response = await Service().invokeMethod(
-          const CoreMethodCall(id: '3', method: CoreMethod.proxyList),
-          model: _lengthOf,
-        );
-
-        expect(response.result, 5000);
-      },
-    );
-
-    test('reads an envelope the Core spilled to a file', () async {
-      final home = Directory.systemTemp.createTempSync('service_spill');
-      addTearDown(() => home.deleteSync(recursive: true));
-      await useAppPaths(home);
-      final file = File(join(home.path, coreSpillDirectoryName, '1.json'))
-        ..createSync(recursive: true)
-        ..writeAsStringSync(
-          json.encode(
-            const CoreMethodResponse(id: '8', result: 'big').toJson(),
-          ),
-        );
-      mockCoreChannel(
-        (_) async => utf8.encode(
-          json.encode(CoreMethodResponse(id: '8', file: file.path).toJson()),
-        ),
-      );
-
-      final response = await Service().invokeMethod(
-        const CoreMethodCall(id: '8', method: CoreMethod.configRead),
-      );
-
-      expect(response.result, 'big');
-      expect(file.existsSync(), isFalse);
-    });
-
-    test('fails when the platform sends no envelope', () async {
-      mockCoreChannel((_) async => null);
-
-      await expectLater(
-        Service().invokeMethod(
-          const CoreMethodCall(method: CoreMethod.trafficCurrent),
-        ),
-        throwsA(
-          isA<CoreMethodException>().having(
-            (error) => error.code,
-            'code',
-            'no_response',
-          ),
-        ),
-      );
-    });
-
-    test('surfaces a Core error inside the envelope', () async {
-      mockCoreChannel(
-        (_) async => utf8.encode(
-          json.encode({
-            'id': '1',
-            'result': null,
-            'error': {'code': 'unavailable', 'message': 'core down'},
-          }),
-        ),
-      );
-
-      final response = await Service().invokeMethod(
-        const CoreMethodCall(id: '1', method: CoreMethod.trafficCurrent),
-      );
-
-      expect(response.error, isNotNull);
-      expect(response.error!.code, 'unavailable');
-      expect(response.error!.message, 'core down');
-    });
+    expect(listener.kept, 1);
   });
 
-  group('event dispatch', () {
-    test('fans a batched event list out to every listener', () async {
-      final first = _RecordingListener();
-      final second = _RecordingListener();
+  group('listeners', () {
+    test('a stop report reaches every listener', () async {
+      mockChannel((_) async => null);
+      final first = _RecordingStopListener();
+      final second = _RecordingStopListener();
       Service().addListener(first);
       Service().addListener(second);
       addTearDown(() {
         Service().removeListener(first);
         Service().removeListener(second);
       });
+      await sendRun();
 
-      await emitFromPlatform([
-        {'type': CoreEventType.crash.name, 'data': 'boom'},
-        {'type': CoreEventType.loaded.name, 'data': 'provider'},
-      ]);
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            channelName,
+            codec.encodeMethodCall(
+              MethodCall('stopped', {
+                'revision': (calls.last.arguments as Map)['revision'],
+              }),
+            ),
+            null,
+          );
 
-      for (final listener in [first, second]) {
-        expect(listener.events.map((event) => event.type), [
-          CoreEventType.crash,
-          CoreEventType.loaded,
-        ]);
-        expect(listener.events.first.data, 'boom');
-      }
-    });
-
-    test('accepts a single event object as well as a list', () async {
-      final listener = _RecordingListener();
-      Service().addListener(listener);
-      addTearDown(() => Service().removeListener(listener));
-
-      await emitFromPlatform({
-        'type': CoreEventType.crash.name,
-        'data': 'boom',
-      });
-
-      expect(listener.events.single.type, CoreEventType.crash);
-    });
-
-    test('a throwing listener does not starve the others', () async {
-      final throwing = _ThrowingListener();
-      final healthy = _RecordingListener();
-      Service().addListener(throwing);
-      Service().addListener(healthy);
-      addTearDown(() {
-        Service().removeListener(throwing);
-        Service().removeListener(healthy);
-      });
-
-      await emitFromPlatform([
-        {'type': CoreEventType.crash.name, 'data': 'boom'},
-      ]);
-
-      expect(throwing.called, isTrue);
-      expect(healthy.events.single.type, CoreEventType.crash);
+      expect([first.stops, second.stops], [1, 1]);
     });
 
     test('mutating listeners during dispatch does not throw', () async {
-      final second = _RecordingListener();
+      mockChannel((_) async => null);
+      final second = _RecordingStopListener();
       final mutating = _MutatingListener(second);
       Service().addListener(mutating);
       Service().addListener(second);
@@ -573,42 +532,48 @@ void main() {
         Service().removeListener(mutating);
         Service().removeListener(second);
       });
+      await sendRun();
 
       await expectLater(
-        emitFromPlatform([
-          {'type': CoreEventType.crash.name, 'data': 'boom'},
-        ]),
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              channelName,
+              codec.encodeMethodCall(
+                MethodCall('stopped', {
+                  'revision': (calls.last.arguments as Map)['revision'],
+                }),
+              ),
+              null,
+            ),
         completes,
       );
     });
 
-    test('an unparsable event is dropped without losing the batch', () async {
-      final listener = _RecordingListener();
-      Service().addListener(listener);
-      addTearDown(() => Service().removeListener(listener));
-
-      await emitFromPlatform([
-        {'type': 'notAnEventType'},
-        {'type': CoreEventType.crash.name, 'data': 'boom'},
-      ]);
-
-      expect(listener.events.single.type, CoreEventType.crash);
-    });
-
-    test('a removed listener stops receiving events', () async {
-      final listener = _RecordingListener();
+    test('a removed listener stops receiving reports', () async {
+      mockChannel((_) async => null);
+      final listener = _RecordingStopListener();
       Service().addListener(listener);
       expect(Service().hasListeners, isTrue);
       Service().removeListener(listener);
       expect(Service().hasListeners, isFalse);
+      await sendRun();
 
-      await emitFromPlatform([
-        {'type': CoreEventType.crash.name, 'data': 'boom'},
-      ]);
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            channelName,
+            codec.encodeMethodCall(
+              MethodCall('stopped', {
+                'revision': (calls.last.arguments as Map)['revision'],
+              }),
+            ),
+            null,
+          );
 
-      expect(listener.events, isEmpty);
+      expect(listener.stops, 0);
     });
+  });
 
+  group('platform handler', () {
     test('an unknown platform method is reported as unimplemented', () async {
       final unknown = await TestDefaultBinaryMessengerBinding
           .instance
@@ -623,7 +588,7 @@ void main() {
           .defaultBinaryMessenger
           .handlePlatformMessage(
             channelName,
-            codec.encodeMethodCall(MethodCall('event', Uint8List(0))),
+            codec.encodeMethodCall(const MethodCall('usageKept')),
             null,
           );
 
@@ -638,5 +603,3 @@ void main() {
     });
   });
 }
-
-Object? _lengthOf(Object? result) => (result as List).length;

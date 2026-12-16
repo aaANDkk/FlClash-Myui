@@ -82,10 +82,10 @@ void main() {
 
     expect(routes, isNotEmpty);
     expect(routes.where((route) => !route.contains(':')), isEmpty);
-    expect(
-      await const Tun().vpnRouteAddress(bypassPrivateRoute: false),
-      isEmpty,
-    );
+    expect(await const Tun().vpnRouteAddress(bypassPrivateRoute: false), [
+      '0.0.0.0/0',
+      '::/0',
+    ]);
   });
 
   test('the task subtracts as the function does', () async {

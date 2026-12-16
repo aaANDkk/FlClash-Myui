@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
@@ -45,13 +44,7 @@ class _ScriptsViewState extends ConsumerState<ScriptsView> {
     if (res != true || !mounted) {
       return;
     }
-    ref.read(scriptsActionProvider.notifier).deleteScript(script.id);
-    unawaited(_clearEffect(script.id));
-  }
-
-  Future<void> _clearEffect(int id) async {
-    final path = await appPath.getScriptPath(id.toString());
-    await File(path).safeDelete();
+    await globalState.safeRun(() => _scriptsAction.deleteScript(script.id));
   }
 
   Widget _buildContent(List<Script> scripts, {required bool isLoading}) {
@@ -231,13 +224,17 @@ class _ScriptsViewState extends ConsumerState<ScriptsView> {
       );
       return;
     }
-    final newScript =
-        await (script?.copyWith(label: label) ?? Script.create(label: label))
-            .save(await content.readText());
-    _scriptsAction.putScript(newScript);
-    if (mounted) {
-      Navigator.of(context).pop();
+    final saved = await globalState.safeRun(
+      () async => _scriptsAction.save(
+        label,
+        await content.readText(),
+        id: script?.id,
+      ),
+    );
+    if (saved != true || !mounted) {
+      return;
     }
+    Navigator.of(context).pop();
   }
 
   Future<bool> _handleEditorPop(
@@ -288,8 +285,9 @@ class _ScriptsViewState extends ConsumerState<ScriptsView> {
       fileName.fileStem,
       fallback: context.appLocalizations.script,
     );
-    final script = await Script.create(label: label, url: url).save(content);
-    _scriptsAction.putScript(script);
+    await globalState.safeRun(
+      () => _scriptsAction.save(label, content, url: url),
+    );
   }
 
   Future<void> _handleImportFromUrl() async {

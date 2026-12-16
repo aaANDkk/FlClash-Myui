@@ -1,6 +1,6 @@
 # Flutter Upgrade Checklist
 
-Read this before changing `FLUTTER_VERSION` in `.github/workflows/build.yaml` or `.fvmrc`. Each entry is a
+Read this before changing `FLUTTER_VERSION` in `.github/workflows/build.yaml`. Each entry is a
 workaround tied to a Flutter bug: what it does, where it lives, and what has to be true before it can go. Remove an
 entry together with its workaround; add one whenever a new workaround is pinned to the SDK.
 
@@ -22,7 +22,7 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   thread waits inside the engine under the first `order` of `MainFlutterWindow` (`viewWillAppear`) while Metal's
   compiler service builds Impeller's shaders and never answers; no Core starts and no crash report is written.
   `FLTEnableImpeller` set to false in the bundle's `Info.plist` brings it up. Apple Silicon is not affected.
-- **Workaround:** the release job for `macos-15-intel` (`arch: amd64`) runs
+- **Workaround:** the release job for the Intel package (`platform: macos`, `arch: amd64`) runs
   `plutil -replace FLTEnableImpeller -bool NO macos/Runner/Info.plist` before `tool/package.dart`, so only the Intel
   DMG renders with Skia. The checked-in `Info.plist` does not set the key, so local builds and the arm64 DMG keep
   Impeller. The macOS embedder reads the key at launch in `FlutterDartProject.mm` (`enableImpeller`), release builds
@@ -44,7 +44,7 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   disagrees with its descriptor, the render target drops it, and `Canvas::SetupRenderPass` dereferences a null
   texture on the raster thread. Debug builds log `The texture and its descriptor disagree about its size` and
   `Store action needs resolve but no valid resolve texture specified` first; release builds just crash.
-- **Fix upstream:** [flutter/flutter#192522](https://github.com/flutter/flutter/pull/192522), still open; 3.50.1
+- **Fix upstream:** [flutter/flutter#192522](https://github.com/flutter/flutter/pull/192522), still open; 3.50.2
   ships the same `FlutterSurfaceManager.mm` as 3.47.9, whose `removeSurfaceForSize:` compares only the first cached
   surface's size.
 - **Workaround:** `plugins/rust_api/rust/src/window/macos/back_buffer.rs`, installed from the window module's
@@ -67,7 +67,7 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   `HandleTopLevelWindowProc`, so the view shows and hides with its window. The Flutter runner template has no such
   call, so keep it when regenerating the runner.
 - **Remove when:** the engine hides the view together with its top-level window; `windows_lifecycle_manager.cc` is
-  unchanged from 3.47.9 to 3.50.1. Check with the proxy running and
+  unchanged from 3.47.9 to 3.50.2. Check with the proxy running and
   the window focused: hiding it to the tray and minimizing it must each log `AppLifecycleState.hidden`.
 
 ## macOS activation resumes a hidden window
@@ -81,7 +81,7 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   (`applicationActivityChanged:` in `plugins/rust_api/rust/src/window/macos/mod.rs`). A window brought back without another activation change
   would then wait on an occlusion notification macOS does not always post, keeping its last frame, so `show` and a
   deminiaturize hand the state back (`became_visible`).
-- **Remove when:** the engine ignores status item windows on activation; 3.50.1's `handleWillBecomeActive` still
+- **Remove when:** the engine ignores status item windows on activation; 3.50.2's `handleWillBecomeActive` still
   resumes for any visible window. Check without the workaround: minimize the
   window, switch to another app, then Cmd-Tab back without restoring it; the log must stay at
   `AppLifecycleState.hidden`.
@@ -96,7 +96,7 @@ be checked against the new SDK with a plain `diff` of that file between the two 
   follows the engine's `inactive`; the compositor focuses the window when it restores it, which the engine reports as
   `resumed`. A minimize the compositor starts itself (Super+H, the dock) is not covered.
 - **Remove when:** the Linux engine reports minimized windows on Wayland, which needs GTK 4 or xdg-shell's
-  `suspended` state; 3.50.1's `fl_window_state_monitor.cc` still reads only `GDK_WINDOW_STATE_ICONIFIED`. Check in a GNOME Wayland session without the workaround: minimizing from the caption button
+  `suspended` state; 3.50.2's `fl_window_state_monitor.cc` still reads only `GDK_WINDOW_STATE_ICONIFIED`. Check in a GNOME Wayland session without the workaround: minimizing from the caption button
   must log `AppLifecycleState.hidden`.
 
 ## Linux window black after it is shown again on Wayland
@@ -109,9 +109,10 @@ be checked against the new SDK with a plain `diff` of that file between the two 
 - **Workaround:** the `map-event` handler of rust_api's Linux window module (`on_map_event` in
   `plugins/rust_api/rust/src/window/linux.rs`), which runs once the surface exists, queues a resize of every widget
   under the Flutter view, so the renderer is allocated again even at an unchanged size.
-- **Remove when:** `fl_view_renderer_subsurface.cc` finds the new parent surface without an allocation. Check in a
-  GNOME Wayland session without the workaround: close the window to the tray, show it from the tray at the same size;
-  it must draw.
+- **Remove when:** `fl_view_renderer_subsurface.cc` finds the new parent surface without an allocation. 3.50.2
+  rewrote that file to present without waiting on GTK, but when a realized window is shown again it still looks for
+  the new surface only from `map` and `size_allocate`. Check in a GNOME Wayland session without the workaround: close
+  the window to the tray, show it from the tray at the same size; it must draw.
 
 ## Liquid glass saves around the transform of a blurring layer
 
@@ -121,9 +122,9 @@ be checked against the new SDK with a plain `diff` of that file between the two 
 - **Workaround:** `_LiquidGlassHostLayer._snapshot` sets each slot's transform inside a `save` of its own, and each
   band's offset, restored before the layer is.
 - **Remove when:** a test fails on an SDK that has the bug and passes on the new one without the `save`s. The
-  frosted-pane case of `test/widgets/liquid_glass_host_test.dart` cannot decide it: under
-  `flutter test --enable-impeller` it passes without the band offset's `save` on both 3.47.9 and 3.50.0. The slot's
-  `save` also scopes its `clipRect`, so it stays whatever the engine does.
+  frosted-pane case of `plugins/prism_ui/test/widgets/liquid_glass_host_test.dart` cannot decide it:
+  under `flutter test --enable-impeller` it passes without the band offset's `save` on both 3.47.9 and
+  3.50.0. The slot's `save` also scopes its `clipRect`, so it stays whatever the engine does.
 
 ## Removed before their check ran
 

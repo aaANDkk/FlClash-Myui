@@ -1,5 +1,111 @@
 part of 'scaffold.dart';
 
+Widget _buildPopButton(
+  BuildContext context, {
+  required bool useCloseIcon,
+  required VoidCallback onPressed,
+}) {
+  final localizations = UiLocalizations.of(context);
+  return AppBarActionButton(
+    data: useCloseIcon
+        ? IconButtonData(
+            glyph: Glyphs.close,
+            onPressed: onPressed,
+            tooltip: localizations.close,
+          )
+        : IconButtonData(
+            glyph: Glyphs.backFor(defaultTargetPlatform),
+            onPressed: onPressed,
+            tooltip: localizations.back,
+          ),
+  );
+}
+
+Widget? _buildLeadingButton(
+  BuildContext context, {
+  required VoidCallback? backAction,
+  required VoidCallback closeSheet,
+  required _SheetPop? pop,
+}) {
+  if (pop != null) {
+    if (pop.atFoot) {
+      return null;
+    }
+    return _buildPopButton(
+      context,
+      useCloseIcon: pop.useCloseIcon,
+      onPressed: pop.useCloseIcon
+          ? closeSheet
+          : backAction ?? () => Navigator.of(context).pop(),
+    );
+  }
+  if (backAction != null) {
+    return _buildPopButton(context, useCloseIcon: false, onPressed: backAction);
+  }
+  final route = ModalRoute.of(context);
+  if (route?.impliesAppBarDismissal != true) {
+    return null;
+  }
+  return _buildPopButton(
+    context,
+    useCloseIcon: route is PageRoute && route.fullscreenDialog,
+    onPressed: () => Navigator.maybePop(context),
+  );
+}
+
+Widget _buildKeywordsBar(
+  BuildContext context,
+  List<ScaffoldKeyword> keywords, {
+  required Widget? caption,
+}) {
+  final strip = _KeywordStrip(keywords: keywords);
+  if (caption == null) {
+    return strip;
+  }
+  return Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 8,
+    children: [
+      strip,
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: context.listInsets.margin),
+        child: DefaultTextStyle.merge(
+          style: AppTextStyle.caption1
+              .of(context)
+              .copyWith(color: context.colorScheme.onSurfaceVariant),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          child: caption,
+        ),
+      ),
+    ],
+  );
+}
+
+Widget _buildFootActions(
+  BuildContext context, {
+  required IconButtonData confirmation,
+  required VoidCallback onCancel,
+}) {
+  return Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+    child: AlertActions(
+      actions: [
+        TextButton(
+          onPressed: onCancel,
+          child: Text(UiLocalizations.of(context).cancel),
+        ),
+        TextButton(
+          onPressed: confirmation.isLoading ? null : confirmation.onPressed,
+          child: confirmation.isLoading
+              ? ActivityIndicator(size: TonalButtonSize.bar.icon)
+              : Text(confirmation.tooltip!),
+        ),
+      ],
+    ),
+  );
+}
+
 class _KeywordStrip extends StatelessWidget {
   const _KeywordStrip({required this.keywords});
 

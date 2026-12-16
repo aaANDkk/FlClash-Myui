@@ -6,7 +6,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/color_scheme.dart';
 
-const _accents = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+const _accents = [
+  'vermilion',
+  'blue',
+  'purple',
+  'pink',
+  'red',
+  'orange',
+  'yellow',
+  'green',
+];
 
 const _marker =
     "/* The app's seededColorScheme of each seed, written by\n"

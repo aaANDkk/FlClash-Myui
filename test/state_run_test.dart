@@ -210,7 +210,6 @@ void main() {
             active--;
           }
         },
-        label: (index) => 'item $index',
         concurrency: 2,
         tag: tag,
       );
@@ -235,13 +234,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(failed, findsNothing);
       expect(find.text('Error details'), findsOneWidget);
-      expect(find.text('item 1'), findsOneWidget);
-      expect(find.text('item 3'), findsOneWidget);
-      expect(find.textContaining('failed 3'), findsOneWidget);
-      expect(find.text('item 0'), findsNothing);
+      expect(find.text('#2'), findsOneWidget);
+      expect(find.text('#4'), findsOneWidget);
+      expect(find.text('Bad state: failed 3'), findsOneWidget);
+      expect(find.text('Bad state: failed 1'), findsOneWidget);
+      expect(find.text('#1'), findsNothing);
       expect(
-        tester.getTopLeft(find.text('item 1')).dy,
-        lessThan(tester.getTopLeft(find.text('item 3')).dy),
+        tester.getTopLeft(find.text('#2')).dy,
+        lessThan(tester.getTopLeft(find.text('#4')).dy),
       );
 
       await tester.pump(const Duration(milliseconds: 1100));
@@ -259,17 +259,17 @@ void main() {
         [0, 1],
         (index) async {
           if (index == 1) {
-            throw StateError('failed 1');
+            throw const AgeSecretKeyRequiredException();
           }
         },
-        label: (index) => 'item $index',
         concurrency: 2,
         tag: null,
       );
       await tester.pumpAndSettle();
 
+      final l10n = currentAppLocalizations;
       expect(
-        find.textContaining(RegExp(r'^item 1: .*failed 1')),
+        find.text(l10n.failedItem('#2', l10n.ageSecretKeyRequiredTip)),
         findsOneWidget,
       );
       expect(find.text('View'), findsNothing);

@@ -1,10 +1,16 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/models/custom_profile_import.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/config/tun.dart';
 import 'package:fl_clash/views/profiles/add.dart';
 import 'package:fl_clash/views/profiles/custom/custom.dart';
@@ -15,6 +21,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/app_paths.dart';
+import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_database_providers.dart';
 import '../helpers/test_profiles.dart';
@@ -71,6 +79,55 @@ class _RecordingProfilesAction extends ProfilesAction {
   @override
   Future<void> deleteProfile(int id) =>
       ref.read(profilesProvider.notifier).del(id);
+}
+
+final class _Upload extends PlatformFile {
+  @override
+  Future<Uint8List> readAsBytes() async => Uint8List(1);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Picker extends FilePickerPlatform {
+  @override
+  Future<PlatformFile?> pickFile({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async => _Upload();
+}
+
+class _ImportAction extends ProfilesAction {
+  int imports = 0;
+  @override
+  Future<CustomProfileImport> readCustomImport(
+    int profileId,
+    Uint8List bytes,
+  ) async => (
+    proxyProviders: const <ImportedProvider>[],
+    ruleProviders: const <ImportedProvider>[],
+    proxies: const <Map<String, dynamic>>[],
+    proxyGroups: const <ProxyGroup>[],
+    rules: [Rule.parse('MATCH,DIRECT')],
+    overrides: const ProfileOverrides(),
+    skipped: 1050,
+  );
+  @override
+  Future<void> importCustomProfile(
+    int profileId,
+    CustomProfileImport config,
+  ) async {
+    imports++;
+  }
 }
 
 class _RecordingSetupAction extends SetupAction {
@@ -325,6 +382,7 @@ void main() {
     Future<void> pumpCustom(
       WidgetTester tester, {
       List<ProxyGroup> groups = const [],
+      _ImportAction? action,
     }) async {
       setViewport(tester);
       final profile = Profile.custom(label: 'mine').copyWith(
@@ -338,6 +396,7 @@ void main() {
       );
       final container = ProviderContainer(
         overrides: [
+          if (action != null) profilesActionProvider.overrideWith(() => action),
           profilesProvider.overrideWith(() => TestProfiles([profile])),
           currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
           profileRulesProvider.overrideWith2((_) => _TestProfileRules([])),
@@ -370,6 +429,47 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
+
+    group('template', () {
+      setUp(() => useAppPaths(Directory.systemTemp));
+      testWidgets('only a confirmed import shows the exact number skipped', (
+        tester,
+      ) async {
+        final previous = FilePickerPlatform.instance;
+        addTearDown(() => FilePickerPlatform.instance = previous);
+        FilePickerPlatform.instance = _Picker();
+        final action = _ImportAction();
+        await pumpCustom(tester, action: action);
+        final l = currentAppLocalizations;
+        for (final choice in [l.cancel, l.replace]) {
+          for (final label in [l.import, l.importFile, choice]) {
+            await tester.tap(find.text(label));
+            await tester.pump();
+            if (label == l.importFile) {
+              for (
+                var i = 0;
+                i < 12 && find.text(choice).evaluate().isEmpty;
+                i++
+              ) {
+                await tester.pump(const Duration(milliseconds: 100));
+              }
+              await tester.pump(const Duration(milliseconds: 500));
+            } else {
+              await tester.pumpAndSettle();
+            }
+          }
+          final accepted = choice == l.replace;
+          expect(action.imports, accepted ? 1 : 0);
+          expect(
+            find.text(l.customImportSkipped(1050), findRichText: true),
+            accepted ? findsOneWidget : findsNothing,
+          );
+        }
+        expect(l.customImportSkipped(1050), contains('1050'));
+        await tester.tap(find.text(l.confirm));
+        await tester.pumpAndSettle();
+      });
+    });
 
     Finder tile(String label) =>
         find.ancestor(of: find.text(label), matching: find.byType(ListItem));
@@ -480,9 +580,12 @@ void main() {
       Finder state(String title, String text) =>
           find.descendant(of: row(title), matching: find.text(text));
 
+      expectVariedGlyphSections([4]);
       expect(tile(l.dialerProxy), findsNothing);
       await tester.tap(tile(l.more));
       await tester.pumpAndSettle();
+      expectVariedGlyphSections([4]);
+      expectVariedGlyphSections([3], hidden: {AppGlyphs.vpn});
       expect(state(l.dialerProxy, l.none), findsOneWidget);
       expect(state('NTP', l.enabled), findsOneWidget);
       expect(state(l.sniffer, l.disabled), findsOneWidget);

@@ -19,12 +19,12 @@ class BootGuard {
     bool? supported,
     Future<BootRecord?> Function()? readRecord,
     Future<void> Function(BootRecord record)? writeRecord,
-    Future<AppExitInfo?> Function()? readExitInfo,
+    required Future<AppExitInfo?> Function() readExitInfo,
     int Function()? now,
   }) : _supported = supported ?? system.isAndroid,
        _readRecord = readRecord ?? preferences.getBootRecord,
        _writeRecord = writeRecord ?? preferences.saveBootRecord,
-       _readExitInfo = readExitInfo ?? system.lastExitInfo,
+       _readExitInfo = readExitInfo,
        _now = now ?? _currentMilliseconds;
 
   static int _currentMilliseconds() => DateTime.now().millisecondsSinceEpoch;
@@ -102,5 +102,3 @@ class BootGuard {
     );
   }
 }
-
-final bootGuard = BootGuard();

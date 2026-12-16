@@ -115,8 +115,14 @@ class TrafficStatsPoint {
   final String label;
   final int up;
   final int down;
+  final int proxy;
 
-  const TrafficStatsPoint({this.label = '', this.up = 0, this.down = 0});
+  const TrafficStatsPoint({
+    this.label = '',
+    this.up = 0,
+    this.down = 0,
+    this.proxy = 0,
+  });
 
   int get total => up + down;
 
@@ -125,9 +131,15 @@ class TrafficStatsPoint {
         label: json['label'] as String? ?? '',
         up: _intValue(json['up']),
         down: _intValue(json['down']),
+        proxy: _intValue(json['proxy']),
       );
 
-  Map<String, Object?> toJson() => {'label': label, 'up': up, 'down': down};
+  Map<String, Object?> toJson() => {
+    'label': label,
+    'up': up,
+    'down': down,
+    'proxy': proxy,
+  };
 }
 
 @immutable

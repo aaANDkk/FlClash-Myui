@@ -1,16 +1,24 @@
+import 'dart:async';
+
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/mitm_network.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/views/config/network.dart';
+import 'package:fl_clash/views/config/override.dart';
 import 'package:fl_clash/views/config/tun.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/host_scaffold.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
@@ -21,7 +29,11 @@ void main() {
 
   late ProviderContainer container;
 
-  Future<void> pumpWidget(WidgetTester tester, Widget child) async {
+  Future<void> pumpWidget(
+    WidgetTester tester,
+    Widget child, {
+    Future<MitmTakeover> Function()? takeover,
+  }) async {
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -29,6 +41,8 @@ void main() {
 
     container = ProviderContainer(
       overrides: [
+        if (takeover != null)
+          mitmTakeoverProvider.overrideWith((_) => takeover()),
         profilesProvider.overrideWith(
           () => TestProfiles([
             const Profile(
@@ -74,6 +88,76 @@ void main() {
           _profileId,
           (profile) => profile.copyWith.overrides(tunOverrideKeys: keys),
         );
+  }
+
+  for (final desktop in [false, true]) {
+    testWidgets('TUN takeover changes only the footer (desktop: $desktop)', (
+      tester,
+    ) async {
+      final pending = Completer<MitmTakeover>();
+      var response = pending.future;
+      await pumpWidget(
+        tester,
+        desktop
+            ? HostScaffold(
+                body: ListView(
+                  children: const [
+                    TunSection(
+                      isDesktop: true,
+                      isLinux: true,
+                      isWindows: false,
+                    ),
+                  ],
+                ),
+              )
+            : TunView(_profileId, isLinux: true, isWindows: false),
+        takeover: () => response,
+      );
+      const keys = {
+        TunOverrideKey.routeExcludeAddress,
+        TunOverrideKey.disableIcmpForwarding,
+      };
+      if (desktop) {
+        container
+            .read(patchClashConfigProvider.notifier)
+            .update((state) => state.copyWith(tunOverrideKeys: keys));
+      } else {
+        setKeys(keys);
+      }
+      await tester.pumpAndSettle();
+      final l = currentAppLocalizations;
+      final footer = [
+        if (desktop) l.tunOverrideDesc,
+        l.disableIcmpForwardingDesc,
+      ].join('\n');
+      expect(find.text(footer), findsOneWidget);
+
+      var builds = 0;
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is OverrideEntry) builds++;
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+      for (final module in ['One', 'Two', null]) {
+        final MitmTakeover takeover = (
+          keys: {MitmNetworkKey.routeExcludeAddress: ?module},
+          hosts: {},
+          nameserverPolicy: {},
+        );
+        if (pending.isCompleted) {
+          response = Future.value(takeover);
+          container.invalidate(mitmTakeoverProvider);
+        } else {
+          pending.complete(takeover);
+        }
+        await tester.pumpAndSettle();
+        final text = module == null
+            ? footer
+            : '$footer\n${l.routeExcludeAddress}: ${l.mitmChangeReplacedBy(module)}';
+        expect(find.text(text), findsOneWidget);
+        expect(builds, 0);
+      }
+    });
   }
 
   testWidgets('offers the TUN keys and lists a picked one at its default', (
@@ -125,6 +209,19 @@ void main() {
     expect(find.text(l.excludeInterface), findsNothing);
     expect(find.text(l.includeUid), findsNothing);
     expect(find.text(l.excludeDstPort), findsNothing);
+  });
+
+  testWidgets('offers no GSO on Linux, which Concord does not apply', (
+    tester,
+  ) async {
+    await pumpView(tester, isLinux: true);
+    final l = currentAppLocalizations;
+
+    await tester.tap(find.text(l.addSettingEntry));
+    await tester.pumpAndSettle();
+
+    expect(find.text(l.excludeInterface), findsOneWidget);
+    expect(find.text('GSO'), findsNothing);
   });
 
   testWidgets('offers strict route where sing-tun enforces it', (tester) async {

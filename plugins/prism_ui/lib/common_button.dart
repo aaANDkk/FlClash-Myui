@@ -34,7 +34,6 @@ class ButtonStyle {
     this.fixedSize,
     this.maximumSize,
     this.iconSize,
-    this.visualDensity,
     this.tapTargetSize,
     this.backgroundBuilder,
     this.pressLook,
@@ -54,7 +53,6 @@ class ButtonStyle {
     Size? fixedSize,
     Size? maximumSize,
     double? iconSize,
-    VisualDensity? visualDensity,
     TapTargetSize? tapTargetSize,
     ButtonLayerBuilder? backgroundBuilder,
     PressLook? pressLook,
@@ -69,7 +67,6 @@ class ButtonStyle {
     fixedSize: fixedSize,
     maximumSize: maximumSize,
     iconSize: iconSize,
-    visualDensity: visualDensity,
     tapTargetSize: tapTargetSize,
     backgroundBuilder: backgroundBuilder,
     pressLook: pressLook,
@@ -104,7 +101,6 @@ class ButtonStyle {
   final Size? fixedSize;
   final Size? maximumSize;
   final double? iconSize;
-  final VisualDensity? visualDensity;
   final TapTargetSize? tapTargetSize;
   final ButtonLayerBuilder? backgroundBuilder;
   final PressLook? pressLook;
@@ -127,7 +123,6 @@ class ButtonStyle {
       fixedSize: fixedSize ?? other.fixedSize,
       maximumSize: maximumSize ?? other.maximumSize,
       iconSize: iconSize ?? other.iconSize,
-      visualDensity: visualDensity ?? other.visualDensity,
       tapTargetSize: tapTargetSize ?? other.tapTargetSize,
       backgroundBuilder: backgroundBuilder ?? other.backgroundBuilder,
       pressLook: pressLook ?? other.pressLook,
@@ -293,7 +288,6 @@ class IconButton extends StatelessWidget {
       minimumSize: const Size.square(minimumSize),
       maximumSize: Size.infinite,
       iconSize: 24,
-      visualDensity: VisualDensity.standard,
       tapTargetSize: theme.tapTargetSize,
       pressLook: PressLook.tint,
       ringStandsOff: false,
@@ -372,7 +366,6 @@ abstract class _LabelButton extends StatelessWidget {
       minimumSize: const Size(64, 40),
       maximumSize: Size.infinite,
       iconSize: 18,
-      visualDensity: theme.visualDensity,
       tapTargetSize: theme.tapTargetSize,
       pressLook: PressLook.tint,
       ringStandsOff: colors.ringStandsOff,
@@ -646,16 +639,14 @@ class _StyledButtonState extends State<_StyledButton> {
     return overlay != null && overlay.a > 0;
   }
 
-  BoxConstraints _constraintsOf(VisualDensity density) {
+  BoxConstraints _constraintsOf() {
     final minimum = _resolve((style) => style?.minimumSize)!;
     final maximum = _resolve((style) => style?.maximumSize)!;
-    var constraints = density.effectiveConstraints(
-      BoxConstraints(
-        minWidth: minimum.width,
-        minHeight: minimum.height,
-        maxWidth: maximum.width,
-        maxHeight: maximum.height,
-      ),
+    var constraints = BoxConstraints(
+      minWidth: minimum.width,
+      minHeight: minimum.height,
+      maxWidth: maximum.width,
+      maxHeight: maximum.height,
     );
     if (_resolve((style) => style?.fixedSize) case final fixed?) {
       final size = constraints.constrain(fixed);
@@ -677,19 +668,11 @@ class _StyledButtonState extends State<_StyledButton> {
 
   @override
   Widget build(BuildContext context) {
-    final density = _resolve((style) => style?.visualDensity)!;
-    final adjustment = density.baseSizeAdjustment;
-    // A density may shorten a button but never narrow its padding.
-    final dx = math.max(0.0, adjustment.dx);
-    final padding = _resolve((style) => style?.padding)!
-        .add(EdgeInsets.fromLTRB(dx, adjustment.dy, dx, adjustment.dy))
-        .clamp(EdgeInsets.zero, EdgeInsetsGeometry.infinity)
-        .resolve(Directionality.of(context));
+    final padding = _resolve(
+      (style) => style?.padding,
+    )!.resolve(Directionality.of(context));
     final tapTarget = switch (_resolve((style) => style?.tapTargetSize)!) {
-      TapTargetSize.padded => Size(
-        kMinInteractiveDimension + adjustment.dx,
-        kMinInteractiveDimension + adjustment.dy,
-      ),
+      TapTargetSize.padded => const Size.square(kMinInteractiveDimension),
       TapTargetSize.shrinkWrap => Size.zero,
     };
     final background = _resolveFor((style) => style?.backgroundColor);
@@ -719,7 +702,7 @@ class _StyledButtonState extends State<_StyledButton> {
       foreground: _resolveFor((style) => style?.foregroundColor),
       iconSize: _resolve((style) => style?.iconSize),
       textStyle: _resolve((style) => style?.textStyle),
-      minimum: _constraintsOf(density),
+      minimum: _constraintsOf(),
       tapTarget: tapTarget,
       onPressed: widget.onPressed,
       selected: widget.selected,

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rust_api/tray.dart';
 
@@ -17,6 +18,17 @@ TraySpec _spec({
   return TraySpec(icon: TrayIcon.asset(asset), toolTip: toolTip, menu: menu);
 }
 
+void _serveAssets(MessageHandler load) {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.allMessagesHandler = (channel, handler, message) {
+    if (channel == 'flutter/assets') return load(message);
+    if (handler != null) return handler(message);
+    return messenger.delegate.send(channel, message);
+  };
+  addTearDown(() => messenger.allMessagesHandler = null);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -29,8 +41,6 @@ void main() {
   });
 
   tearDown(() {
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', null);
     Tray.fileExists = (filePath) => false;
     debugDefaultTargetPlatformOverride = null;
   });
@@ -223,6 +233,25 @@ void main() {
       expect(selected, 1);
     });
 
+    test(
+      'a show without its icon image commits its menu and says why',
+      () async {
+        var selected = 0;
+        host.imageMissing = 'status_2.png could not be loaded';
+
+        final imageMissing = await Tray.instance.show(
+          _spec(
+            menu: [TrayMenuAction(label: 'a', onSelected: () => selected++)],
+          ),
+        );
+        await select(1024);
+
+        expect(imageMissing, 'status_2.png could not be loaded');
+        expect(Tray.instance.isVisible, isTrue);
+        expect(selected, 1);
+      },
+    );
+
     test('a rejected show keeps callbacks for the visible menu', () async {
       var oldSelected = 0;
       var newSelected = 0;
@@ -315,13 +344,12 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     final gate = Completer<void>();
     var stall = false;
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (message) async {
-          if (stall) {
-            await gate.future;
-          }
-          return ByteData.sublistView(Uint8List.fromList([1]));
-        });
+    _serveAssets((message) async {
+      if (stall) {
+        await gate.future;
+      }
+      return ByteData.sublistView(Uint8List.fromList([1]));
+    });
     await Tray.instance.show(_spec());
 
     stall = true;
@@ -383,13 +411,12 @@ void main() {
         _asset: [1],
         'assets/images/tray/unix/2.0x/status_1.png': [2, 2],
       };
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMessageHandler('flutter/assets', (message) async {
-            final bytes = bundled[utf8.decode(message!.buffer.asUint8List())];
-            return bytes == null
-                ? null
-                : ByteData.sublistView(Uint8List.fromList(bytes));
-          });
+      _serveAssets((message) async {
+        final bytes = bundled[utf8.decode(message!.buffer.asUint8List())];
+        return bytes == null
+            ? null
+            : ByteData.sublistView(Uint8List.fromList(bytes));
+      });
 
       await Tray.instance.show(
         const TraySpec(icon: TrayIcon.asset(_asset, isTemplate: true)),

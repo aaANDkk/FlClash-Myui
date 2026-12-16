@@ -33,10 +33,28 @@ class ScriptsDao extends DatabaseAccessor<Database> with _$ScriptsDaoMixin {
     );
   }
 
-  Future<void> putAll(Iterable<ScriptsCompanion> items) async {
-    await batch((b) async {
-      b.insertAllOnConflictUpdate(scripts, items);
+  Future<void> reorder(List<Script> rows) => batch((b) {
+    rows.forEachIndexed((index, row) {
+      b.update(
+        scripts,
+        ScriptsCompanion(order: Value(index)),
+        where: (t) => t.id.equals(row.id),
+      );
     });
+  });
+
+  /// False once [source] is gone or reads from another URL.
+  Future<bool> change(Script source, String? label, String? url) async {
+    final write = scripts.update()
+      ..where((t) => t.id.equals(source.id) & t.url.equalsNullable(source.url));
+    final rows = await write.write(
+      ScriptsCompanion(
+        label: Value.absentIfNull(label),
+        url: Value.absentIfNull(url),
+        lastUpdateTime: Value(DateTime.now()),
+      ),
+    );
+    return rows > 0;
   }
 
   Selectable<Script> get(int scriptId) {

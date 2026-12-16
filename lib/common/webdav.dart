@@ -106,7 +106,10 @@ class DAVTransport {
     final data = response.data;
     final bytes = data is List<int> ? Uint8List.fromList(data) : Uint8List(0);
     if (response.statusCode == 206 &&
-        !_coversWhole(response.headers.value('content-range'), bytes.length)) {
+        !_coversWhole(
+          response.headers['content-range']?.singleOrNull,
+          bytes.length,
+        )) {
       throw DAVException(
         method: 'GET',
         path: path,
@@ -204,7 +207,7 @@ class DAVTransport {
     if (!redirects.contains(response.statusCode)) {
       return null;
     }
-    final location = response.headers.value('location');
+    final location = response.headers['location']?.singleOrNull;
     if (location == null || location.isEmpty) {
       return null;
     }

@@ -422,7 +422,13 @@ Color _morandiTokenColor(String token, bool isDark) {
 }
 
 /// Derives a calm, desaturated 2-tone diagonal aura for Plan 3.
-({Color primary, Color secondary, double peakAlpha, Color innerRim})
+({
+  Color primary,
+  Color secondary,
+  double peakAlpha,
+  Color innerRim,
+  double gradientTilt,
+})
 countryFlagDualAuraColors(
   String? countryCode,
   ColorScheme colorScheme,
@@ -444,6 +450,7 @@ countryFlagDualAuraColors(
       secondary: mono,
       peakAlpha: isDark ? 0.46 : 0.36,
       innerRim: innerRim,
+      gradientTilt: 1.0,
     );
   }
 
@@ -472,12 +479,17 @@ countryFlagDualAuraColors(
 
   late final Color c1;
   late final Color c2;
+  var gradientTilt = 1.0;
   if (code == 'jp') {
     c1 = isDark ? const Color(0xFFA9B8CE) : const Color(0xFF93A1B5);
     c2 = isDark ? const Color(0xFFCFA5AC) : const Color(0xFFB58D94);
   } else if (code == 'kr') {
     c1 = isDark ? const Color(0xFFA4B5CC) : const Color(0xFF8D9DB3);
     c2 = isDark ? const Color(0xFFB8BDD2) : const Color(0xFF9EA4B8);
+  } else if (code == 'sg') {
+    c1 = isDark ? const Color(0xFFDC7B84) : const Color(0xFFC96670);
+    c2 = isDark ? const Color(0xFFA6B5CA) : const Color(0xFF9EACC0);
+    gradientTilt = 0.42;
   } else if (chromatic.length >= 2) {
     c1 = _morandiTokenColor(chromatic[0].key, isDark);
     c2 = _morandiTokenColor(chromatic[1].key, isDark);
@@ -513,5 +525,6 @@ countryFlagDualAuraColors(
     secondary: secondary,
     peakAlpha: peakAlpha,
     innerRim: innerRim,
+    gradientTilt: gradientTilt,
   );
 }

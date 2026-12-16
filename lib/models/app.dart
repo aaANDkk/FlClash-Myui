@@ -11,6 +11,29 @@ part 'generated/app.freezed.dart';
 
 typedef DelayMap = Map<String, Map<String, int?>>;
 
+sealed class TunAuthorization {
+  const TunAuthorization();
+}
+
+final class TunUnasked extends TunAuthorization {
+  const TunUnasked();
+}
+
+final class TunAsking extends TunAuthorization {
+  const TunAsking();
+}
+
+/// With [freshAfter], it holds only for Cores launched after that revision.
+final class TunGrant extends TunAuthorization {
+  final int? freshAfter;
+
+  TunGrant(this.freshAfter);
+}
+
+final class TunDisabled extends TunAuthorization {
+  const TunDisabled();
+}
+
 @Freezed(toStringOverride: false)
 abstract class AppState with _$AppState {
   const factory AppState({
@@ -31,8 +54,6 @@ abstract class AppState with _$AppState {
     required FixedList<Log> logs,
     required FixedList<Traffic> traffics,
     required Traffic totalTraffic,
-    @Default(TunAuthorizationState.none)
-    TunAuthorizationState authorizedTunEnable,
     @Default(false) bool loading,
     required SystemUiOverlayStyle systemUiOverlayStyle,
     @Default(CoreStatus.connecting) CoreStatus coreStatus,

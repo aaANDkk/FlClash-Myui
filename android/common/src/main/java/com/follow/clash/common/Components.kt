@@ -13,4 +13,7 @@ object Components {
 
     val serviceBroadcastReceiver =
         ComponentName(GlobalState.packageName, "${PACKAGE_NAME}.ServiceBroadcastReceiver")
+
+    val bootRestoreReceiver =
+        ComponentName(GlobalState.packageName, "${PACKAGE_NAME}.BootRestoreReceiver")
 }

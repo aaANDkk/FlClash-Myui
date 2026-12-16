@@ -74,17 +74,9 @@ class _PaletteState extends State<Palette> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      // Bottom up, so the shadow of the control's lens falls on the picker.
+      verticalDirection: VerticalDirection.up,
       children: [
-        SegmentedControl<_PaletteMode>(
-          segments: [
-            (_PaletteMode.grid, appLocalizations.grid),
-            (_PaletteMode.spectrum, appLocalizations.spectrum),
-            (_PaletteMode.sliders, appLocalizations.sliders),
-          ],
-          value: _mode,
-          onChanged: (mode) => setState(() => _mode = mode),
-        ),
-        const SizedBox(height: 16),
         AnimatedSize(
           duration: const Duration(milliseconds: 250),
           curve: Curves.easeOutCubic,
@@ -100,6 +92,16 @@ class _PaletteState extends State<Palette> {
               ),
             },
           ),
+        ),
+        const SizedBox(height: 16),
+        SegmentedControl<_PaletteMode>(
+          segments: [
+            (_PaletteMode.grid, appLocalizations.grid),
+            (_PaletteMode.spectrum, appLocalizations.spectrum),
+            (_PaletteMode.sliders, appLocalizations.sliders),
+          ],
+          value: _mode,
+          onChanged: (mode) => setState(() => _mode = mode),
         ),
       ],
     );

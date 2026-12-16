@@ -3,6 +3,9 @@ import 'dart:io';
 
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/pages/error.dart';
+import 'package:fl_clash/providers/app.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rust_api/rust_api.dart';
@@ -10,10 +13,13 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 
 import 'application.dart';
 import 'bootstrap.dart';
-import 'common/app_data.dart';
+import 'plugins/app.dart';
+import 'providers/app_data.dart';
 import 'common/common.dart';
 import 'common/preferences_store.dart';
 import 'common/window.dart';
+import 'providers/http.dart';
+import 'state.dart';
 import 'manager/manager.dart';
 
 void main() {
@@ -35,19 +41,18 @@ void main() {
       };
       try {
         await RustLib.init();
-        final version = await system.init();
+        final version = await system.init(() => app!.getDeviceInfo());
         final container = await bootstrap.init(version);
         await FontManager.init(enabled: true);
         await EmojiManager.init();
         await FlClashHttpOverrides.trustCoreRoots();
         HttpOverrides.global = FlClashHttpOverrides(container);
-        request.attach(container.read);
-        runApp(
-          UncontrolledProviderScope(
-            container: container,
-            child: const Application(),
-          ),
+        request.attach(
+          proxyFor: (uri) => FlClashHttpOverrides.findProxyFor(container, uri),
+          userAgent: () => globalState.ua,
+          read: container.read,
         );
+        runApp(buildAppRoot(container));
       } catch (e, s) {
         runApp(initFailureApp(e, s));
         unawaited(window?.showInitFailure(onExit: _exitAfterInitFailure));
@@ -58,6 +63,25 @@ void main() {
         FlutterErrorDetails(exception: error, stack: stack),
       );
     },
+  );
+}
+
+@visibleForTesting
+Widget buildAppRoot(ProviderContainer container) {
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final view = dispatcher.implicitView ?? dispatcher.views.firstOrNull;
+    if (view != null &&
+        view.devicePixelRatio > 0 &&
+        !view.physicalSize.isEmpty) {
+      container.read(viewSizeProvider.notifier).value =
+          view.physicalSize / view.devicePixelRatio;
+    }
+  }
+  return UncontrolledProviderScope(
+    container: container,
+    child: const Application(),
   );
 }
 

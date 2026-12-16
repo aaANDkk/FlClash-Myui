@@ -205,6 +205,10 @@ abstract class DesktopWindow {
 
   Future<void> setTitleBarStyle(TitleBarStyle style);
 
+  /// The width the caption buttons take at the right end of a hidden title
+  /// bar, which Windows keeps out of the top resize band.
+  Future<void> setCaptionButtonsWidth(double width);
+
   Future<void> setSkipTaskbar(bool value);
 
   Future<void> setRoundedCorners(bool value);
@@ -235,8 +239,26 @@ AppLifecycleState? lifecycleOfSignal(native.WindowSignal signal) {
   };
 }
 
+@visibleForTesting
+DesktopWindow createNativeDesktopWindowForTesting({
+  required Stream<native.WindowSignal> Function() openSignals,
+  required Future<void> Function() initNative,
+}) {
+  return _NativeDesktopWindow(openSignals: openSignals, initNative: initNative);
+}
+
 class _NativeDesktopWindow extends DesktopWindow {
+  final Stream<native.WindowSignal> Function() _openSignals;
+  final Future<void> Function() _initNative;
   StreamSubscription<native.WindowSignal>? _signals;
+  bool _initialized = false;
+  int _pendingInits = 0;
+
+  _NativeDesktopWindow({
+    Stream<native.WindowSignal> Function()? openSignals,
+    Future<void> Function()? initNative,
+  }) : _openSignals = openSignals ?? native.windowSignals,
+       _initNative = initNative ?? native.windowEnsureInitialized;
 
   void _onSignal(native.WindowSignal signal) {
     final lifecycle = lifecycleOfSignal(signal);
@@ -258,9 +280,22 @@ class _NativeDesktopWindow extends DesktopWindow {
   }
 
   @override
-  Future<void> ensureInitialized() {
-    _signals ??= native.windowSignals().listen(_onSignal);
-    return native.windowEnsureInitialized();
+  Future<void> ensureInitialized() async {
+    _signals ??= _openSignals().listen(_onSignal);
+    _pendingInits++;
+    try {
+      await _initNative();
+      _initialized = true;
+      _pendingInits--;
+    } catch (_) {
+      _pendingInits--;
+      if (!_initialized && _pendingInits == 0) {
+        final signals = _signals;
+        _signals = null;
+        await signals?.cancel();
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -362,6 +397,11 @@ class _NativeDesktopWindow extends DesktopWindow {
   @override
   Future<void> setTitleBarStyle(TitleBarStyle style) {
     return native.windowSetTitleBarStyle(style: style);
+  }
+
+  @override
+  Future<void> setCaptionButtonsWidth(double width) {
+    return native.windowSetCaptionButtonsWidth(width: width);
   }
 
   @override

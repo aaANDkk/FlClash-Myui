@@ -117,6 +117,28 @@ void main() {
       );
     });
 
+    test(
+      'refuses a staged app whose code signature fails verification',
+      () async {
+        Future<ProcessResult> unsigned(
+          String executable,
+          List<String> arguments,
+        ) async {
+          if (executable == 'codesign') {
+            calls.add([executable, ...arguments]);
+            return ProcessResult(0, 1, '', 'code object is not signed at all');
+          }
+          return fake(executable, arguments);
+        }
+
+        await expectLater(
+          MacosAppUpdate(bundle, runProcess: unsigned).stage(dmg, directory),
+          throwsA(isA<MacosUpdateException>()),
+        );
+        expect(calls.any((call) => call.first == 'xattr'), isFalse);
+      },
+    );
+
     test('reports a dmg hdiutil cannot attach', () async {
       Future<ProcessResult> failing(
         String executable,

@@ -626,7 +626,10 @@ void main() {
       };
       const src = 'https://example.com/dedup-icon.png';
 
-      final precache = precacheTargetIcons([src]);
+      late Future<void> precache;
+      await tester.runAsync(() async {
+        precache = precacheTargetIcons([src]);
+      });
       await _pump(
         tester,
         const CommonTargetIcon(src: src, fallback: GroupMonogram('Dedup')),
@@ -911,18 +914,25 @@ void main() {
       readRemoteIcon = (_) => Stream.value(png);
       const src = 'https://example.com/large.png';
       imageCache.clear();
-      await tester.runAsync(() => precacheTargetIcons([src]));
+      await tester.runAsync(() async {
+        await precacheTargetIcons([src]);
+        await precacheTargetIcons(['https://example.com/another.png']);
+      });
 
       expect(imageCache.currentSize, 1);
 
       await _pump(tester, const CommonTargetIcon(src: src));
       await tester.pump();
 
-      expect(
-        tester.widget<RawImage>(find.byType(RawImage)).image!.width,
-        (48 * tester.view.devicePixelRatio).ceil(),
-      );
+      final image = tester.widget<RawImage>(find.byType(RawImage)).image!;
+      expect(image.width, (48 * tester.view.devicePixelRatio).ceil());
       expect(imageCache.currentSize, 1);
+
+      final witness = image.clone();
+      addTearDown(witness.dispose);
+      imageCache.clear();
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(witness.debugGetOpenHandleStackTraces(), hasLength(1));
     });
 
     for (final (kind, src, bytes, rasterizeSvg) in [

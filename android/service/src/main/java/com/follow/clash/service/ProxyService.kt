@@ -4,18 +4,18 @@ import android.app.Service
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
+import com.follow.clash.common.RunId
+import com.follow.clash.service.models.VpnOptions
 import com.follow.clash.service.modules.ServiceModules
 
-class ProxyService : Service(), ManagedService {
+class ProxyService : Service(), ManagedService, RunResources {
     private val modules = ServiceModules(this)
+    private val runs = ManagedRuns(this)
     private val binder = LocalBinder()
-
-    @Volatile
-    private var running = false
 
     override fun onDestroy() {
         try {
-            cleanup()
+            runs.end()
         } finally {
             super.onDestroy()
         }
@@ -38,33 +38,22 @@ class ProxyService : Service(), ManagedService {
 
     override fun onBind(intent: Intent): IBinder = binder
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (!running) {
-            notifyVpnStartRequested()
-        }
-        return START_STICKY
-    }
+    override fun start(run: RunId, options: VpnOptions, admitted: () -> Boolean) =
+        runs.start(run, options, admitted)
 
-    override fun start() {
-        try {
-            modules.start()
-            running = true
-        } catch (error: Exception) {
-            stop()
-            throw error
-        }
-    }
+    override fun holds(run: RunId): Boolean = runs.holds(run)
 
     override fun stop() {
         try {
-            cleanup()
+            runs.end()
         } finally {
             stopSelf()
         }
     }
 
-    private fun cleanup() {
-        running = false
-        modules.stop()
-    }
+    override fun startModules() = modules.start()
+
+    override fun stopModules() = modules.stop()
+
+    override fun openTunnel(options: VpnOptions): Tunnel? = null
 }

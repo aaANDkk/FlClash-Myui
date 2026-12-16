@@ -1,103 +1,159 @@
 package com.follow.clash.core
 
-import com.follow.clash.core.mobile.Mobile
-import com.follow.clash.core.mobile.ResultHandler
-import com.follow.clash.core.mobile.TunHandler
+import android.util.Log
+import com.google.gson.JsonElement
+import com.google.gson.JsonParser
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URI
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class TunOptions(
+    val mtu: Int,
+    val address: List<String>,
+    val dns: List<String>,
+    val congestionController: String?,
+) {
+    fun params(handle: Long): Map<String, Any?> =
+        buildMap {
+            put("source", mapOf("kind" to "inherited", "handle" to handle))
+            put("mtu", mtu)
+            put("address", address)
+            put("dns", dns)
+            congestionController?.takeIf { it.isNotEmpty() }?.let { put("congestionController", it) }
+        }
+}
 
 object Core {
-    /** Loads the Go library and runs its package init, which the first call otherwise pays for. */
-    fun load() = Mobile.touch()
+    private val client by lazy {
+        CoreClient(NativeCore, log = { message -> Log.w(TAG, message) })
+    }
 
-    fun forceGC() = Mobile.forceGC()
+    private val releasing = AtomicBoolean()
+    private val tunLock = Any()
 
-    fun setMitmPressure(level: Int) = Mobile.setMitmPressure(level)
+    fun load() = NativeCore.load()
 
-    fun updateDNS(
-        dns: String,
-    ) = Mobile.updateDns(dns)
+    fun forceGC() {
+        if (!releasing.compareAndSet(false, true)) return
+        client.callAsync("core.releaseMemory").whenComplete { _, _ -> releasing.set(false) }
+    }
 
-    fun resetNetwork() = Mobile.resetNetwork()
+    fun setMitmPressure(level: Int) = client.send("core.setPressure", mapOf("level" to level))
 
-    private fun parseInetSocketAddress(address: String): InetSocketAddress {
+    /** The batch the Core holds, as the Core answered it; it comes again until acked. */
+    fun takeUsage(): String = client.call("usage.take").toString()
+
+    fun ackUsage(id: Long) {
+        client.call("usage.ack", mapOf("id" to id))
+    }
+
+    /** Ends the Core's recording and drops what it holds; no Core running holds nothing. */
+    fun stopUsage() = client.callIfRunning("usage.stop")
+
+    fun updateDns(servers: List<String>) = client.send("network.update", mapOf("dnsServers" to servers))
+
+    fun resetNetwork() = client.send("network.update", mapOf("interfaceChanged" to true))
+
+    // The descriptor is the Core's from the adoption on, whatever the start does.
+    fun startTun(
+        fd: Int,
+        protect: (Int) -> Boolean,
+        resolveUid: (protocol: Int, source: InetSocketAddress, target: InetSocketAddress) -> Int,
+        resolvePackage: (uid: Int) -> String,
+        options: TunOptions,
+    ) = synchronized(tunLock) {
+        NativeCore.setPlatformHost(Host(protect, resolveUid, resolvePackage))
+        try {
+            val handle = NativeCore.adoptFd(fd)
+            check(handle != 0L) { "the core is not running" }
+            client.call("tun.start", options.params(handle))
+        } catch (error: Exception) {
+            NativeCore.setPlatformHost(null)
+            throw error
+        }
+    }
+
+    fun stopTun() = synchronized(tunLock) {
+        try {
+            client.call("tun.stop")
+        } catch (error: CoreCallException) {
+            Log.w(TAG, "tun.stop failed: ${error.message}")
+        } finally {
+            NativeCore.setPlatformHost(null)
+        }
+    }
+
+    fun startListener(): Result<Unit> = client.startEngine()
+
+    fun stopListener() {
+        try {
+            if (client.engineRunning()) client.call("engine.stop")
+        } catch (error: CoreCallException) {
+            Log.w(TAG, "engine.stop failed: ${error.message}")
+        }
+    }
+
+    fun watchTraffic(
+        onlyProxy: Boolean,
+        onLost: () -> Unit,
+        onTraffic: (up: Long, down: Long) -> Unit,
+    ): AutoCloseable = client.watchTraffic(onlyProxy, onLost, onTraffic)
+
+    fun quickSetup(
+        initParams: String,
+        setupParams: String,
+        trustsCa: (String) -> Boolean,
+        callback: (String) -> Unit,
+    ) {
+        val steps: CompletableFuture<JsonElement?> =
+            try {
+                client.quickSetup(JsonParser.parseString(initParams), JsonParser.parseString(setupParams), trustsCa)
+            } catch (error: Exception) {
+                CompletableFuture.failedFuture(error)
+            }
+        steps.whenComplete { _, error ->
+            callback(error?.let { (it.cause ?: it).message.orEmpty().ifEmpty { "unknown error" } }.orEmpty())
+        }
+    }
+
+    private class Host(
+        private val protect: (Int) -> Boolean,
+        private val resolveUid: (Int, InetSocketAddress, InetSocketAddress) -> Int,
+        private val resolvePackage: (Int) -> String,
+    ) : PlatformHost {
+        override fun protect(fd: Int): Boolean = runCatching { protect.invoke(fd) }.getOrDefault(false)
+
+        override fun resolveUid(
+            protocol: Int,
+            source: String,
+            target: String,
+        ): Int =
+            runCatching {
+                resolveUid.invoke(protocol, socketAddress(source), socketAddress(target))
+            }.getOrDefault(-1)
+
+        override fun resolvePackage(uid: Int): String = runCatching { resolvePackage.invoke(uid) }.getOrDefault("")
+    }
+
+    private fun socketAddress(address: String): InetSocketAddress {
         val uri = URI("tcp://$address")
         val host = requireNotNull(uri.host) { "Missing host in address: $address" }
         require(uri.port >= 0) { "Missing port in address: $address" }
         return InetSocketAddress(InetAddress.getByName(host), uri.port)
     }
 
-    fun startTun(
-        fd: Int,
-        protect: (Int) -> Boolean,
-        resolveUid: (protocol: Int, source: InetSocketAddress, target: InetSocketAddress) -> Int,
-        resolvePackage: (uid: Int) -> String,
-        stack: String,
-        address: String,
-        dns: String,
-        options: String,
-    ): Boolean {
-        return Mobile.startTun(
-            fd,
-            object : TunHandler {
-                override fun protect(fd: Int): Boolean = protect(fd)
-
-                override fun resolveUid(
-                    protocol: Int,
-                    source: String,
-                    target: String,
-                ): Int {
-                    return resolveUid(
-                        protocol,
-                        parseInetSocketAddress(source),
-                        parseInetSocketAddress(target),
-                    )
-                }
-
-                override fun resolvePackage(uid: Int): String = resolvePackage(uid)
-            },
-            stack,
-            address,
-            dns,
-            options,
-        )
-    }
-
-    fun invokeMethod(
-        data: String,
-        cb: (result: ByteArray?) -> Unit,
-    ) {
-        Mobile.invokeMethod(data, ResultHandler { result -> cb(result) })
-    }
-
-    fun updateEventListener(
-        callback: ((result: ByteArray) -> Unit)?,
-    ) {
-        Mobile.setEventListener(
-            callback?.let { ResultHandler { result -> it(result ?: ByteArray(0)) } },
-        )
-    }
-
-    fun quickSetup(
-        initParamsString: String,
-        setupParamsString: String,
-        callback: (result: String?) -> Unit,
-    ) {
-        Mobile.quickSetup(
-            initParamsString,
-            setupParamsString,
-            ResultHandler { result -> callback(result?.decodeToString()) },
-        )
-    }
-
-    fun stopTun() = Mobile.stopTun()
-
-    fun startListener() = Mobile.startListener()
-
-    fun stopListener() = Mobile.stopListener()
-
-    fun getTraffic(onlyStatisticsProxy: Boolean): String = Mobile.getTraffic(onlyStatisticsProxy)
-
-    fun getTotalTraffic(onlyStatisticsProxy: Boolean): String = Mobile.getTotalTraffic(onlyStatisticsProxy)
+    private const val TAG = "FlClash"
 }
+
+// The certificate's answer completes on the Core's frame thread, and the trust check reads the device's key store.
+internal fun CoreClient.quickSetup(
+    init: JsonElement,
+    setup: JsonElement,
+    trustsCa: (String) -> Boolean,
+): CompletableFuture<JsonElement?> =
+    callAsync("core.init", init)
+        .thenCompose { callAsync("mitm.certificate").exceptionally { null } }
+        .thenApplyAsync { answer -> withTrustedCa(setup, answer, trustsCa) }
+        .thenCompose { params -> callAsync("config.apply", params) }

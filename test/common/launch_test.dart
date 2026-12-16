@@ -5,10 +5,6 @@ import 'package:fl_clash/common/launch.dart';
 import 'package:fl_clash/common/system.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mocktail/mocktail.dart';
-import 'package:rust_api/rust_api.dart';
-
-class _RustApi extends Mock implements RustLibApi {}
 
 class _FakeEntry implements AutostartEntry {
   bool enabled = false;
@@ -86,42 +82,49 @@ void main() {
   test(
     'the system entry registers by id under a display name',
     () async {
-      final api = _RustApi();
-      RustLib.initMock(api: api);
-      addTearDown(RustLib.dispose);
-      final executable = Platform.resolvedExecutable;
-      when(
-        () => api.crateApiLaunchIsAutostartEnabled(
-          id: any(named: 'id'),
-          executable: any(named: 'executable'),
-        ),
-      ).thenAnswer((_) async => true);
-      when(
-        () => api.crateApiLaunchSetAutostart(
-          id: any(named: 'id'),
-          displayName: any(named: 'displayName'),
-          executable: any(named: 'executable'),
-          enabled: any(named: 'enabled'),
-        ),
-      ).thenAnswer((_) async => true);
+      final prevIsEnabled = AutoLaunch.isAutostartEnabled;
+      final prevSetAutostart = AutoLaunch.setAutostart;
+      addTearDown(() {
+        AutoLaunch.isAutostartEnabled = prevIsEnabled;
+        AutoLaunch.setAutostart = prevSetAutostart;
+      });
+      final queries = <({String id, String executable})>[];
+      final updates =
+          <({String id, String displayName, String executable, bool enabled})>[];
+      AutoLaunch.isAutostartEnabled =
+          ({required String id, required String executable}) async {
+            queries.add((id: id, executable: executable));
+            return true;
+          };
+      AutoLaunch.setAutostart =
+          ({
+            required String id,
+            required String displayName,
+            required String executable,
+            required bool enabled,
+          }) async {
+            updates.add((
+              id: id,
+              displayName: displayName,
+              executable: executable,
+              enabled: enabled,
+            ));
+            return true;
+          };
 
+      final executable = Platform.resolvedExecutable;
       expect(await systemEntry.isEnabled(), isTrue);
       expect(await systemEntry.setEnabled(true), isTrue);
 
-      verify(
-        () => api.crateApiLaunchIsAutostartEnabled(
-          id: appName,
-          executable: executable,
-        ),
-      ).called(1);
-      verify(
-        () => api.crateApiLaunchSetAutostart(
+      expect(queries, [(id: appName, executable: executable)]);
+      expect(updates, [
+        (
           id: appName,
           displayName: appName,
           executable: executable,
           enabled: true,
         ),
-      ).called(1);
+      ]);
     },
     skip: Platform.isWindows,
   );

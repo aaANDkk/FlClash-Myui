@@ -1,12 +1,12 @@
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/profiles/custom/groups.dart';
+import 'package:fl_clash/views/profiles/custom/icon.dart';
+import 'package:fl_clash/views/profiles/custom/member_picker.dart';
 import 'package:fl_clash/views/profiles/custom/members.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -15,12 +15,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart' show Override;
 
+import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
 
 const _profileId = 1;
-
-class _MockCore extends Mock implements CoreHandlerInterface {}
 
 class _TestClashProviders extends ClashProviders {
   @override
@@ -150,7 +150,7 @@ Future<void> _dismissSaveBlocked(WidgetTester tester, String reason) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late ProviderContainer container;
-  late _MockCore core;
+  late CoreMocks mocks;
 
   setUpAll(() async {
     loadAppLocalizations(const Locale('en'));
@@ -167,8 +167,8 @@ void main() {
       label: 'p',
       url: 'https://example.com/p',
     ).copyWith(id: 2);
-    core = _MockCore();
-    when(() => core.validateFilters(any())).thenAnswer(
+    mocks = coreMocks();
+    when(() => mocks.api.validateFilters(any())).thenAnswer(
       (invocation) async => {
         for (final (index, filter)
             in (invocation.positionalArguments.single as List<String>).indexed)
@@ -177,7 +177,7 @@ void main() {
     );
     final built = ProviderContainer(
       overrides: [
-        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreHandlerProvider.overrideWithValue(mocks.controller),
         profilesProvider.overrideWith(
           () => TestProfiles([profile, subscription]),
         ),
@@ -431,10 +431,7 @@ void main() {
         _group(proxies: ['DIRECT'], filter: 'mine'),
         customProxies: const [_home],
       );
-      final picker = find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() == '_MemberPicker<ProxyGroup>',
-      );
+      final picker = find.byType(MemberPicker<ProxyGroup>);
       Finder offered(String name) =>
           find.descendant(of: picker, matching: find.text(name));
 
@@ -514,10 +511,7 @@ void main() {
         _group(proxies: ['DIRECT']),
         customProxies: const [_home],
       );
-      final picker = find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() == '_MemberPicker<ProxyGroup>',
-      );
+      final picker = find.byType(MemberPicker<ProxyGroup>);
       Finder offered(String name) =>
           find.descendant(of: picker, matching: find.text(name));
       Finder listed(String name) => find.descendant(
@@ -587,10 +581,7 @@ void main() {
     ) async {
       final l = currentAppLocalizations;
       container = buildContainer(_group(proxies: ['DIRECT']));
-      final picker = find.byWidgetPredicate(
-        (widget) =>
-            widget.runtimeType.toString() == '_MemberPicker<ProxyGroup>',
-      );
+      final picker = find.byType(MemberPicker<ProxyGroup>);
 
       await pumpGroupSheet(tester);
       await tester.ensureVisible(find.text(l.addNodes));
@@ -1034,6 +1025,88 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(_bannerText(message), findsOneWidget);
+    });
+
+    testWidgets(
+      'toggling switches writes back lazy, hidden, disableUDP, and hashKey',
+      (tester) async {
+        final l = currentAppLocalizations;
+        container = buildContainer(
+          _group().copyWith(type: GroupType.LoadBalance),
+        );
+
+        await pumpGroupSheet(tester);
+        for (final label in [
+          l.testWhenUsed,
+          l.hashByInUser,
+          l.hideFromList,
+          l.disableUDP,
+        ]) {
+          await _addOption(tester, label);
+        }
+
+        Future<void> toggle(String label) async {
+          final sw = find.descendant(
+            of: _rowOf(label),
+            matching: find.byType(Switch),
+          );
+          await tester.ensureVisible(sw);
+          await tester.pump();
+          await tester.tap(sw);
+          await tester.pump();
+        }
+
+        expect(container.read(proxyGroupProvider).lazy, isTrue);
+        await toggle(l.testWhenUsed);
+        expect(container.read(proxyGroupProvider).lazy, isFalse);
+
+        expect(container.read(proxyGroupProvider).hashKey, '');
+        await toggle(l.hashByInUser);
+        expect(container.read(proxyGroupProvider).hashKey, 'in-user');
+        await toggle(l.hashByInUser);
+        expect(container.read(proxyGroupProvider).hashKey, '');
+
+        expect(container.read(proxyGroupProvider).hidden, isFalse);
+        await toggle(l.hideFromList);
+        expect(container.read(proxyGroupProvider).hidden, isTrue);
+
+        expect(container.read(proxyGroupProvider).disableUDP, isFalse);
+        await toggle(l.disableUDP);
+        expect(container.read(proxyGroupProvider).disableUDP, isTrue);
+      },
+    );
+
+    testWidgets('icon row opens icon picker and writes back chosen icon', (
+      tester,
+    ) async {
+      final l = currentAppLocalizations;
+      useTestDatabase();
+      container = buildContainer(_group());
+
+      await pumpGroupSheet(tester);
+      final iconRow = _rowOf(l.icon);
+      expect(
+        find.descendant(of: iconRow, matching: find.text(l.optional)),
+        findsOneWidget,
+      );
+
+      await tester.tap(iconRow);
+      await tester.pumpAndSettle();
+      expect(find.byType(IconPickerView), findsOneWidget);
+
+      Navigator.of(
+        tester.element(find.byType(IconPickerView)),
+      ).pop('https://example.com/icon.png');
+      await tester.pumpAndSettle();
+
+      expect(
+        container.read(proxyGroupProvider).icon,
+        'https://example.com/icon.png',
+      );
+      expect(
+        find.descendant(of: iconRow, matching: find.byType(CommonTargetIcon)),
+        findsOneWidget,
+      );
     });
   });
 }

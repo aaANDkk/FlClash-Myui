@@ -131,6 +131,32 @@ void main() {
     expect(tester.takeException(), null);
   });
 
+  for (final link in [
+    'https://example.com/a',
+    'trojan://pass@example.com:443#HK',
+  ]) {
+    testWidgets(
+      'one remaining batch link stays a batch for ${link.split(':').first}',
+      (tester) async {
+        final action = _RecordingProfilesAction();
+        await _openMenu(tester, _containerFor(tester, profilesAction: action));
+        final l10n = currentAppLocalizations;
+        await tester.tap(find.text(l10n.link));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip(l10n.batchImport));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '$link\n$link');
+        await tester.pump();
+        await tester.tap(find.text(l10n.submit));
+        await tester.pumpAndSettle();
+        expect(action.singles, isEmpty);
+        expect(action.batches, [
+          [link],
+        ]);
+      },
+    );
+  }
+
   testWidgets('the link import takes a proxy share link', (tester) async {
     final action = _RecordingProfilesAction();
     final container = _containerFor(tester, profilesAction: action);

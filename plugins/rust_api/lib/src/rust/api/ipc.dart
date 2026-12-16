@@ -18,24 +18,33 @@ abstract class IpcServer implements RustOpaqueInterface {
   Stream<IpcEvent> events();
 
   void send({required List<int> message});
+
+  /// False, unsent, when `connection` is no longer the one connected.
+  bool sendTo({required List<int> message, required BigInt connection});
 }
 
 class IpcEvent {
   final IpcEventKind kind;
   final int? pid;
+  final BigInt? connection;
   final Uint8List payload;
   final String? error;
 
   const IpcEvent({
     required this.kind,
     this.pid,
+    this.connection,
     required this.payload,
     this.error,
   });
 
   @override
   int get hashCode =>
-      kind.hashCode ^ pid.hashCode ^ payload.hashCode ^ error.hashCode;
+      kind.hashCode ^
+      pid.hashCode ^
+      connection.hashCode ^
+      payload.hashCode ^
+      error.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -44,6 +53,7 @@ class IpcEvent {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           pid == other.pid &&
+          connection == other.connection &&
           payload == other.payload &&
           error == other.error;
 }

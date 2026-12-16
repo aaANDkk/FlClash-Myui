@@ -13,24 +13,12 @@ import 'package:flutter/widgets.dart';
 import 'ring_chart.dart';
 import 'site_icon.dart';
 
-class TrafficStatsScope extends StatelessWidget {
-  const TrafficStatsScope({super.key, required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(visualDensity: VisualDensity.standard),
-    child: child,
-  );
-}
-
 enum TrafficStatsPeriod { day, week, month }
 
 enum TrafficStatsRankTab { domain, process, node, profile }
 
 Color trafficUploadColor(BuildContext context) =>
-    DashboardColors.of(context).complement;
+    DashboardColors.of(context).series2;
 
 Color trafficDownloadColor(BuildContext context) => context.colorScheme.primary;
 
@@ -909,26 +897,68 @@ class TrafficStatsTrendCard extends StatefulWidget {
 
 class _TrafficStatsTrendCardState extends State<TrafficStatsTrendCard> {
   int? _selectedIndex;
+  int? _tappedAlreadySelectedIndex;
+  ScrollPosition? _scrollPosition;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (position != _scrollPosition) {
+      _scrollPosition?.isScrollingNotifier.removeListener(_onScrollChanged);
+      _scrollPosition = position;
+      _scrollPosition?.isScrollingNotifier.addListener(_onScrollChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollPosition?.isScrollingNotifier.removeListener(_onScrollChanged);
+    super.dispose();
+  }
+
+  void _onScrollChanged() {
+    if (_scrollPosition?.isScrollingNotifier.value == true) {
+      _clearSelection();
+    }
+  }
+
+  void _clearSelection() {
+    _tappedAlreadySelectedIndex = null;
+    if (_selectedIndex != null && mounted) {
+      setState(() => _selectedIndex = null);
+    }
+  }
 
   @override
   void didUpdateWidget(covariant TrafficStatsTrendCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.points != widget.points &&
-        _selectedIndex != null &&
-        _selectedIndex! >= widget.points.length) {
+    final rangeChanged =
+        oldWidget.period != widget.period ||
+        oldWidget.points.length != widget.points.length ||
+        (oldWidget.points.isNotEmpty &&
+            widget.points.isNotEmpty &&
+            oldWidget.points.first.label != widget.points.first.label);
+    if (rangeChanged ||
+        (_selectedIndex != null && _selectedIndex! >= widget.points.length)) {
       _selectedIndex = null;
+      _tappedAlreadySelectedIndex = null;
     }
   }
 
-  void _updateIndexFromDx(double dx, double width, double rightPad) {
+  int? _indexFromDx(double dx, double width, double rightPad) {
     final count = widget.points.length;
-    if (count == 0) return;
+    if (count == 0) return null;
     const leftPad = _TrendBarPainter._leftPad;
     final chartWidth = width - leftPad - rightPad;
-    if (chartWidth <= 0) return;
+    if (chartWidth <= 0) return null;
     final rel = ((dx - leftPad) / chartWidth).clamp(0.0, 0.9999);
-    final idx = (rel * count).floor().clamp(0, count - 1);
-    if (idx != _selectedIndex) {
+    return (rel * count).floor().clamp(0, count - 1);
+  }
+
+  void _updateIndexFromDx(double dx, double width, double rightPad) {
+    final idx = _indexFromDx(dx, width, rightPad);
+    if (idx != null && idx != _selectedIndex) {
       setState(() => _selectedIndex = idx);
     }
   }
@@ -983,46 +1013,73 @@ class _TrafficStatsTrendCardState extends State<TrafficStatsTrendCard> {
                     (chartCtx.findRenderObject() as RenderBox?)?.size.width ??
                     0;
 
-                return MouseRegion(
-                  onHover: (e) => _updateIndexFromDx(
-                    e.localPosition.dx,
-                    chartWidth(),
-                    rightPad,
-                  ),
-                  onExit: (_) {
-                    if (_selectedIndex != null) {
-                      setState(() => _selectedIndex = null);
-                    }
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTapDown: (d) => _updateIndexFromDx(
-                      d.localPosition.dx,
+                return TapRegion(
+                  onTapOutside: (_) => _clearSelection(),
+                  child: MouseRegion(
+                    onHover: (e) => _updateIndexFromDx(
+                      e.localPosition.dx,
                       chartWidth(),
                       rightPad,
                     ),
-                    onHorizontalDragUpdate: (d) => _updateIndexFromDx(
-                      d.localPosition.dx,
-                      chartWidth(),
-                      rightPad,
-                    ),
-                    child: CustomPaint(
-                      size: const Size(double.infinity, 136),
-                      painter: _TrendBarPainter(
-                        points: widget.points,
-                        period: widget.period,
-                        selectedIndex: _selectedIndex,
-                        rightPad: rightPad,
-                        downloadColor: downColor,
-                        uploadColor: upColor,
-                        gridColor: Divider.colorOf(context),
-                        gridThickness: Divider.separatorThicknessOf(context),
-                        highlightColor: cs.primary.withValues(alpha: 0.08),
-                        labelStyle: labelStyle,
-                        activeLabelStyle: AppTextStyle.caption2
-                            .of(context, emphasized: true)
-                            .toTabular
-                            .copyWith(color: cs.primary),
+                    onExit: (_) => _clearSelection(),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTapDown: (d) {
+                        final idx = _indexFromDx(
+                          d.localPosition.dx,
+                          chartWidth(),
+                          rightPad,
+                        );
+                        if (idx == null) return;
+                        if (idx == _selectedIndex) {
+                          _tappedAlreadySelectedIndex = idx;
+                        } else {
+                          _tappedAlreadySelectedIndex = null;
+                          setState(() => _selectedIndex = idx);
+                        }
+                      },
+                      onTap: () {
+                        if (_tappedAlreadySelectedIndex != null) {
+                          _clearSelection();
+                        }
+                      },
+                      onTapCancel: () {
+                        _tappedAlreadySelectedIndex = null;
+                      },
+                      onHorizontalDragStart: (d) {
+                        _tappedAlreadySelectedIndex = null;
+                        _updateIndexFromDx(
+                          d.localPosition.dx,
+                          chartWidth(),
+                          rightPad,
+                        );
+                      },
+                      onHorizontalDragUpdate: (d) {
+                        _tappedAlreadySelectedIndex = null;
+                        _updateIndexFromDx(
+                          d.localPosition.dx,
+                          chartWidth(),
+                          rightPad,
+                        );
+                      },
+                      child: CustomPaint(
+                        size: const Size(double.infinity, 136),
+                        painter: _TrendBarPainter(
+                          points: widget.points,
+                          period: widget.period,
+                          selectedIndex: _selectedIndex,
+                          rightPad: rightPad,
+                          downloadColor: downColor,
+                          uploadColor: upColor,
+                          gridColor: Divider.colorOf(context),
+                          gridThickness: Divider.separatorThicknessOf(context),
+                          highlightColor: cs.primary.withValues(alpha: 0.08),
+                          labelStyle: labelStyle,
+                          activeLabelStyle: AppTextStyle.caption2
+                              .of(context, emphasized: true)
+                              .toTabular
+                              .copyWith(color: cs.primary),
+                        ),
                       ),
                     ),
                   ),
@@ -1270,94 +1327,61 @@ class _TrendBarPainter extends CustomPainter {
     }
 
     final barWidth = math.max(
-      3.0,
+      4.0,
       math.min(
-        count <= 10 ? 28.0 : 14.0,
-        slotWidth * (count <= 10 ? 0.56 : 0.62),
+        count <= 10 ? 36.0 : 18.0,
+        slotWidth * (count <= 10 ? 0.64 : 0.68),
       ),
     );
-    final downPaint = Paint()..color = downloadColor;
-    final upPaint = Paint()..color = uploadColor;
-    final cornerRadius = math.min(count <= 10 ? 4.0 : 2.8, barWidth * 0.25);
-    final topRadius = Radius.circular(cornerRadius);
-    const minSegH = 3.0;
-    const segGap = 2.0;
+    final cornerRadius = math.min(
+      AppCorner.sm,
+      (barWidth / 4).roundToDouble(),
+    );
+    final barRadius = Radius.circular(cornerRadius);
 
     for (var i = 0; i < count; i++) {
       final point = points[i];
       final slotLeft = chartLeft + i * slotWidth;
       final cx = slotLeft + slotWidth / 2;
       final isSelected = selectedIndex == i;
-
-      if (isSelected) {
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(slotLeft, chartTop, slotWidth, chartHeight),
-            const Radius.circular(6),
-          ),
-          Paint()..color = highlightColor,
-        );
-      }
+      final alpha = selectedIndex == null || isSelected ? 1.0 : 0.35;
 
       if (point.total > 0) {
-        var totalH = 0.0;
-        var downH = 0.0;
-        var upH = 0.0;
-        if (point.up > 0 && point.down > 0) {
-          final gapH = math.min(
-            segGap,
-            math.max(0.0, chartHeight - 2 * minSegH),
-          );
-          final rawH = (point.total / maxTotal) * chartHeight;
-          final minBothH = math.min(chartHeight, 2 * minSegH + gapH + 1.5);
-          totalH = math
-              .max(rawH, minBothH)
-              .clamp(minBothH, chartHeight)
-              .toDouble();
-          final availSegH = math.max(0.0, totalH - gapH);
-          final extra = math.max(0.0, availSegH - 2 * minSegH);
-          downH = minSegH + extra * (point.down / point.total);
-          upH = availSegH - downH;
-        } else if (point.down > 0) {
-          final minSingle = math.min(chartHeight, minSegH);
-          downH = math
-              .max((point.down / maxTotal) * chartHeight, minSingle)
-              .clamp(minSingle, chartHeight)
-              .toDouble();
-          totalH = downH;
-        } else if (point.up > 0) {
-          final minSingle = math.min(chartHeight, minSegH);
-          upH = math
-              .max((point.up / maxTotal) * chartHeight, minSingle)
-              .clamp(minSingle, chartHeight)
-              .toDouble();
-          totalH = upH;
-        }
+        final totalH = math
+            .max(3.0, (point.total / maxTotal) * chartHeight)
+            .clamp(3.0, chartHeight)
+            .toDouble();
+        final downH = point.down == 0
+            ? 0.0
+            : math.min(totalH, math.max(2.0, totalH * point.down / point.total));
+        final upH = math.max(0.0, totalH - downH);
 
         final barLeft = cx - barWidth / 2;
         final barRight = cx + barWidth / 2;
         final barTop = chartBottom - totalH;
-        final barClip = RRect.fromLTRBAndCorners(
-          barLeft,
-          barTop,
-          barRight,
-          chartBottom,
-          topLeft: topRadius,
-          topRight: topRadius,
+        final barRect = Rect.fromLTRB(barLeft, barTop, barRight, chartBottom);
+        final superellipse = RSuperellipse.fromRectAndRadius(
+          barRect,
+          barRadius,
         );
 
         canvas.save();
-        canvas.clipRRect(barClip);
-        if (downH > 0) {
-          canvas.drawRect(
-            Rect.fromLTRB(barLeft, chartBottom - downH, barRight, chartBottom),
-            downPaint,
-          );
+        if (system.isDesktop) {
+          canvas.clipPath(Path()..addRSuperellipse(superellipse));
+        } else {
+          canvas.clipRSuperellipse(superellipse);
         }
         if (upH > 0) {
           canvas.drawRect(
             Rect.fromLTRB(barLeft, barTop, barRight, barTop + upH),
-            upPaint,
+            Paint()..color = uploadColor.withValues(alpha: uploadColor.a * alpha),
+          );
+        }
+        if (downH > 0) {
+          canvas.drawRect(
+            Rect.fromLTRB(barLeft, chartBottom - downH, barRight, chartBottom),
+            Paint()
+              ..color = downloadColor.withValues(alpha: downloadColor.a * alpha),
           );
         }
         canvas.restore();
@@ -1672,18 +1696,177 @@ class _RuleHitCard extends StatelessWidget {
   }
 }
 
+const _rankingPreviewLimit = 8;
+
+Widget _rankingLeadingForItem(
+  BuildContext context,
+  TrafficStatsRankTab tab,
+  TrafficStatsSettings settings,
+  TrafficStatsItem item,
+) {
+  final cs = context.colorScheme;
+  switch (tab) {
+    case TrafficStatsRankTab.domain:
+      return SiteIcon(
+        domain: item.name,
+        enabled: settings.siteIcon,
+        size: 28,
+      );
+    case TrafficStatsRankTab.process:
+      if (system.isAndroid && item.name.contains('.')) {
+        return ClipRRect(
+          borderRadius: AppRadius.all(AppCorner.sm),
+          child: PackageIcon(packageName: item.name, size: 28),
+        );
+      }
+      return _GlyphBadge(glyph: AppGlyphs.appsList, color: cs.primary);
+    case TrafficStatsRankTab.node:
+      return _GlyphBadge(glyph: AppGlyphs.connections, color: cs.primary);
+    case TrafficStatsRankTab.profile:
+      return _GlyphBadge(glyph: AppGlyphs.profiles, color: cs.primary);
+  }
+}
+
+String _rankingTabTitle(BuildContext context, TrafficStatsRankTab tab) {
+  final l = context.appLocalizations;
+  return switch (tab) {
+    TrafficStatsRankTab.domain => l.domain,
+    TrafficStatsRankTab.process => l.process,
+    TrafficStatsRankTab.node => l.trafficStatsNode,
+    TrafficStatsRankTab.profile => l.profile,
+  };
+}
+
+String _rankingAllLabel(BuildContext context, TrafficStatsRankTab tab) {
+  final l = context.appLocalizations;
+  return switch (tab) {
+    TrafficStatsRankTab.domain => l.usageAllDomains,
+    TrafficStatsRankTab.process => l.usageAllApps,
+    TrafficStatsRankTab.node => l.usageAllNodes,
+    TrafficStatsRankTab.profile => l.profiles,
+  };
+}
+
+class _TrafficStatsRankRow extends StatelessWidget {
+  const _TrafficStatsRankRow({
+    super.key,
+    required this.tab,
+    required this.settings,
+    required this.item,
+    required this.sumTotal,
+  });
+
+  final TrafficStatsRankTab tab;
+  final TrafficStatsSettings settings;
+  final TrafficStatsItem item;
+  final int sumTotal;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    return DecorationListItem(
+      leading: _rankingLeadingForItem(context, tab, settings, item),
+      title: Row(
+        children: [
+          Expanded(
+            child:
+                tab == TrafficStatsRankTab.node ||
+                    tab == TrafficStatsRankTab.profile
+                ? EmojiText(
+                    item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  )
+                : Text(
+                    item.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+          ),
+          const SizedBox(width: 12),
+          Text(
+            trafficStatsFormatBytes(item.total),
+            style: AppTextStyle.subheadline
+                .of(context, emphasized: true)
+                .toTabular,
+          ),
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: AppRadius.full,
+            child: SizedBox(
+              height: 4,
+              width: double.infinity,
+              child: ColoredBox(
+                color: DashboardColors.of(context).tone2,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: FractionallySizedBox(
+                    heightFactor: 1,
+                    widthFactor: sumTotal > 0 && item.total > 0
+                        ? (item.total / sumTotal).clamp(0.02, 1.0).toDouble()
+                        : 0,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: cs.primary,
+                        shape: AppShape.full,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '\u2193 ${trafficStatsFormatBytes(item.down)}   \u2191 ${trafficStatsFormatBytes(item.up)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.caption1
+                      .of(context)
+                      .toTabular
+                      .copyWith(color: cs.onSurfaceVariant),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                sumTotal > 0
+                    ? '${(item.total * 100 / sumTotal).toStringAsFixed(1)}%'
+                    : '0.0%',
+                style: AppTextStyle.caption2
+                    .of(context)
+                    .toTabular
+                    .copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class TrafficStatsRankingSection extends StatelessWidget {
   const TrafficStatsRankingSection({
     super.key,
     required this.result,
     required this.settings,
     required this.tab,
+    required this.scope,
     required this.onTabChanged,
   });
 
   final TrafficStatsResult result;
   final TrafficStatsSettings settings;
   final TrafficStatsRankTab tab;
+  final String scope;
   final ValueChanged<TrafficStatsRankTab> onTabChanged;
 
   List<TrafficStatsItem> _itemsForTab() {
@@ -1699,35 +1882,14 @@ class TrafficStatsRankingSection extends StatelessWidget {
     }
   }
 
-  Widget _leadingForItem(BuildContext context, TrafficStatsItem item) {
-    final cs = context.colorScheme;
-    switch (tab) {
-      case TrafficStatsRankTab.domain:
-        return SiteIcon(
-          domain: item.name,
-          enabled: settings.siteIcon,
-          size: 28,
-        );
-      case TrafficStatsRankTab.process:
-        if (system.isAndroid && item.name.contains('.')) {
-          return ClipRRect(
-            borderRadius: AppRadius.all(AppCorner.sm),
-            child: PackageIcon(packageName: item.name, size: 28),
-          );
-        }
-        return _GlyphBadge(glyph: AppGlyphs.appsList, color: cs.primary);
-      case TrafficStatsRankTab.node:
-        return _GlyphBadge(glyph: AppGlyphs.connections, color: cs.primary);
-      case TrafficStatsRankTab.profile:
-        return _GlyphBadge(glyph: AppGlyphs.profiles, color: cs.primary);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
     final cs = context.colorScheme;
     final items = _itemsForTab();
+    final visible = items.length > _rankingPreviewLimit
+        ? items.sublist(0, _rankingPreviewLimit)
+        : items;
     final sumTotal = result.total > 0
         ? result.total
         : items.fold<int>(0, (prev, item) => prev + item.total);
@@ -1783,97 +1945,132 @@ class TrafficStatsRankingSection extends StatelessWidget {
           )
         else
           generateGroup([
-            for (final item in items)
+            for (final item in visible)
+              _TrafficStatsRankRow(
+                tab: tab,
+                settings: settings,
+                item: item,
+                sumTotal: sumTotal,
+              ),
+            if (items.length > _rankingPreviewLimit)
               DecorationListItem(
-                leading: _leadingForItem(context, item),
-                title: Row(
+                title: Text(_rankingAllLabel(context, tab)),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
                   children: [
-                    Expanded(
-                      child:
-                          tab == TrafficStatsRankTab.node ||
-                              tab == TrafficStatsRankTab.profile
-                          ? EmojiText(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            )
-                          : Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                    ),
-                    const SizedBox(width: 12),
                     Text(
-                      trafficStatsFormatBytes(item.total),
-                      style: AppTextStyle.subheadline
-                          .of(context, emphasized: true)
-                          .toTabular,
+                      '${items.length}',
+                      style: context.listValueStyle.toTabular,
+                    ),
+                    GlyphIcon(
+                      AppGlyphs.chevronForward,
+                      size: 16,
+                      color: cs.onSurfaceVariant,
                     ),
                   ],
                 ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const SizedBox(height: 6),
-                    ClipRRect(
-                      borderRadius: AppRadius.full,
-                      child: SizedBox(
-                        height: 4,
-                        width: double.infinity,
-                        child: ColoredBox(
-                          color: DashboardColors.of(context).tone2,
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: FractionallySizedBox(
-                              heightFactor: 1,
-                              widthFactor: sumTotal > 0 && item.total > 0
-                                  ? (item.total / sumTotal)
-                                        .clamp(0.02, 1.0)
-                                        .toDouble()
-                                  : 0,
-                              child: DecoratedBox(
-                                decoration: ShapeDecoration(
-                                  color: cs.primary,
-                                  shape: AppShape.full,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '\u2193 ${trafficStatsFormatBytes(item.down)}   \u2191 ${trafficStatsFormatBytes(item.up)}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.caption1
-                                .of(context)
-                                .toTabular
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          sumTotal > 0
-                              ? '${(item.total * 100 / sumTotal).toStringAsFixed(1)}%'
-                              : '0.0%',
-                          style: AppTextStyle.caption2
-                              .of(context)
-                              .toTabular
-                              .copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ],
+                onPressed: () => pushNestedPage<void>(
+                  context,
+                  TrafficStatsRankingAllView(
+                    tab: tab,
+                    items: items,
+                    sumTotal: sumTotal,
+                    settings: settings,
+                    scope: scope,
+                  ),
                 ),
               ),
           ]),
       ],
+    );
+  }
+}
+
+class TrafficStatsRankingAllView extends StatefulWidget {
+  const TrafficStatsRankingAllView({
+    super.key,
+    required this.tab,
+    required this.items,
+    required this.sumTotal,
+    required this.settings,
+    required this.scope,
+  });
+
+  final TrafficStatsRankTab tab;
+  final List<TrafficStatsItem> items;
+  final int sumTotal;
+  final TrafficStatsSettings settings;
+  final String scope;
+
+  @override
+  State<TrafficStatsRankingAllView> createState() =>
+      _TrafficStatsRankingAllViewState();
+}
+
+class _TrafficStatsRankingAllViewState
+    extends State<TrafficStatsRankingAllView> {
+  var _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.appLocalizations;
+    final query = _query.trim().toLowerCase();
+    final filtered = query.isEmpty
+        ? widget.items
+        : [
+            for (final item in widget.items)
+              if (item.name.toLowerCase().contains(query)) item,
+          ];
+    return Scaffold(
+      title: _rankingTabTitle(context, widget.tab),
+      searchState: AppBarSearchState(
+        onSearch: (value) => setState(() => _query = value),
+      ),
+      body: NullStatusSwitcher(
+        isLoading: false,
+        isEmpty: filtered.isEmpty,
+        isSearching: query.isNotEmpty,
+        nullStatus: NullStatus(
+          label: l.noData,
+          illustration: NullStatusIllustration.data,
+        ),
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: context.listInsets.page(
+                top: context.contentTopPadding,
+                bottom: 20 + context.bottomInset,
+              ),
+              sliver: SliverMainAxisGroup(
+                slivers: [
+                  SliverToBoxAdapter(
+                    child: ListHeader(
+                      atTop: true,
+                      title: widget.scope,
+                      trailing: Text(
+                        trafficStatsFormatBytes(widget.sumTotal),
+                        style: context.listCaptionStyle.toTabular,
+                      ),
+                    ),
+                  ),
+                  generateSliverSection<TrafficStatsItem>(
+                    atTop: true,
+                    items: filtered,
+                    itemBuilder: (item) => _TrafficStatsRankRow(
+                      key: ValueKey(item.name),
+                      tab: widget.tab,
+                      settings: widget.settings,
+                      item: item,
+                      sumTotal: widget.sumTotal,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -60,6 +60,23 @@ Future<void> _submit(WidgetTester tester, String text) async {
 }
 
 void main() {
+  for (final (name, item) in const [
+    ('account', AuthenticationAccountItem()),
+    ('password', AuthenticationPasswordItem()),
+    ('controller secret', ExternalControllerSecretItem()),
+  ]) {
+    testWidgets('the keyboard neither corrects nor learns the $name', (
+      tester,
+    ) async {
+      await _openDialog(tester, item);
+
+      final input = tester.widget<EditableText>(find.byType(EditableText));
+      expect(input.autocorrect, isFalse);
+      expect(input.enableIMEPersonalizedLearning, isFalse);
+      expect(input.obscureText, isFalse);
+    });
+  }
+
   testWidgets('rejects an account that is empty once colons are stripped', (
     tester,
   ) async {

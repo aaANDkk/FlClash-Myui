@@ -493,7 +493,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
     await tester.pump(const Duration(milliseconds: 100));
 
-    final capture = LiquidGlassHost.debugLastCapture!;
+    final capture = LiquidGlassDebug.lastCapture!;
     expect(capture.panes.length, greaterThan(1));
     expect(capture.panes.map((pane) => pane.level), everyElement(0));
     expect(capture.snapshots, lessThanOrEqualTo(1));
@@ -541,7 +541,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 16));
     }
 
-    final levels = LiquidGlassHost.debugLastCapture!.panes.map(
+    final levels = LiquidGlassDebug.lastCapture!.panes.map(
       (pane) => pane.level,
     );
     expect(levels, contains(1));

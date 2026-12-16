@@ -194,7 +194,6 @@ class _AppScrollbarState extends RawScrollbarState<_AppScrollbar> {
   ValueListenable<bool>? _sheetOpen;
   var _hidden = false;
   late ColorScheme _colorScheme;
-  late TargetPlatform _platform;
   var _hovered = false;
   var _dragging = false;
   Offset? _scrubOrigin;
@@ -220,9 +219,7 @@ class _AppScrollbarState extends RawScrollbarState<_AppScrollbar> {
 
   @override
   void didChangeDependencies() {
-    final theme = Theme.of(context);
-    _colorScheme = theme.colorScheme;
-    _platform = theme.platform;
+    _colorScheme = Theme.of(context).colorScheme;
     super.didChangeDependencies();
     _watchSheet();
   }
@@ -303,7 +300,7 @@ class _AppScrollbarState extends RawScrollbarState<_AppScrollbar> {
   }
 
   double _scrubRateFor(double sidewaysDistance) {
-    if (!isTouchPlatform(_platform)) {
+    if (!isTouchPlatform(defaultTargetPlatform)) {
       return 1.0;
     }
     final band = (sidewaysDistance / _scrubBandWidth).floor();
@@ -339,7 +336,7 @@ class _AppScrollbarState extends RawScrollbarState<_AppScrollbar> {
     _scrubPosition = localPosition;
     _scrubRate = 1.0;
     _syncEmphasis();
-    if (isTouchPlatform(_platform)) {
+    if (isTouchPlatform(defaultTargetPlatform)) {
       HapticFeedback.selectionClick();
     }
     widget.onScrub?.call(_scrubRate);
@@ -551,7 +548,7 @@ class _FloatingScrollbarState extends State<FloatingScrollbar> {
         ? behavior.scrollbarPadding
         : EdgeInsets.zero;
     // A finger on the thumb covers the bar's edge, so the hint keeps clear.
-    final hintGap = isTouchPlatform(Theme.of(context).platform) ? 40.0 : 20.0;
+    final hintGap = isTouchPlatform(defaultTargetPlatform) ? 40.0 : 20.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         String? label;

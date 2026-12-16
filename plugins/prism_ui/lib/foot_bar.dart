@@ -34,34 +34,39 @@ class FloatingFootBar extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        BottomInsetScope(
-          inset:
-              BottomInsetScope.of(context) + BottomInsetScope.dockedSearchInset,
-          child: body,
+        RepaintBoundary(
+          child: BottomInsetScope(
+            inset:
+                BottomInsetScope.of(context) +
+                BottomInsetScope.dockedSearchInset,
+            child: body,
+          ),
         ),
         Align(
           alignment: Alignment.bottomCenter,
-          child: BarItemPresence.foot(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                _margin,
-                0,
-                _margin,
-                _margin + context.bottomInset,
-              ),
-              child: LiquidGlassScope.of(context)
-                  ? LiquidGlass(
-                      style: LiquidGlassStyle.pill(colorScheme),
-                      child: content,
-                    )
-                  : DecoratedBox(
-                      decoration: ShapeDecoration(
-                        color: level.colorOf(colorScheme),
-                        shape: AppShape.full,
-                        shadows: dockShadows(colorScheme),
+          child: RepaintBoundary(
+            child: BarItemPresence.foot(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  _margin,
+                  0,
+                  _margin,
+                  _margin + context.bottomInset,
+                ),
+                child: LiquidGlassScope.of(context)
+                    ? LiquidGlass(
+                        style: LiquidGlassStyle.pill(colorScheme),
+                        child: content,
+                      )
+                    : DecoratedBox(
+                        decoration: ShapeDecoration(
+                          color: level.colorOf(colorScheme),
+                          shape: AppShape.full,
+                          shadows: dockShadows(colorScheme),
+                        ),
+                        child: content,
                       ),
-                      child: content,
-                    ),
+              ),
             ),
           ),
         ),

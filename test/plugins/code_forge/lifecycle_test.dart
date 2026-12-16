@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -87,10 +88,10 @@ void main() {
   });
 
   group('a composition in progress', () {
-    Future<CodeForgeController> compose(WidgetTester tester, {Key? key}) async {
-      final controller = CodeForgeController()..text = 'ab';
-      await pumpEditor(tester, controller, key: key);
-      await focusEditor(tester);
+    Future<void> composeAtOne(
+      WidgetTester tester,
+      CodeForgeController controller,
+    ) async {
       controller.selection = const TextSelection.collapsed(offset: 1);
       await tester.pump();
       final value = controller.currentTextEditingValue;
@@ -102,8 +103,64 @@ void main() {
         },
       ]);
       expect(controller.isComposingActive, isTrue);
+    }
+
+    Future<CodeForgeController> compose(WidgetTester tester, {Key? key}) async {
+      final controller = CodeForgeController()..text = 'ab';
+      await pumpEditor(tester, controller, key: key);
+      await focusEditor(tester);
+      await composeAtOne(tester, controller);
       return controller;
     }
+
+    testWidgets('survives a document edit arriving out of order', (
+      tester,
+    ) async {
+      final controller = CodeForgeController()..text = 'original';
+      await pumpEditor(tester, controller);
+      await focusEditor(tester);
+      final version = controller.contentVersion;
+      final older = Completer<CodeForgeDocument>();
+      final pending = controller.trackEdit(
+        older.future.then((document) {
+          expect(
+            controller.replaceDocument(document, expectedVersion: version),
+            isFalse,
+          );
+        }),
+      );
+      final first = await CodeForgeDocument.fromText('older');
+      final second = await CodeForgeDocument.fromText('ab');
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      expect(
+        controller.replaceDocument(second, expectedVersion: version),
+        isTrue,
+      );
+      await composeAtOne(tester, controller);
+      final connection = controller.connection!;
+      older.complete(first);
+      await pending;
+      expect(controller.text, 'ab');
+      expect(controller.imeComposition?.displayText, 'n');
+      expect(controller.connection, same(connection));
+      final history = controller.undoController!;
+      expect(history.undo(), isTrue);
+      expect(controller.text, 'ab');
+      expect(history.undo(), isTrue);
+      expect(controller.text, 'original');
+    });
+
+    testWidgets('is committed before a direct document edit', (tester) async {
+      final controller = await compose(tester);
+      final document = await CodeForgeDocument.fromText('replacement');
+      addTearDown(document.dispose);
+      expect(controller.replaceDocument(document), isTrue);
+      expect(controller.isComposingActive, isFalse);
+      expect(controller.text, 'replacement');
+      expect(controller.undoController!.undo(), isTrue);
+      expect(controller.text, 'anb');
+    });
 
     testWidgets('is committed when the editor turns read-only', (tester) async {
       final controller = await compose(tester);

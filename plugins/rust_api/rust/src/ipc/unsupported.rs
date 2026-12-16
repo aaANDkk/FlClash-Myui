@@ -18,7 +18,7 @@ impl Server {
 
     pub fn events(&self, _sink: EventSink) {}
 
-    pub fn send(&self, _payload: &[u8]) -> io::Result<()> {
+    pub fn send(&self, _payload: &[u8], _to: Option<u64>) -> io::Result<()> {
         Err(unsupported())
     }
 

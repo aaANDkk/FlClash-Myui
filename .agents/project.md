@@ -1,15 +1,27 @@
 # Project Context
 
-FlClash is a multi-platform proxy client based on ClashMeta (mihomo), built with Flutter. It supports Android, Windows, macOS, and Linux, drawing its own components in the `prism_ui` package: a color system of its own with Apple's Human Interface interaction conventions.
+FlClash is a multi-platform proxy client built with Flutter around Concord, a Rust core in `concord/` that reads
+Clash configuration. It supports Android, Windows, macOS, and Linux, drawing its own components in `plugins/prism_ui`: a Material You color scheme with Apple's Human Interface interaction conventions.
+
+## Branches
+
+`dev` is the development line, built around the Concord core: every branch starts from it and lands on it, and it stays
+off the public repository. `main` is the published line, as in Concord: once `dev` passes the full gate, its tree is
+squashed onto `main` as one commit per module, so `main` carries the same tree with a short history. `pre` publishes
+prereleases: it fast-forwards to `main`, is pushed, and the prerelease is tagged on it. A stable release commits on
+`main`, and the same release commit lands on `dev`.
 
 ## Version Notes
 
-- Flutter stays on the 3.50.x line. Release CI pins 3.50.1 and is the source
-  of truth for release builds; `.fvmrc` and local SDKs may sit on another 3.50
-  patch. The pin never goes below 3.50.1: 3.50.0's Linux engine draws the window
+- Flutter stays on the 3.50.x line. Release CI pins 3.50.2 and is the source
+  of truth for release builds. A release build needs 3.50.2 or later, which
+  `test/tool/flutter_pin_test.dart` guards: 3.50.0's Linux engine draws the window
   shifted by half its size on drivers without `glBlitFramebuffer`, all NVIDIA
   ones included ([flutter/flutter#195885](https://github.com/flutter/flutter/issues/195885)),
-  which `test/tool/flutter_pin_test.dart` guards. `pubspec.yaml` requires Flutter 3.50.0, because the app imports
+  and Dart 3.14.0 in 3.50.0 and 3.50.1 fails AOT compilation of
+  `_SetupConfigApplier.apply` with `linearscan.cc: 3013: error: unreachable code`, so a
+  release build on them never finishes. Local SDKs for debug builds and tests may sit
+  on any 3.50 patch: `pubspec.yaml` requires Flutter 3.50.0, because the app imports
   `ScrollCacheExtent` through `package:flutter/widgets.dart`, which re-exports it
   only from 3.50.
 - Before moving the pin, walk `flutter-upgrade.md`: it lists the workarounds tied to
@@ -22,23 +34,25 @@ FlClash is a multi-platform proxy client based on ClashMeta (mihomo), built with
   and APIs marked `@Since("3.14")`, such as `rangeEquals` on typed data, fail
   analysis with `sdk_version_since` until the bound moves.
 
+## Build Dependencies
+
+Builds need Flutter and `cargo` with the toolchain pinned in `concord/rust-toolchain.toml`. Desktop and Android
+builds also build Concord's Tailscale library, through `xtask dist` and the Core's build script, which needs exactly
+the Go release named on the `toolchain` line of `concord/crates/tsnet/go/go.mod`, found on PATH, and cgo's C compiler
+for the target:
+`clang` on macOS, `cc` on Linux, MinGW `gcc` on Windows x64, and llvm-mingw's `aarch64-w64-mingw32-clang` on
+Windows arm64, which must come after LLVM's `bin` on PATH or bindgen picks up its headers. Android uses the NDK's
+clang. Build hooks see only the environment Flutter's hooks runner passes through, so neither the Go binary nor the
+compiler can be named by a variable.
+
+The `rust-version` field in `services/helper/Cargo.toml` requires Rust 1.100 or later for Helper builds on all platforms.
+The Windows Helper uses `ChildExt::main_thread_handle`, which became stable in Rust 1.100.
+
 ## Forked Dependencies
 
-One `pubspec.yaml` dependency is pinned to a fork by commit SHA. The fork lives
-under `chen08209`, the same account that owns this repository, so it is
-maintained in-house rather than tracked from a third party: advancing a pin is a
-local decision, and there is no external maintainer to wait on for the patch
-itself. What the fork still waits on is the *upstream* fix that would let the pin
-be dropped entirely, recorded below.
-
-Each entry records what the fork changes and what has to be true before it can go
-back to the published package, so a future upgrade does not have to rediscover it.
-Re-verify a fork by diffing its pub cache checkout against the published version
-of the same number:
-
-```bash
-diff -ru ~/.pub-cache/hosted/pub.dev/<name>-<version> ~/.pub-cache/git/<name>-<sha>
-```
+No `pubspec.yaml` dependency is pinned to a fork. The forks below, all under
+`chen08209`, were folded into the repository; each entry says where their
+behavior lives now.
 
 The `window_manager` fork (`chen08209/window_manager`, tag `v0.5.1-flclash.3`)
 was replaced by an in-repo plugin, now rust_api's `window/` module; the behaviors
@@ -52,7 +66,7 @@ The `launch_at_startup` fork (`chen08209/launch_at_startup`) was replaced by the
 
 The `yaml_writer` fork (`chen08209/yaml_writer`) was replaced by
 `lib/common/yaml_writer.dart`. Its key quoting let keys such as `!a`, `'a` or
-`0x1F` reach the Core's yaml.v3 as a parse error or a non-string; a merge key
+`0x1F` reach the Core's YAML parser as a parse error or a non-string; a merge key
 `<<` stays plain on purpose, because `package:yaml` keeps it as an ordinary key
 and the Core applies the merge.
 
@@ -64,29 +78,22 @@ upstream's MIT notice stays in `plugins/code_forge/LICENSE`.
 
 ## Dependency Ceilings
 
-`flutter pub outdated` lists only upstream-held entries, so treat them as
-resolved-until-the-ceiling-moves rather than as debt:
+`intl` is intentionally unbounded (`any`), which is not a bound this repository
+sets.
 
-- `intl` is intentionally unbounded (`any`), which is not a bound this repository
-  sets.
+`flutter_riverpod` 3.5 depends on `material_ui`, which brings it and
+`cupertino_ui` into the lock file. Nothing imports them, which
+`test/lint/design_package_test.dart` checks, and gen-l10n picks a design package
+only from the dependencies `pubspec.yaml` names, so `lib/l10n/l10n.dart` keeps
+`flutter_localizations`.
 
 The rest trail their latest releases only because the lock file was not
 refreshed, except for these:
 
-- `flutter_riverpod` 3.5.0 depends on `material_ui`, so a plain
-  `flutter pub upgrade` brings `material_ui` and `cupertino_ui` into the lock
-  file. Nothing fails when it does: `test/lint/design_package_test.dart` checks
-  imports, not the lock file.
-- `freezed` 4.0.3 needs `analyzer` 14; both resolve once the lock file is
-  refreshed.
+- `freezed` 4.0.3 and `build_runner` 2.17 need `analyzer` 14, which the
+  `analyzer: ^13.3.0` dev dependency keeps out; they move with that constraint.
 - `test` 1.33.0 needs `test_api` 0.7.15, and `flutter_test` on Flutter 3.50 pins
   0.7.14. It moves with the SDK.
-- `android_file_picker` 2.1.5, the newest, from `file_picker` 13, still
-  configures AGP's legacy `LibraryExtension`, which the new DSL does not
-  register, so it keeps `android.newDsl=false` in `android/gradle.properties`.
-  It is the only plugin that does: with a copy configuring
-  `com.android.build.api.dsl.LibraryExtension`, the app builds with the new
-  DSL on. The plugin waits on Flutter's migration (flutter/flutter#180137).
 
 When an upgrade fails version solving, record the blocker here with
 what has to change upstream before the pin can move, so the next
@@ -106,7 +113,8 @@ sudo apt-get install ninja-build libgtk-3-dev libsecret-1-dev
 
 Windows:
 
-- GCC and Inno Setup.
+- Inno Setup, and on x64 NASM for BoringSSL's assembly (CI installs it with
+  `choco install nasm`).
 
 macOS:
 

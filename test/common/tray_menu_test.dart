@@ -9,6 +9,8 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +22,7 @@ import 'package:rust_api/tray.dart';
 
 import '../helpers/app_paths.dart';
 import '../helpers/fake_tray_host.dart';
+import '../helpers/test_profiles.dart';
 
 const _proxyGroup = Group(
   name: 'Proxy',
@@ -49,6 +52,7 @@ TrayState _trayState({
   bool safeMode = false,
   Mode mode = Mode.rule,
   List<Group> groups = const [],
+  Map<String, String> selectedNames = const {},
   Map<HotAction, HotKeyAction> hotKeys = const {},
 }) {
   return TrayState(
@@ -59,7 +63,7 @@ TrayState _trayState({
     tunEnable: tunEnable,
     isStart: isStart,
     groups: groups,
-    selectedMap: const {},
+    selectedNames: selectedNames,
     showTrayTitle: showTrayTitle,
     monochromeTrayIcon: monochromeTrayIcon,
     safeMode: safeMode,
@@ -166,6 +170,8 @@ void main() {
     final wasAttached = globalState.isAttach;
     globalState.isAttach = true;
     addTearDown(() => globalState.isAttach = wasAttached);
+    logPort = globalState.addLog;
+    addTearDown(() => logPort = null);
     host.showFailure = 'no status notifier watcher';
 
     await container.read(systemActionProvider.notifier).updateTray();
@@ -173,6 +179,31 @@ void main() {
     expect(
       container.read(logsProvider).list.map((log) => log.payload),
       contains(contains('no status notifier watcher')),
+    );
+  });
+
+  test('SystemAction.updateTray logs a tray shown without its icon image, '
+      'with the reason', () async {
+    globalState.container = container;
+    trayPort = tray;
+    addTearDown(() => trayPort = null);
+    final wasAttached = globalState.isAttach;
+    globalState.isAttach = true;
+    addTearDown(() => globalState.isAttach = wasAttached);
+    logPort = globalState.addLog;
+    addTearDown(() => logPort = null);
+    host.imageMissing = 'status_2.png could not be loaded';
+
+    await container.read(systemActionProvider.notifier).updateTray();
+
+    expect(showCall(), isNotNull);
+    expect(
+      container
+          .read(logsProvider)
+          .list
+          .where((log) => log.logLevel == LogLevel.error)
+          .map((log) => log.payload),
+      contains(contains('status_2.png could not be loaded')),
     );
   });
 
@@ -307,6 +338,118 @@ void main() {
     expect(children.map((item) => item['label']), contains('A'));
   });
 
+  group('a group larger than the submenu limit', () {
+    Group groupOf(int count) => Group(
+      name: 'Big',
+      type: GroupType.Selector,
+      all: [for (var i = 0; i < count; i++) Proxy(name: 'p$i', type: 'Direct')],
+    );
+
+    List<Map<String, Object?>> children(TrayContent? content) =>
+        (_item(content, 'Big')['items'] as List).cast<Map<String, Object?>>();
+
+    test('is listed whole up to the limit', () async {
+      await update(
+        _trayState(
+          groups: [groupOf(trayGroupItemLimit)],
+          selectedNames: {'Big': 'p0'},
+        ),
+      );
+
+      final items = children(showCall());
+      expect(items.map((item) => item['label']), [
+        for (var i = 0; i < trayGroupItemLimit; i++) 'p$i',
+      ]);
+    });
+
+    test(
+      'lists the first proxies and a view-all entry past the limit',
+      () async {
+        await update(
+          _trayState(groups: [groupOf(250)], selectedNames: {'Big': 'p3'}),
+        );
+
+        final items = children(showCall());
+        expect(items, hasLength(trayGroupItemLimit + 2));
+        expect(items.take(trayGroupItemLimit).map((item) => item['label']), [
+          for (var i = 0; i < trayGroupItemLimit; i++) 'p$i',
+        ]);
+        expect(items[3]['checked'], isTrue);
+        expect(items[trayGroupItemLimit]['type'], 'separator');
+        expect(items.last['label'], currentAppLocalizations.viewAllInApp(250));
+      },
+    );
+
+    test(
+      'puts a selection beyond the limit first and keeps it checked',
+      () async {
+        await update(
+          _trayState(groups: [groupOf(250)], selectedNames: {'Big': 'p200'}),
+        );
+
+        final items = children(showCall());
+        expect(items.first['label'], 'p200');
+        expect(items.first['checked'], isTrue);
+        expect(items[1]['label'], 'p0');
+        expect(items.where((item) => item['checked'] == true), hasLength(1));
+        expect(items, hasLength(trayGroupItemLimit + 3));
+      },
+    );
+
+    test('does not pin a selection the group no longer holds', () async {
+      await update(
+        _trayState(groups: [groupOf(250)], selectedNames: {'Big': 'gone'}),
+      );
+
+      expect(children(showCall()).first['label'], 'p0');
+    });
+
+    test('sends no row past the limit to the platform', () async {
+      await update(_trayState(groups: [groupOf(200000)]));
+
+      final labels = children(showCall()).map((item) => item['label']);
+      expect(labels, isNot(contains('p100')));
+      expect(labels, isNot(contains('p199999')));
+    });
+
+    test('skips the platform call while nothing changed', () async {
+      await update(
+        _trayState(groups: [groupOf(250)], selectedNames: {'Big': 'p200'}),
+      );
+      await update(
+        _trayState(groups: [groupOf(250)], selectedNames: {'Big': 'p200'}),
+      );
+
+      expect(host.shown, hasLength(1));
+    });
+
+    test(
+      'the view-all entry opens the proxies page and nothing more',
+      () async {
+        final profile = Profile.normal(
+          label: 'p',
+        ).copyWith(currentGroupName: 'Other', unfoldSet: {'Other'});
+        container.dispose();
+        container = ProviderContainer(
+          overrides: [
+            profilesProvider.overrideWith(() => TestProfiles([profile])),
+            currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          ],
+        );
+        await update(_trayState(groups: [groupOf(250)]));
+        final viewAll = children(showCall()).last;
+
+        host.emit(TraySignalKind.itemSelected, viewAll['id']! as int);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(container.read(currentPageLabelProvider), PageLabel.proxies);
+        final stored = container.read(profilesProvider).single;
+        expect(stored.currentGroupName, 'Other');
+        expect(stored.unfoldSet, {'Other'});
+      },
+    );
+  });
+
   test('shows each bound hotkey dimmed beside its entry', () async {
     await update(
       _trayState(
@@ -337,10 +480,14 @@ void main() {
       container.dispose();
       container = ProviderContainer(
         overrides: [
-          selectedProxyNameProvider('Proxy').overrideWithValue('A'),
-          trayDelaysProvider.overrideWithValue({
-            'Proxy': {'A': 120, 'B': -1, 'C': -2},
-          }),
+          trayDelaysProvider.overrideWithValue(
+            const TrayDelays(
+              urlOf: {'Proxy': 'https://probe.test'},
+              byUrl: {
+                'https://probe.test': {'A': 120, 'B': -1, 'C': -2},
+              },
+            ),
+          ),
         ],
       );
       const group = Group(
@@ -353,7 +500,7 @@ void main() {
           Proxy(name: 'D', type: 'Direct'),
         ],
       );
-      await update(_trayState(groups: [group]));
+      await update(_trayState(groups: [group], selectedNames: {'Proxy': 'A'}));
 
       final submenu = _item(showCall(), 'Proxy');
       expect(submenu['detail'], '120');

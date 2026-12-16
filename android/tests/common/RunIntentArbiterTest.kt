@@ -55,59 +55,6 @@ class RunIntentArbiterTest {
     }
 
     @Test
-    fun `resetToStopped rolls back the current token`() {
-        val arbiter = RunIntentArbiter()
-        val token = arbiter.request(running = true)
-
-        assertTrue(arbiter.resetToStopped(token))
-
-        assertFalse(arbiter.isRunningRequested)
-        assertFalse(arbiter.isCurrent(token))
-    }
-
-    @Test
-    fun `resetToStopped does not clobber a newer intent`() {
-        val arbiter = RunIntentArbiter()
-        val stale = arbiter.request(running = true)
-        val latest = arbiter.request(running = true)
-
-        assertFalse(arbiter.resetToStopped(stale))
-
-        assertTrue(arbiter.isRunningRequested)
-        assertTrue(arbiter.isCurrent(latest))
-    }
-
-    @Test
-    fun `resetToStopped is not idempotent for the same token`() {
-        val arbiter = RunIntentArbiter()
-        val token = arbiter.request(running = true)
-
-        assertTrue(arbiter.resetToStopped(token))
-        assertFalse(arbiter.resetToStopped(token))
-    }
-
-    @Test
-    fun `a start racing ahead of a service-lost callback keeps its intent`() {
-        val arbiter = RunIntentArbiter()
-        val observed = arbiter.request(running = true)
-
-        // The service-loss callback captured `observed`, but a new start won the race first.
-        val restart = arbiter.request(running = true)
-        val settled = arbiter.resetToStopped(observed)
-
-        assertFalse(settled)
-        assertTrue(arbiter.isRunningRequested)
-        assertTrue(arbiter.isCurrent(restart))
-    }
-
-    @Test
-    fun `initialRunning seeds the first intent`() {
-        val arbiter = RunIntentArbiter(initialRunning = true)
-
-        assertTrue(arbiter.isRunningRequested)
-    }
-
-    @Test
     fun `concurrent requests leave exactly one winning token`() {
         val arbiter = RunIntentArbiter()
         val threads = 8
@@ -125,11 +72,6 @@ class RunIntentArbiterTest {
             val winners = tokens.filter(arbiter::isCurrent)
             assertEquals(1, winners.size)
             assertEquals(winners.single().running, arbiter.isRunningRequested)
-
-            tokens.filterNot(arbiter::isCurrent).forEach { stale ->
-                assertFalse(arbiter.resetToStopped(stale))
-            }
-            assertTrue(arbiter.isCurrent(winners.single()))
         } finally {
             executor.shutdownNow()
         }

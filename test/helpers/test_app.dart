@@ -20,6 +20,7 @@ class TestApp extends StatelessWidget {
   final ThemeMode? themeMode;
   final bool remoteFocus;
   final LiquidGlassQuality? liquidGlass;
+  final double? textScale;
 
   const TestApp({
     super.key,
@@ -34,6 +35,7 @@ class TestApp extends StatelessWidget {
     this.themeMode,
     this.remoteFocus = false,
     this.liquidGlass,
+    this.textScale,
   });
 
   static Widget _identity(Widget child) => child;
@@ -55,6 +57,7 @@ class TestApp extends StatelessWidget {
       emojiFont: (family: FontFamily.twEmoji.value, pattern: emojiPattern),
       remoteFocus: remoteFocus,
       liquidGlass: liquidGlass,
+      textScale: textScale,
       builder: (context, child) => wrapViewScopes(context, child!),
       home: homeBuilder(child),
     );

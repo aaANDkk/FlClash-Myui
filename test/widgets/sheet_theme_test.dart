@@ -61,7 +61,7 @@ Color? _sheetColor(WidgetTester tester) => tester
 
 void main() {
   final darkSheetColor = SurfaceLevel.page.colorOf(
-    _theme(Brightness.dark).colorScheme,
+    _theme(Brightness.dark).elevated.colorScheme,
   );
 
   for (final (kind, size, type, show) in [

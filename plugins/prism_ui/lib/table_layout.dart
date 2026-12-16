@@ -12,7 +12,6 @@ class TableColumn {
     this.width,
     this.flex = 0,
     this.end = false,
-    this.resizable = true,
   }) : assert((width == null) != (flex == 0));
 
   final String id;
@@ -20,7 +19,6 @@ class TableColumn {
   final double? width;
   final double flex;
   final bool end;
-  final bool resizable;
 }
 
 List<double> tableColumnWidths(
@@ -72,9 +70,6 @@ Map<String, double> resizedTableColumns(
     for (var index = boundary + 1; index < columns.length; index++) {
       if (rest <= 0) {
         break;
-      }
-      if (!columns[index].resizable) {
-        continue;
       }
       final taken = rest.clamp(
         0.0,
@@ -171,9 +166,6 @@ class TableColumnResizer extends StatelessWidget {
     var edge = 0.0;
     for (var boundary = 0; boundary < columns.length - 1; boundary++) {
       edge += widths[boundary];
-      if (!columns[boundary].resizable || !columns[boundary + 1].resizable) {
-        continue;
-      }
       handles.add(
         PositionedDirectional(
           start: edge - _resizeHandleWidth / 2,

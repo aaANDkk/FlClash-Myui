@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/ip_quality.dart';
 import 'package:fl_clash/common/request.dart';
 import 'package:fl_clash/database/database.dart' as db;
@@ -11,6 +10,8 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/ip_quality.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod/riverpod.dart';
+
+import '../helpers/database.dart';
 
 const _ip = '203.0.113.9';
 const _cooldown = Duration(milliseconds: 200);
@@ -46,8 +47,8 @@ class _Adapter implements HttpClientAdapter {
 
 const _saved = IpQuality(
   ip: _ip,
-  source: IpQualitySource.proxyCheck,
   type: IpType.hosting,
+  reports: [IpSourceReport(source: IpQualitySource.proxyCheck)],
 );
 
 void main() {
@@ -56,13 +57,11 @@ void main() {
 
   setUp(() {
     originalAdapter = request.dio.httpClientAdapter;
-    testDatabase = db.Database(NativeDatabase.memory());
-    db.database = testDatabase;
+    testDatabase = useTestDatabase();
   });
 
-  tearDown(() async {
+  tearDown(() {
     request.dio.httpClientAdapter = originalAdapter;
-    await testDatabase.close();
   });
 
   Future<void> seed(Duration age) => testDatabase.ipQualities.put(
@@ -167,6 +166,19 @@ void main() {
 
     expect(await container.read(provider.future), _saved);
     expect(adapter.requests, 0);
+  });
+
+  test('asks again over a record an older build saved', () async {
+    await seed(const Duration(days: 1));
+    await testDatabase.customStatement('UPDATE ip_qualities SET quality = ?', [
+      jsonEncode({'ip': _ip, 'source': 'proxyCheck', 'type': 'hosting'}),
+    ]);
+    final adapter = _Adapter(succeed: true);
+    final container = build(adapter);
+    container.listen(provider, (_, _) {});
+
+    expect((await container.read(provider.future)).type, IpType.residential);
+    expect(adapter.requests, greaterThan(0));
   });
 
   test('saves a lookup for the next run', () async {

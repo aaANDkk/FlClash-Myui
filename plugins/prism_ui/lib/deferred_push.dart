@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/motion.dart';
-import 'package:prism_ui/navigator.dart';
+import 'package:prism_ui/sheet_navigator.dart';
 
 const arrivalHoldLimit = Duration(milliseconds: 50);
 

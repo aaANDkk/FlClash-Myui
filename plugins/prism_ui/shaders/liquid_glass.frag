@@ -4,8 +4,9 @@
 
 precision highp float;
 
-// The texture's size; the order of the rest is the order in which
-// _LiquidGlassLayer in lib/liquid_glass.dart writes them.
+// The texture's size. The floats are written in the order declared here:
+// through uShape by _uniformsToShape in lib/liquid_glass_capture.dart, then by
+// _look and _captureFrom in lib/liquid_glass.dart.
 uniform vec2 uSize;
 // Glass coordinates, in dp from its top left, of FlutterFragCoord: an origin,
 // then a scale per unit.
@@ -53,16 +54,15 @@ uniform vec2 uGlowSpread;
 // dp the color channels part along the rim, and the frost sigma the rim adds
 // at its edge, easing off across the bevel.
 uniform vec3 uEdge;
+// Straight color of what lies under a pane that reads content drawn alone, as
+// LiquidGlassStyle.ground.
+uniform vec3 uGround;
 // The highlight's share in a faint tail kRimTail long, how far its fall
 // round rounded ends goes from the tab bar's to iOS 27 controls', and its
 // share added as light rather than screened; then the line at the sides.
 uniform vec4 uRim;
-// Above 0.5 the pane takes the outline of uProfile in place of its corners,
-// above 1.5 that of uPills.
+// Above 0.5 the pane takes the outline of uPills in place of its corners.
 uniform float uOutlined;
-// The outline's distance from the center along 64 even turns, the first
-// toward +x and the rest toward +y, four to a vector.
-uniform vec4 uProfile[16];
 // A menu's highlight (LiquidGlassRim): light added at eight turns from the
 // vertical through the center, rising from 0 to a right angle, and across
 // bands inward from the rim, where each ends in dp and its share.
@@ -85,13 +85,13 @@ uniform vec4 uPillCenters[3];
 // but for the width of a pixel: no bevel, highlight, line or parted color.
 // Empty where the rim is to be worked out throughout.
 uniform vec4 uInner;
+uniform vec2 uContrastUv;
 uniform sampler2D uTexture;
+uniform sampler2D uContrast;
 
 out vec4 fragColor;
 
 const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
-const float kTau = 6.28318530718;
-const float kTurns = 64.0;
 // Fewer taps leave a swirl over sharp text; 64 leave a faint one at 3x, too
 // fine to see. A count taken from a uniform costs as much as 96 constant taps,
 // so a narrower frost takes a constant count of its own, its taps no further
@@ -271,46 +271,6 @@ float cornerInset(vec2 p, vec2 halfSize) {
   return octantInset(vec2(q.y, q.x - c), halfSize.y, across, centers.zw);
 }
 
-// Adds one sample of the profile to the radius at turn u and its slope, by
-// the Catmull-Rom (Keys) kernel, which crosses the samples smoothly.
-void addTurn(float u, float index, float radius, inout vec2 sum) {
-  float x = u - index;
-  x -= kTurns * floor(x / kTurns + 0.5);
-  float d = abs(x);
-  if (d >= 2.0) {
-    return;
-  }
-  vec2 weight = d < 1.0
-      ? vec2((1.5 * d - 2.5) * d * d + 1.0, (4.5 * d - 5.0) * d)
-      : vec2(((-0.5 * d + 2.5) * d - 4.0) * d + 2.0, (-1.5 * d + 5.0) * d - 4.0);
-  sum += radius * vec2(weight.x, weight.y * sign(x));
-}
-
-// The distance inward from a star-shaped outline and its outward normal,
-// both taken at the outline where the point's direction from the center
-// meets it, so they hold steady all the way in.
-void outlineGeometry(vec2 p, out float inset, out vec2 normal) {
-  float len = max(length(p), 1e-3);
-  float turn = atan(p.y, p.x) / kTau;
-  float u = (turn - floor(turn)) * kTurns;
-  vec2 sum = vec2(0.0);
-  for (int i = 0; i < 16; i++) {
-    vec4 radii = uProfile[i];
-    float index = float(i) * 4.0;
-    addTurn(u, index, radii.x, sum);
-    addTurn(u, index + 1.0, radii.y, sum);
-    addTurn(u, index + 2.0, radii.z, sum);
-    addTurn(u, index + 3.0, radii.w, sum);
-  }
-  float reach = max(sum.x, 1e-3);
-  float slope = sum.y * kTurns / kTau / reach;
-  vec2 radial = p / len;
-  vec2 gradient = radial - slope * vec2(-radial.y, radial.x);
-  float stretch = length(gradient);
-  inset = max((reach - len) / stretch, 0.0);
-  normal = gradient / stretch;
-}
-
 // How far inside a pill of the engine's superellipse a point lies, q taken
 // from its center and its long sides along x. Its ends are the circles an
 // octant whose side is its radius makes.
@@ -422,6 +382,15 @@ float shineAround(float turn) {
 }
 
 void main() {
+  if (uShape.x < 0.0) {
+    vec2 halfPane = vec2(-uShape.x, uShape.y) * 0.5;
+    vec4 behind = sampleBehind(halfPane)
+        + sampleBehind(halfPane * vec2(0.4, 0.6))
+        + sampleBehind(halfPane * vec2(1.6, 0.6))
+        + sampleBehind(halfPane * vec2(0.4, 1.4))
+        + sampleBehind(halfPane * vec2(1.6, 1.4));
+    fragColor = behind * 0.2;
+  } else {
   vec2 point = uFrame.xy + FlutterFragCoord().xy * uFrame.zw;
   vec2 halfSize = uShape.xy * 0.5;
   float halfMinor = min(halfSize.x, halfSize.y);
@@ -446,11 +415,8 @@ void main() {
       lit ? kLine + uLight.y : 0.0,
       uShineLit[0].x > 0.0 ? uShineEnds[2].w : 0.0
     );
-    if (uOutlined > 1.5) {
+    if (uOutlined > 0.5) {
       gooGeometry(point, traced, inset, normal, edge);
-    } else if (uOutlined > 0.5) {
-      outlineGeometry(centered, inset, normal);
-      edge = inset;
     } else {
       vec2 side = step(0.0, centered);
       float radius = min(
@@ -493,15 +459,21 @@ void main() {
   if (!inner && uEdge.y > 0.0 && inset < kPartReach) {
     // iOS 27 parts red from blue along the normal's mirror image, across it
     // at the sides and along it at the corners. Along the top and bottom the
-    // parting narrows from the rim to what it holds around the ends. Over
-    // clear glass a channel shows past the others, so the cover is the widest
-    // of them.
+    // parting narrows from the rim to what it holds around the ends. At the
+    // edge of content drawn alone a channel reaches past the others, so the
+    // cover is the widest of them and each channel short of it shows the
+    // ground for the rest; left empty it would composite as black.
     vec2 part = normal.yx * 0.5 * uEdge.y
         * (0.6 + 0.4 * abs(normal.y) * max(1.0 - inset / kPartHold, 0.0))
         * (1.0 - smoothstep(kPartHold, kPartReach, inset));
     vec4 red = sampleFrosted(point + shift + part, frost);
     vec4 blue = sampleFrosted(point + shift - part, frost);
-    base = vec4(red.r, base.g, blue.b, max(base.a, max(red.a, blue.a)));
+    vec3 covers = vec3(red.a, base.a, blue.a);
+    float widest = max(base.a, max(red.a, blue.a));
+    base = vec4(
+      vec3(red.r, base.g, blue.b) + (widest - covers) * uGround,
+      widest
+    );
   }
   if (uHaze > 0.0) {
     base = mix(base, sampleHaze(point + shift), uHaze);
@@ -516,12 +488,7 @@ void main() {
 
   float clash = 0.0;
   if (uGlow.w != 0.0) {
-    vec4 behind = sampleBehind(halfSize)
-        + sampleBehind(halfSize * vec2(0.4, 0.6))
-        + sampleBehind(halfSize * vec2(1.6, 0.6))
-        + sampleBehind(halfSize * vec2(0.4, 1.4))
-        + sampleBehind(halfSize * vec2(1.6, 1.4));
-    behind = veiled(behind * 0.2);
+    vec4 behind = veiled(texture(uContrast, uContrastUv));
     float behindLuma = dot(behind.rgb / max(behind.a, 1e-4), kLuma);
     clash = clamp(
       (sign(uGlow.w) * (dot(uTint.rgb, kLuma) - behindLuma) - 0.3) / 0.5,
@@ -572,10 +539,12 @@ void main() {
     }
   }
 
-  vec2 toGlow = point - uGlow.xy;
-  float reach = max(uGlowSpread.x * uGlowSpread.x, 1.0);
-  glass += uGlow.z * coverage
-      * mix(exp(-dot(toGlow, toGlow) / reach), 1.0, uGlowSpread.y);
+  if (uGlow.z > 0.0) {
+    vec2 toGlow = point - uGlow.xy;
+    float reach = max(uGlowSpread.x * uGlowSpread.x, 1.0);
+    glass += uGlow.z * coverage
+        * mix(exp(-dot(toGlow, toGlow) / reach), 1.0, uGlowSpread.y);
+  }
 
   // A pixel the rim crosses takes the bands it covers, as the rasterizer
   // weighs the rest by its coverage.
@@ -588,4 +557,5 @@ void main() {
   }
 
   fragColor = vec4(min(glass, vec3(coverage)), coverage);
+  }
 }

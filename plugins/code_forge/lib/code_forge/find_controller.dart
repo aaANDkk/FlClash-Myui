@@ -392,7 +392,10 @@ class FindController extends ChangeNotifier {
   /// Replaces all matches with the text in [replaceInputController]. A long
   /// text is rewritten off the UI isolate, and left alone if it changes
   /// meanwhile.
-  Future<void> replaceAll() async {
+  Future<void> replaceAll() => _codeController.trackEdit(_replaceAll());
+
+  Future<void> _replaceAll() async {
+    if (_codeController.readOnly) return;
     _codeController.commitComposition();
     if (_matches.isEmpty) return;
     final pattern = _pattern(_lastQuery);
@@ -416,8 +419,8 @@ class FindController extends ChangeNotifier {
       replacement,
     );
     final document = await CodeForgeDocument.fromUtf8(replaced);
-    if (!_disposed && version == _codeController.contentVersion) {
-      _codeController.replaceDocument(document);
+    if (!_disposed &&
+        _codeController.replaceDocument(document, expectedVersion: version)) {
       _reperformSearch();
     }
     document.dispose();

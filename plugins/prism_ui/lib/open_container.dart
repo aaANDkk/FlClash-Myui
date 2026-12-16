@@ -552,8 +552,9 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
       navigatorContext: subtreeContext!,
       delayForSourceRoute: true,
     );
+    final dragged = isDragBackActive;
     final popped = super.didPop(result);
-    if (isDragBackActive) {
+    if (dragged) {
       _dismissFromDrag();
     }
     return popped;
@@ -667,11 +668,7 @@ class _OpenContainerRoute<T> extends ModalRoute<T>
   }
 
   @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
+  Widget buildCardPage(BuildContext context) {
     final theme = Theme.of(context);
     final surface = SurfaceLevel.page.colorOf(theme.colorScheme);
     final open = SnapshotWidget(

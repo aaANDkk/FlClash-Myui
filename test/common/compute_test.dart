@@ -1,6 +1,8 @@
-import 'package:fl_clash/common/compute.dart';
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:freezed_annotation/freezed_annotation.dart'
+    show EqualUnmodifiableListView;
 import 'package:test/test.dart';
 
 void main() {
@@ -272,7 +274,8 @@ void main() {
         defaultTestUrl: 'http://test.com',
       );
       final names = result[0].all.map((p) => p.name).toList();
-      expect(names.indexOf('proxy-b'), lessThan(names.indexOf('proxy-a')));
+      expect(names, ['proxy-b', 'proxy-a', 'proxy-c']);
+      expect(result[0].all, isA<EqualUnmodifiableListView<Proxy>>());
     });
 
     test('preserves group count in result', () {
@@ -389,6 +392,16 @@ void main() {
       ]);
     });
 
+    test('hands back the group itself when it hides nothing', () {
+      final groups = hide(
+        groups: [group],
+        delayMap: {
+          defaultTestUrl: {'fast': 120},
+        },
+      );
+      expect(groups.single, same(group));
+    });
+
     test('keeps a timed-out proxy while it is the selected one', () {
       final groups = hide(
         groups: [group],
@@ -433,6 +446,29 @@ void main() {
       ]);
     });
 
+    test('keeps a nested group even when delayMap times out its name', () {
+      const parent = Group(
+        name: 'sel',
+        type: GroupType.Selector,
+        all: [
+          Proxy(name: 'slow', type: 'ss'),
+          Proxy(name: 'nested', type: 'Selector'),
+        ],
+      );
+      const nested = Group(
+        name: 'nested',
+        type: GroupType.Selector,
+        all: [Proxy(name: 'leaf', type: 'ss')],
+      );
+      final groups = hide(
+        groups: [parent, nested],
+        delayMap: {
+          defaultTestUrl: {'slow': -1, 'nested': -1},
+        },
+      );
+      expect(groups.first.all.map((proxy) => proxy.name), ['nested']);
+    });
+
     test("reads a group's own test url", () {
       const withTestUrl = Group(
         name: 'sel',
@@ -460,6 +496,30 @@ void main() {
           },
         ).single.all.map((proxy) => proxy.name),
         ['fast'],
+      );
+    });
+
+    test('keeps the whole group when every proxy timed out', () {
+      final groups = hide(
+        groups: [group],
+        delayMap: {
+          defaultTestUrl: {'fast': -1, 'slow': -1, 'untested': -1},
+        },
+      );
+      expect(groups.single, same(group));
+    });
+
+    test('returns the input list when delayMap has no timed-out entries', () {
+      final input = [group];
+      expect(hide(groups: input, delayMap: const {}), same(input));
+      expect(
+        hide(
+          groups: input,
+          delayMap: const {
+            defaultTestUrl: {'fast': 40, 'slow': 80},
+          },
+        ),
+        same(input),
       );
     });
   });

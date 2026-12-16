@@ -8,7 +8,8 @@ import 'package:fl_clash/features/about/miuix_frosted_card.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
-import 'package:fl_clash/widgets/widgets.dart';
+import 'package:fl_clash/ui/ui.dart';
+import 'package:fl_clash/widgets/config_item.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -157,18 +158,7 @@ class _AboutViewState extends ConsumerState<AboutView>
   }
 
   Future<void> _checkUpdate(BuildContext context) async {
-    if (ref.read(loadingProvider(LoadingTag.checkUpdate))) return;
-    final commonAction = ref.read(commonActionProvider.notifier);
-    final channel = ref.read(appSettingProvider).updateChannel;
-    final result = await globalState.loadingRun(
-      () async => (release: await request.checkForUpdate(channel)),
-      title: context.appLocalizations.checkUpdate,
-      tag: LoadingTag.checkUpdate,
-    );
-    if (result == null) return;
-    unawaited(
-      commonAction.checkUpdateResultHandle(data: result.release, isUser: true),
-    );
+    await ref.read(updateActionProvider.notifier).checkUpdate(user: true);
   }
 
   Widget _buildLinkItem({
@@ -192,7 +182,7 @@ class _AboutViewState extends ConsumerState<AboutView>
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
-    final isLoading = ref.watch(loadingProvider(LoadingTag.checkUpdate));
+    final isLoading = ref.watch(appUpdateStateProvider) is UpdateChecking;
     final badgeRowHeight = _LinkBadge.rowHeightOf(context);
     final colorScheme = context.colorScheme;
     final isDark = colorScheme.brightness == Brightness.dark;
@@ -324,7 +314,7 @@ class _AboutViewState extends ConsumerState<AboutView>
                             ),
                           ],
                         ),
-                        const SizedBox(height: 16),
+
                         MiuixFrostedSection(
                           title: appLocalizations.more,
                           blurEnabled: blurEnabled,
@@ -340,9 +330,15 @@ class _AboutViewState extends ConsumerState<AboutView>
                               glyph: AppGlyphs.cpu,
                               color: colorScheme.primary,
                               title: appLocalizations.core,
-                              url:
-                                  'https://github.com/chen08209/Clash.Meta/tree/FlClash',
-                              label: 'github.com/chen08209/Clash.Meta',
+                              url: 'https://github.com/concord-net/concord',
+                              label: 'github.com/concord-net/concord',
+                            ),
+                            _buildLinkItem(
+                              glyph: AppGlyphs.palette,
+                              color: colorScheme.primary,
+                              title: appLocalizations.ui,
+                              url: 'https://github.com/chen08209/prism_ui',
+                              label: 'github.com/chen08209/prism_ui',
                             ),
                             _buildLinkItem(
                               glyph: AppGlyphs.send,
@@ -479,7 +475,9 @@ class _AboutHero extends StatelessWidget {
                   alignment: WrapAlignment.center,
                   children: [
                     _Pill(
-                      label: 'v${globalState.packageInfo.version}',
+                      label: installedVersionLabel(
+                        globalState.packageInfo.version,
+                      ),
                       color: colorScheme.primary,
                       foregroundColor: colorScheme.onPrimary,
                     ),
@@ -508,7 +506,7 @@ class _AboutHero extends StatelessWidget {
                 ),
                 const SizedBox(height: 18),
                 DecoratedBox(
-                  decoration: ShapeDecoration(
+                  decoration: const ShapeDecoration(
                     shape: AppShape.full,
                     shadows: _aboutShadows,
                   ),

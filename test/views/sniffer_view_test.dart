@@ -180,6 +180,10 @@ void main() {
   testWidgets('quick edit opens the override document and applies it on exit', (
     tester,
   ) async {
+    final ready = editorNativeReady;
+    editorNativeReady = () => false;
+    addTearDown(() => editorNativeReady = ready);
+
     await pumpView(tester);
     setKeys({SnifferOverrideKey.parsePureIp});
     await tester.pump();

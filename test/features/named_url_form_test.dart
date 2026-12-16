@@ -9,7 +9,7 @@ import '../helpers/test_app.dart';
 Future<void> _open(
   WidgetTester tester,
   NamedUrlForm form,
-  ValueSetter<List<NamedUrl>?> onResult,
+  ValueSetter<UrlSubmission?> onResult,
 ) async {
   const size = Size(1200, 1000);
   tester.view.physicalSize = size;
@@ -22,7 +22,7 @@ Future<void> _open(
       child: Builder(
         builder: (context) => FilledButton(
           onPressed: () async => onResult(
-            await showFormSheet<List<NamedUrl>>(
+            await showFormSheet<UrlSubmission>(
               context: context,
               builder: (_) => form,
             ),
@@ -52,7 +52,7 @@ void main() {
   testWidgets('the optional name comes first and the url holds the focus', (
     tester,
   ) async {
-    List<NamedUrl>? result;
+    UrlSubmission? result;
     await _open(
       tester,
       const NamedUrlForm(title: 'Import'),
@@ -65,6 +65,11 @@ void main() {
     );
     expect(find.text('Optional'), findsOneWidget);
     expect(find.byTooltip('Batch import'), findsNothing);
+    final url = tester.widget<EditableText>(
+      find.descendant(of: _field('URL'), matching: find.byType(EditableText)),
+    );
+    expect(url.autocorrect, isFalse);
+    expect(url.enableIMEPersonalizedLearning, isFalse);
     expect(_focused(tester, _field('URL')), isTrue);
 
     await tester.testTextInput.receiveAction(TextInputAction.done);
@@ -80,15 +85,16 @@ void main() {
     await tester.enterText(_field('URL'), 'https://example.com/sub');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    expect(result, [
-      (label: 'Home', url: 'https://example.com/sub', ageSecretKey: ''),
-    ]);
+    final single = result as NamedUrl;
+    expect(single.label, 'Home');
+    expect(single.url, 'https://example.com/sub');
+    expect(single.ageSecretKey, isEmpty);
   });
 
   testWidgets('a batch previews, refuses invalid lines and returns every url', (
     tester,
   ) async {
-    List<NamedUrl>? result;
+    UrlSubmission? result;
     await _open(
       tester,
       const NamedUrlForm(
@@ -106,6 +112,14 @@ void main() {
     expect(find.text('Batch import'), findsOneWidget);
     expect(find.byTooltip('Single import'), findsOneWidget);
     expect(find.text('1 to add, 0 skipped as existing'), findsOneWidget);
+    final box = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byType(TextField),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(box.autocorrect, isFalse);
+    expect(box.enableIMEPersonalizedLearning, isFalse);
 
     await tester.enterText(
       find.byType(TextField),
@@ -126,9 +140,9 @@ void main() {
     expect(find.text('2 to add, 1 skipped as existing'), findsOneWidget);
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(result, [
-      (label: '', url: 'https://example.com/a', ageSecretKey: ''),
-      (label: '', url: 'https://example.com/b', ageSecretKey: ''),
+    expect((result as UrlBatch).urls, [
+      'https://example.com/a',
+      'https://example.com/b',
     ]);
   });
 }

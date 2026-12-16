@@ -100,32 +100,33 @@ if(PLUGIN_BUNDLED_LIBRARIES)
     COMPONENT Runtime)
 endif()
 
-# Produced by the setup build hook during flutter_assemble.
-set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/windows")
-# A running Debug Helper holds its exe open and the copy below fails behind an
-# opaque MSB3073; only a Debug install with a changed Helper stops it, matched
-# by path so a Helper registered from an installed release is left alone.
+# The setup build hook publishes one set of Core artifacts during
+# flutter_assemble and names it in `current`; read it once and copy what that
+# set's manifest lists. string(JSON) needs CMake 3.19 where this runs.
+set(CORE_ARTIFACTS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../libclash/${FLUTTER_TARGET_PLATFORM}")
 install(CODE "
-  set(helper_src \"${CORE_ARTIFACTS_DIR}/FlClashHelperService.exe\")
-  set(helper_dst \"${INSTALL_BUNDLE_LIB_DIR}/FlClashHelperService.exe\")
-  if(\"\${CMAKE_INSTALL_CONFIG_NAME}\" STREQUAL \"Debug\" AND EXISTS \"\${helper_dst}\")
-    file(SHA256 \"\${helper_src}\" helper_src_hash)
-    file(SHA256 \"\${helper_dst}\" helper_dst_hash)
-    if(NOT helper_src_hash STREQUAL helper_dst_hash)
-      message(STATUS \"Stopping the Helper running from \${helper_dst} before installing the Debug build\")
-      file(TO_NATIVE_PATH \"\${helper_dst}\" helper_dst_native)
-      execute_process(COMMAND powershell -NoProfile -NonInteractive -Command
-        \"Get-Process -Name FlClashHelperService -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '\${helper_dst_native}' } | Stop-Process -Force\"
-        OUTPUT_QUIET ERROR_QUIET)
-    endif()
+  if(CMAKE_VERSION VERSION_LESS 3.19)
+    message(FATAL_ERROR \"Installing the Core reads its manifest with string(JSON), which needs CMake 3.19 or later; this is CMake \${CMAKE_VERSION}\")
   endif()
+  file(STRINGS \"${CORE_ARTIFACTS_DIR}/current\" core_set LIMIT_COUNT 1)
+  set(core_set_dir \"${CORE_ARTIFACTS_DIR}/\${core_set}\")
+  set(core_manifest_file \"\${core_set_dir}/manifest.json\")
+  if(NOT core_set OR NOT EXISTS \"\${core_manifest_file}\")
+    message(FATAL_ERROR \"No Core artifacts in ${CORE_ARTIFACTS_DIR}; the setup build hook did not publish them\")
+  endif()
+  file(READ \"\${core_manifest_file}\" core_manifest)
+  string(JSON core_count LENGTH \"\${core_manifest}\" files)
+  math(EXPR core_last \"\${core_count} - 1\")
+  set(core_set_files)
+  foreach(core_index RANGE \${core_last})
+    string(JSON core_name GET \"\${core_manifest}\" files \${core_index})
+    if(NOT EXISTS \"\${core_set_dir}/\${core_name}\")
+      message(FATAL_ERROR \"\${core_set_dir} lacks \${core_name}, which its manifest lists\")
+    endif()
+    list(APPEND core_set_files \"\${core_set_dir}/\${core_name}\")
+  endforeach()
+  file(INSTALL \${core_set_files} DESTINATION \"${INSTALL_BUNDLE_LIB_DIR}\" USE_SOURCE_PERMISSIONS)
 " COMPONENT Runtime)
-install(FILES
-  "${CORE_ARTIFACTS_DIR}/FlClashCore.exe"
-  "${CORE_ARTIFACTS_DIR}/FlClashHelperService.exe"
-  "${CORE_ARTIFACTS_DIR}/manifest.json"
-  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
-  COMPONENT Runtime)
 
 # Copy the native assets provided by the build.dart from all packages.
 set(NATIVE_ASSETS_DIR "${PROJECT_BUILD_DIR}native_assets/windows/")

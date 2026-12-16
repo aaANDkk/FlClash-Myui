@@ -5,7 +5,7 @@ enum CoreProcessOwner { direct, helper }
 
 enum CoreLifecycleOutcome { applied, coalesced, superseded }
 
-enum DesktopCorePhase { idle, starting, running, stopping, failed, closed }
+enum DesktopCorePhase { idle, starting, running, stopping, closed }
 
 final class CoreLifecycleResult {
   final int revision;
@@ -24,31 +24,26 @@ final class DesktopCoreTimeouts {
   final Duration connection;
   final Duration disconnection;
 
+  /// The exit's two stops add to 2.5 s from the start of the Core step.
+  /// `SystemAction.exitWatchdogDuration` counts 3 s from the start of the whole
+  /// exit and ends the process regardless, so the steps before the Core's
+  /// take their time out of what it leaves the second stop.
+  final Duration closing;
+  final Duration kill;
+
   const DesktopCoreTimeouts({
     this.ready = const Duration(seconds: 10),
     this.connection = const Duration(seconds: 10),
     this.disconnection = const Duration(seconds: 10),
+    this.closing = const Duration(milliseconds: 1500),
+    this.kill = const Duration(seconds: 1),
   });
 }
 
 final class CoreProcessStopResult {
-  final bool stopped;
   final bool exitConfirmed;
 
-  const CoreProcessStopResult({
-    required this.stopped,
-    required this.exitConfirmed,
-  });
-
-  @override
-  bool operator ==(Object other) {
-    return other is CoreProcessStopResult &&
-        other.stopped == stopped &&
-        other.exitConfirmed == exitConfirmed;
-  }
-
-  @override
-  int get hashCode => Object.hash(stopped, exitConfirmed);
+  const CoreProcessStopResult({required this.exitConfirmed});
 }
 
 abstract interface class CoreProcessLease {
@@ -58,7 +53,7 @@ abstract interface class CoreProcessLease {
 
   int get pid;
 
-  Future<CoreProcessStopResult> stop(Duration timeout);
+  Future<CoreProcessStopResult> stop(Duration timeout, {bool force = false});
 }
 
 final class DesktopCoreSession {
@@ -66,10 +61,19 @@ final class DesktopCoreSession {
   final CoreProcessLease lease;
   final int connectionGeneration;
 
+  /// The newest lifecycle revision issued before its launcher was chosen.
+  final int launchEpoch;
+
+  /// What its launch needed the Helper for, as the asker named it; null when
+  /// it did not.
+  final Object? helperDemand;
+
   const DesktopCoreSession({
     required this.sessionId,
     required this.lease,
     required this.connectionGeneration,
+    required this.launchEpoch,
+    this.helperDemand,
   });
 
   CoreProcessOwner get owner => lease.owner;
@@ -106,66 +110,6 @@ final class DesktopCoreFailure implements Exception {
         'owner: $owner, pid: $pid, '
         'generation: $connectionGeneration, cause: $cause)';
   }
-}
-
-sealed class DesktopCoreState {
-  const DesktopCoreState();
-
-  DesktopCorePhase get phase;
-}
-
-final class DesktopCoreIdle extends DesktopCoreState {
-  const DesktopCoreIdle();
-
-  @override
-  DesktopCorePhase get phase => DesktopCorePhase.idle;
-}
-
-final class DesktopCoreStarting extends DesktopCoreState {
-  final int revision;
-  final String sessionId;
-
-  const DesktopCoreStarting({required this.revision, required this.sessionId});
-
-  @override
-  DesktopCorePhase get phase => DesktopCorePhase.starting;
-}
-
-final class DesktopCoreRunning extends DesktopCoreState {
-  final DesktopCoreSession session;
-
-  const DesktopCoreRunning(this.session);
-
-  @override
-  DesktopCorePhase get phase => DesktopCorePhase.running;
-}
-
-final class DesktopCoreStopping extends DesktopCoreState {
-  final int revision;
-  final DesktopCoreSession session;
-
-  const DesktopCoreStopping({required this.revision, required this.session});
-
-  @override
-  DesktopCorePhase get phase => DesktopCorePhase.stopping;
-}
-
-final class DesktopCoreFailed extends DesktopCoreState {
-  final DesktopCoreFailure failure;
-
-  const DesktopCoreFailed(this.failure);
-
-  @override
-  DesktopCorePhase get phase => DesktopCorePhase.failed;
-}
-
-final class DesktopCoreClosed extends DesktopCoreState {
-  final int revision;
-
-  const DesktopCoreClosed(this.revision);
-
-  @override
-  DesktopCorePhase get phase => DesktopCorePhase.closed;
 }
 
 String createCoreSessionId() {

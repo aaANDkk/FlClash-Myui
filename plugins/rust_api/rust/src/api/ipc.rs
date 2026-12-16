@@ -13,20 +13,30 @@ pub enum IpcEventKind {
 pub struct IpcEvent {
     pub kind: IpcEventKind,
     pub pid: Option<u32>,
+    pub connection: Option<u64>,
     pub payload: Vec<u8>,
     pub error: Option<String>,
 }
 
 fn bridge(event: ipc::Event) -> IpcEvent {
-    let (kind, pid, payload, error) = match event {
-        ipc::Event::Connected { pid } => (IpcEventKind::Connected, pid, Vec::new(), None),
-        ipc::Event::Message(payload) => (IpcEventKind::Message, None, payload, None),
-        ipc::Event::Disconnected { error } => (IpcEventKind::Disconnected, None, Vec::new(), error),
-        ipc::Event::Failed(error) => (IpcEventKind::Failed, None, Vec::new(), Some(error)),
+    let (kind, pid, connection, payload, error) = match event {
+        ipc::Event::Connected { pid, connection } => (
+            IpcEventKind::Connected,
+            pid,
+            Some(connection),
+            Vec::new(),
+            None,
+        ),
+        ipc::Event::Message(payload) => (IpcEventKind::Message, None, None, payload, None),
+        ipc::Event::Disconnected { error } => {
+            (IpcEventKind::Disconnected, None, None, Vec::new(), error)
+        }
+        ipc::Event::Failed(error) => (IpcEventKind::Failed, None, None, Vec::new(), Some(error)),
     };
     IpcEvent {
         kind,
         pid,
+        connection,
         payload,
         error,
     }
@@ -51,8 +61,18 @@ impl IpcServer {
     #[frb(sync)]
     pub fn send(&self, message: Vec<u8>) -> Result<(), String> {
         self.server
-            .send(&message)
+            .send(&message, None)
             .map_err(|error| error.to_string())
+    }
+
+    /// False, unsent, when `connection` is no longer the one connected.
+    #[frb(sync)]
+    pub fn send_to(&self, message: Vec<u8>, connection: u64) -> Result<bool, String> {
+        match self.server.send(&message, Some(connection)) {
+            Ok(()) => Ok(true),
+            Err(error) if error.kind() == std::io::ErrorKind::NotConnected => Ok(false),
+            Err(error) => Err(error.to_string()),
+        }
     }
 
     pub fn close(&self) {

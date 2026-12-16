@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import 'package:prism_ui/edit_menu.dart';
@@ -88,10 +87,16 @@ class TextSelectionMenu extends StatefulWidget {
   State<TextSelectionMenu> createState() => _TextSelectionMenuState();
 }
 
+typedef _Item = ({Glyph glyph, String label});
+typedef _Action = ({_Item item, VoidCallback run});
+
 class _TextSelectionMenuState extends State<TextSelectionMenu> {
+  // Kept by owner, as SelectableRegion answers a pick with a new menu widget.
+  static final _closing = Expando<EditMenuRoute>();
+
   PopupRoute<void>? _route;
-  final _selection = ValueNotifier<Rect>(Rect.zero);
-  final _items = ValueNotifier<List<PopupMenuItem>>(const []);
+  ValueNotifier<Rect>? _selection;
+  ValueNotifier<List<PopupMenuItem>>? _items;
 
   @override
   void initState() {
@@ -100,45 +105,41 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
   }
 
   @override
-  void didUpdateWidget(TextSelectionMenu oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _updateSelection();
+  Widget build(BuildContext context) {
+    if (_route case final route?) {
+      final actions = _actions();
+      if (actions.isEmpty) {
+        _close();
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(_route, route)) {
+            _updateSelection();
+            _updateItems(actions);
+          }
+        });
       }
-    });
-    if (_route == null ||
-        listEquals(
-          _keysOf(widget.buttonItems),
-          _keysOf(oldWidget.buttonItems),
-        )) {
+    }
+    return const SizedBox.shrink();
+  }
+
+  void _updateItems(List<_Action> actions) {
+    final items = _items!;
+    final shown = items.value;
+    if (actions.length == shown.length &&
+        shown.indexed.every((entry) {
+          final (index, item) = entry;
+          return actions[index].item == (glyph: item.glyph, label: item.label);
+        })) {
       return;
     }
-    if (_route is EditMenuRoute) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _updateItems();
-        }
-      });
-      return;
-    }
-    _close();
-    _scheduleOpen();
+    items.value = _menuItems(actions);
   }
 
   @override
   void dispose() {
     _close();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _selection.dispose();
-      _items.dispose();
-    });
     super.dispose();
   }
-
-  static List<Object?> _keysOf(List<ContextMenuButtonItem> items) => [
-    for (final item in items) (item.type, item.label),
-  ];
 
   // This runs while the tree builds or unmounts, when nothing may push or pop.
   void _scheduleOpen() {
@@ -155,6 +156,8 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
       return;
     }
     _route = null;
+    _selection = null;
+    _items = null;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (route.isCurrent) {
         route.navigator!.pop();
@@ -164,100 +167,126 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
     });
   }
 
-  void _updateItems() {
-    final items = _menuItems();
-    if (items.isEmpty) {
-      _close();
-    } else {
-      _items.value = items;
+  // iOS puts the menu away after a pick that selects more, and brings up
+  // another for the new selection.
+  VoidCallback _reselecting(VoidCallback select) {
+    if (isDesktopPlatform) {
+      return select;
     }
+    return () {
+      if (_route case final EditMenuRoute route) {
+        _closing[widget.owner] = route;
+      }
+      _close();
+      select();
+      _scheduleOpen();
+    };
   }
 
-  List<PopupMenuItem> _menuItems() {
-    final localizations = UiLocalizations.of(widget.owner);
-    PopupMenuItem item(Glyph glyph, String label, VoidCallback onPressed) {
-      return PopupMenuItem(glyph: glyph, label: label, onPressed: onPressed);
-    }
-
-    // Look up, search, share and Live Text exist on some platforms only.
+  List<_Action> _actions() {
+    final l = UiLocalizations.of(context);
+    _Action action(Glyph glyph, String label, VoidCallback run) =>
+        (item: (glyph: glyph, label: label), run: run);
     return [
       for (final button in widget.buttonItems)
-        if (button.onPressed case final onPressed?)
+        if (button.onPressed case final run?)
           ?switch (button.type) {
-            ContextMenuButtonType.cut => item(
-              Glyphs.cut,
-              localizations.cut,
-              onPressed,
-            ),
-            ContextMenuButtonType.copy => item(
-              Glyphs.copy,
-              localizations.copy,
-              onPressed,
-            ),
-            ContextMenuButtonType.paste => item(
-              Glyphs.paste,
-              localizations.paste,
-              onPressed,
-            ),
-            ContextMenuButtonType.selectAll => item(
+            ContextMenuButtonType.cut => action(Glyphs.cut, l.cut, run),
+            ContextMenuButtonType.copy => action(Glyphs.copy, l.copy, run),
+            ContextMenuButtonType.paste => action(Glyphs.paste, l.paste, run),
+            ContextMenuButtonType.selectAll => action(
               Glyphs.selectAll,
-              localizations.selectAll,
-              onPressed,
+              l.selectAll,
+              _reselecting(run),
             ),
-            ContextMenuButtonType.custom
-                when button.label == localizations.select =>
-              item(Glyphs.selectAll, button.label!, onPressed),
+            ContextMenuButtonType.custom when button.label == l.select =>
+              action(Glyphs.selectAll, l.select, _reselecting(run)),
             _ => null,
           },
     ];
   }
+
+  void _invoke(int index, _Item item) {
+    if (!mounted) {
+      return;
+    }
+    final current = _actions().elementAtOrNull(index);
+    if (current != null && current.item == item) {
+      current.run();
+    }
+  }
+
+  List<PopupMenuItem> _menuItems(List<_Action> actions) => [
+    for (final (index, (:item, run: _)) in actions.indexed)
+      PopupMenuItem(
+        glyph: item.glyph,
+        label: item.label,
+        onPressed: () => _invoke(index, item),
+      ),
+  ];
 
   void _open() {
     final owner = widget.owner;
     if (!owner.mounted) {
       return;
     }
-    final items = _menuItems();
+    final items = _menuItems(_actions());
     final navigator = Navigator.maybeOf(owner);
     final navigatorBox = navigator?.context.findRenderObject();
     if (items.isEmpty || navigator == null || navigatorBox is! RenderBox) {
       return;
     }
+    final shown = _items = ValueNotifier(items);
     final route = _route = isDesktopPlatform
-        ? _popupRoute(navigatorBox, items)
-        : _editMenuRoute(navigatorBox, items);
+        ? _popupRoute(navigatorBox, shown)
+        : _editMenuRoute(shown);
+    unawaited(route.completed.whenComplete(shown.dispose));
     unawaited(navigator.push(route).whenComplete(() => _handlePopped(route)));
   }
 
-  PopupRoute<void> _editMenuRoute(
-    RenderBox navigatorBox,
-    List<PopupMenuItem> items,
-  ) {
-    _updateSelection();
-    _items.value = items;
-    return EditMenuRoute(
-      barrierLabel: UiLocalizations.of(widget.owner).close,
-      elevated: ElevatedSurfaceTheme.isIn(widget.owner),
-      items: _items,
-      selection: _selection,
+  EditMenuRoute _editMenuRoute(ValueNotifier<List<PopupMenuItem>> shown) {
+    final owner = widget.owner;
+    final selection = _selection = ValueNotifier(_anchorRect() ?? Rect.zero);
+    final route = EditMenuRoute(
+      barrierLabel: UiLocalizations.of(owner).close,
+      elevated: ElevatedSurfaceTheme.isIn(owner),
+      follows: _closing[owner] != null,
+      items: shown,
+      selection: selection,
     );
+    unawaited(
+      route.completed.whenComplete(() {
+        if (identical(_closing[owner], route)) {
+          _closing[owner] = null;
+        }
+        selection.dispose();
+      }),
+    );
+    return route;
   }
 
-  void _updateSelection() {
+  Rect? _anchorRect() {
     final box = Navigator.maybeOf(widget.owner)?.context.findRenderObject();
     if (box is! RenderBox || !box.attached) {
-      return;
+      return null;
     }
     final anchors = widget.anchors;
-    _selection.value = Rect.fromPoints(
+    return Rect.fromPoints(
       box.globalToLocal(anchors.primaryAnchor),
       box.globalToLocal(anchors.secondaryAnchor ?? anchors.primaryAnchor),
     );
   }
 
+  void _updateSelection() {
+    final rect = _anchorRect();
+    if (rect != null) {
+      _selection?.value = rect;
+    }
+  }
+
   PopupRoute<void> _popupRoute(
     RenderBox navigatorBox,
-    List<PopupMenuItem> items,
+    ValueNotifier<List<PopupMenuItem>> shown,
   ) {
     Rect anchor() {
       return navigatorBox.globalToLocal(widget.anchors.primaryAnchor) &
@@ -281,7 +310,13 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
       // drops its focus and selection before the item runs.
       builder: (_) => TapRegion(
         groupId: SelectableRegion,
-        child: TextFieldTapRegion(child: PopupMenu(items: items)),
+        child: TextFieldTapRegion(
+          child: ValueListenableBuilder(
+            valueListenable: shown,
+            builder: (_, items, _) =>
+                PopupMenu(key: ObjectKey(items), items: items),
+          ),
+        ),
       ),
     );
   }
@@ -293,7 +328,4 @@ class _TextSelectionMenuState extends State<TextSelectionMenu> {
     _route = null;
     ContextMenuController.removeAny();
   }
-
-  @override
-  Widget build(BuildContext context) => const SizedBox.shrink();
 }

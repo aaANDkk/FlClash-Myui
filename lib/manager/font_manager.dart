@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show BuildContext, ValueNotifier;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -116,20 +116,15 @@ class FontManager {
           : null;
       fontFamilyNotifier.value = null;
       final selectedPath = _selectedPath;
-      if (enabled) {
-        // Every font is registered, not just the selected one: the list previews
-        // each face in its own typeface, and a family that was never loaded
-        // previews as whatever the theme paints instead.
-        for (final font in _fonts) {
-          await _register(font.path);
-        }
-        if (selectedPath != null) {
-          final family = _families[selectedPath];
-          if (family == null) {
-            _selectedPath = null;
-          } else {
-            fontFamilyNotifier.value = family;
-          }
+      if (enabled && selectedPath != null) {
+        // Load only the active custom font at startup: Flutter's FontLoader has
+        // no unload API, so registering every unselected CJK font upfront would
+        // permanently pin tens to hundreds of megabytes in native RSS.
+        final family = await _register(selectedPath);
+        if (family == null) {
+          _selectedPath = null;
+        } else {
+          fontFamilyNotifier.value = family;
         }
       }
       await _persist();
@@ -140,7 +135,9 @@ class FontManager {
     }
   }
 
-  static Future<CustomFont?> _migrateLegacyFont(SharedPreferences? prefs) async {
+  static Future<CustomFont?> _migrateLegacyFont(
+    SharedPreferences? prefs,
+  ) async {
     final legacyPath = prefs?.getString(_prefKeyLegacyPath);
     String? path;
     if (legacyPath != null &&
@@ -377,12 +374,21 @@ class FontManager {
       );
     }
 
-    final bytes = Uint8List.fromList(rawBytes);
-    final byteData = ByteData.view(
-      bytes.buffer,
-      bytes.offsetInBytes,
-      bytes.lengthInBytes,
-    );
+    // Inspect read-only first so variable fonts and regular-weight fonts never
+    // allocate a redundant multi-megabyte buffer copy.
+    var bytes = rawBytes;
+    var byteData = ByteData.sublistView(bytes);
+    var cloned = false;
+    void ensureMutable() {
+      if (cloned) return;
+      bytes = Uint8List.fromList(rawBytes);
+      byteData = ByteData.view(
+        bytes.buffer,
+        bytes.offsetInBytes,
+        bytes.lengthInBytes,
+      );
+      cloned = true;
+    }
 
     final magic = byteData.getUint32(0, Endian.big);
     final isTtc = (magic == 0x74746366); // 'ttcf'
@@ -447,6 +453,7 @@ class FontManager {
             weight > 400 &&
             os2RecOffset != null &&
             os2Length != null) {
+          ensureMutable();
           byteData.setUint16(os2Offset + 4, 400, Endian.big);
 
           if (os2Offset + 64 <= bytes.length) {

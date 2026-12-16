@@ -404,6 +404,42 @@ void main() {
     expect(find.text('Reset'), findsOneWidget);
   });
 
+  for (final (asked, keyboardType, helped) in [
+    ('a url', TextInputType.url, false),
+    ('no keyboard type', null, true),
+  ]) {
+    testWidgets('InputDialog asked for $asked sets the keyboard to match', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        TestApp(
+          overrides: [_viewSizeOverride],
+          child: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () => showDialog<String>(
+                  context: context,
+                  builder: (_) => InputDialog(
+                    title: 'Value',
+                    value: '',
+                    keyboardType: keyboardType,
+                  ),
+                ),
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final field = tester.widget<EditableText>(find.byType(EditableText));
+      expect(field.autocorrect, helped);
+      expect(field.enableIMEPersonalizedLearning, helped);
+    });
+  }
+
   testWidgets('InputDialog grows with a long value instead of scrolling it', (
     tester,
   ) async {
@@ -466,6 +502,8 @@ void main() {
     await tester.pump();
     expect(editable().obscureText, isFalse);
     expect(editable().maxLines, 5);
+    expect(editable().autocorrect, isFalse);
+    expect(editable().enableIMEPersonalizedLearning, isFalse);
 
     await tester.tap(find.byTooltip('Hide password'));
     await tester.pump();
@@ -502,6 +540,9 @@ void main() {
 
     await tester.tap(find.text('Scalar'));
     await tester.pumpAndSettle();
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
     await tester.tap(find.text('Confirm'));
     await tester.pump();
     expect(find.byType(EntryDialog<String>), findsOneWidget);
@@ -768,6 +809,12 @@ void main() {
 
     await _openAddMenuItem(tester, 'Add');
     final fields = find.byType(TextFormField);
+    final inputs = tester.widgetList<EditableText>(find.byType(EditableText));
+    expect(inputs, hasLength(2));
+    for (final input in inputs) {
+      expect(input.autocorrect, isFalse);
+      expect(input.enableIMEPersonalizedLearning, isFalse);
+    }
     await tester.tap(find.byTooltip('Confirm'));
     await tester.pumpAndSettle();
     expect(find.text('Key cannot be empty'), findsOneWidget);
@@ -942,6 +989,9 @@ Future<void> _openAddMenuItem(WidgetTester tester, String label) async {
 Future<({EditorPage editor, BuildContext context})> _openQuickEdit(
   WidgetTester tester,
 ) async {
+  final ready = editorNativeReady;
+  editorNativeReady = () => false;
+  addTearDown(() => editorNativeReady = ready);
   await _openAddMenuItem(tester, 'Quick edit');
   return (
     editor: tester.widget<EditorPage>(find.byType(EditorPage)),

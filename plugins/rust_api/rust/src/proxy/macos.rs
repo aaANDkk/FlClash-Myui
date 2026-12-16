@@ -6,19 +6,36 @@ use super::{without_wininet_local, Target, PROXY_HOST};
 const NETWORKSETUP: &str = "/usr/sbin/networksetup";
 
 pub fn start(target: &Target) -> bool {
-    let commands: Vec<_> = network_services()
-        .iter()
-        .flat_map(|service| start_commands(service, target))
-        .collect();
-    command::run_all(commands, command::spawn)
+    start_services(&network_services(), target, command::spawn)
 }
 
 pub fn stop() -> bool {
-    let commands: Vec<_> = network_services()
-        .iter()
-        .flat_map(|service| stop_commands(service))
-        .collect();
-    command::run_all(commands, command::spawn)
+    stop_services(&network_services(), command::spawn)
+}
+
+fn start_services(
+    services: &[String],
+    target: &Target,
+    mut run: impl FnMut(&ProxyCommand) -> bool,
+) -> bool {
+    each_service(services, |service| {
+        command::run_all(start_commands(service, target), &mut run)
+    })
+}
+
+fn stop_services(services: &[String], mut run: impl FnMut(&ProxyCommand) -> bool) -> bool {
+    each_service(services, |service| {
+        command::run_each(stop_commands(service), &mut run)
+    })
+}
+
+/// A service that refuses does not keep the others from being set.
+fn each_service(services: &[String], mut apply: impl FnMut(&str) -> bool) -> bool {
+    let mut all = true;
+    for service in services {
+        all &= apply(service);
+    }
+    !services.is_empty() && all
 }
 
 fn network_services() -> Vec<String> {
@@ -115,6 +132,65 @@ mod tests {
              USB 10/100/1000 LAN\n\n",
         );
         assert_eq!(services, ["Wi-Fi", "USB 10/100/1000 LAN"]);
+    }
+
+    fn services() -> [String; 2] {
+        ["Wi-Fi".to_owned(), "USB LAN".to_owned()]
+    }
+
+    fn record_failing<'a>(
+        ran: &'a mut Vec<String>,
+        flag: &'a str,
+    ) -> impl FnMut(&ProxyCommand) -> bool + 'a {
+        move |command| {
+            ran.push(command.args[..2].join(" "));
+            command.args[..2] != [flag, "Wi-Fi"]
+        }
+    }
+
+    fn flags(commands: Vec<ProxyCommand>) -> Vec<String> {
+        commands
+            .into_iter()
+            .map(|command| command.args[..2].join(" "))
+            .collect()
+    }
+
+    #[test]
+    fn a_stop_runs_every_command_of_every_service_past_a_failure() {
+        let mut ran = Vec::new();
+        let stopped = stop_services(&services(), record_failing(&mut ran, "-setautoproxystate"));
+        assert!(!stopped);
+        let every = services()
+            .iter()
+            .flat_map(|service| stop_commands(service))
+            .collect();
+        assert_eq!(ran, flags(every));
+        assert!(stop_services(&services(), |_| true));
+    }
+
+    #[test]
+    fn a_start_sets_the_next_service_after_one_fails_but_not_the_rest_of_that_one() {
+        let target = Target::Manual {
+            port: 7890,
+            bypass_domain: &[],
+        };
+        let mut ran = Vec::new();
+        let started = start_services(
+            &services(),
+            &target,
+            record_failing(&mut ran, "-setwebproxy"),
+        );
+        assert!(!started);
+        let wifi = ["-setautoproxystate Wi-Fi", "-setwebproxy Wi-Fi"].map(String::from);
+        assert_eq!(
+            ran,
+            [wifi.to_vec(), flags(start_commands("USB LAN", &target))].concat()
+        );
+    }
+
+    #[test]
+    fn no_service_is_a_failure() {
+        assert!(!stop_services(&[], |_| panic!("no service to set")));
     }
 
     #[test]

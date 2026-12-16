@@ -1,28 +1,21 @@
-use crate::service::hub::{
-    ensure_core_sha256_configured, log_message, release_managed_core_on_shutdown, routes,
-};
+use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
+use crate::service::hub::serve_incoming;
+use crate::service::logs::log_message;
 
 use anyhow::{bail, Context, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::future::Future;
 use std::io::{Error, ErrorKind};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::Path;
-use std::pin::Pin;
 use std::process::{Command, Stdio};
-use std::task::{Context as TaskContext, Poll};
 use std::time::Duration;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::runtime::Runtime;
 use tokio::signal::unix::{signal, SignalKind};
-use tokio::time::Sleep;
-use tokio_stream::Stream;
 
-const SERVICE_NAME: &str = "flclash-helper";
-const UNIT_PATH: &str = "/etc/systemd/system/flclash-helper.service";
-const RUNTIME_DIR_NAME: &str = "flclash";
-const SOCKET_PATH: &str = "/run/flclash/helper.sock";
+const UNIT_PATH: &str = env!("HELPER_UNIT_PATH");
+const SOCKET_PATH: &str = env!("HELPER_SOCKET_PATH");
 const OWNER_UID_ENV: &str = "FLCLASH_HELPER_OWNER_UID";
 const OWNER_GID_ENV: &str = "FLCLASH_HELPER_OWNER_GID";
 const SOCKET_MODE: u32 = 0o660;
@@ -76,7 +69,25 @@ pub(super) fn ensure_owner_socket(address: &str) -> Result<(), Error> {
             "Core address is not a socket owned by the Helper owner",
         ));
     }
+    let directory = Path::new(address)
+        .parent()
+        .ok_or_else(|| Error::other("Core address has no directory"))?;
+    let directory = fs::symlink_metadata(directory)?;
+    if !is_private_directory(
+        directory.is_dir(),
+        directory.uid(),
+        directory.mode(),
+        owner.uid,
+    ) {
+        return Err(Error::other(
+            "Core socket directory is not private to the Helper owner",
+        ));
+    }
     Ok(())
+}
+
+fn is_private_directory(is_directory: bool, uid: u32, mode: u32, owner: u32) -> bool {
+    is_directory && uid == owner && mode & 0o077 == 0
 }
 
 fn owner_from_env() -> Result<Owner> {
@@ -163,7 +174,7 @@ fn unit_contents(executable: &Path, owner: Owner) -> String {
          Group={gid}\n\
          Environment={OWNER_UID_ENV}={uid}\n\
          Environment={OWNER_GID_ENV}={gid}\n\
-         RuntimeDirectory={RUNTIME_DIR_NAME}\n\
+         RuntimeDirectory={runtime_directory}\n\
          RuntimeDirectoryMode=0755\n\
          Restart=on-failure\n\
          RestartSec=5\n\
@@ -173,7 +184,21 @@ fn unit_contents(executable: &Path, owner: Owner) -> String {
         executable = quoted_unit_argument(executable),
         uid = owner.uid,
         gid = owner.gid,
+        runtime_directory = runtime_directory(),
     )
+}
+
+fn unit_name() -> &'static str {
+    UNIT_PATH.rsplit('/').next().unwrap_or(UNIT_PATH)
+}
+
+/// systemd creates `RuntimeDirectory=` under /run, and the socket is bound inside it.
+fn runtime_directory() -> &'static str {
+    SOCKET_PATH
+        .strip_prefix("/run/")
+        .and_then(|path| path.rsplit_once('/'))
+        .map(|(directory, _)| directory)
+        .expect("the Helper socket sits in a directory under /run")
 }
 
 /// The unit runs this binary as root at every boot, so one the invoking user
@@ -211,7 +236,8 @@ fn ensure_unit_is_free_for(owner: Owner) -> Result<()> {
     match installed_owner_uid(&existing) {
         Some(uid) if uid != owner.uid => bail!(
             "the Helper is already installed for UID {uid}; \
-             run `FlClashHelperService uninstall` as that user first"
+             run `{} uninstall` as that user first",
+            env!("HELPER_SERVICE_NAME")
         ),
         _ => Ok(()),
     }
@@ -229,12 +255,12 @@ fn install_service() -> Result<()> {
         .with_context(|| format!("secure {UNIT_PATH}"))?;
 
     run_systemctl(&["daemon-reload"])?;
-    run_systemctl(&["enable", SERVICE_NAME])?;
-    run_systemctl(&["restart", SERVICE_NAME])
+    run_systemctl(&["enable", unit_name()])?;
+    run_systemctl(&["restart", unit_name()])
 }
 
 fn uninstall_service() -> Result<()> {
-    silence_systemctl(&["disable", "--now", SERVICE_NAME]);
+    silence_systemctl(&["disable", "--now", unit_name()]);
     match fs::remove_file(UNIT_PATH) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
@@ -277,10 +303,8 @@ fn run_service() -> Result<()> {
                 _ = interrupt.recv() => {}
             }
         };
-        let incoming = AuthorizedIncoming::bind(owner)?;
-        warp::serve(routes())
-            .serve_incoming_with_graceful_shutdown(incoming, shutdown)
-            .await;
+        let listener = bind_helper_socket()?;
+        serve_incoming(|| accept_authorized(&listener, owner), shutdown).await;
         release_managed_core_on_shutdown();
         Ok(())
     })
@@ -289,68 +313,55 @@ fn run_service() -> Result<()> {
 /// Connections are filtered by peer credential rather than by the socket mode
 /// alone: a supplementary group membership is enough to reach a `0660` socket,
 /// and only the installing user may drive a Core that runs as root.
-struct AuthorizedIncoming {
-    listener: UnixListener,
-    owner: Owner,
-    retry: Option<Pin<Box<Sleep>>>,
+async fn accept_authorized(listener: &UnixListener, owner: Owner) -> Option<UnixStream> {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                if is_authorized_peer(&stream, owner) {
+                    return Some(stream);
+                }
+            }
+            Err(error) => {
+                log_message(format!("Helper could not accept a connection: {error}"));
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+            }
+        }
+    }
 }
 
-impl AuthorizedIncoming {
-    fn bind(owner: Owner) -> Result<Self> {
-        if Path::new(SOCKET_PATH).exists() {
-            fs::remove_file(SOCKET_PATH).with_context(|| format!("remove stale {SOCKET_PATH}"))?;
-        }
-        let listener =
-            UnixListener::bind(SOCKET_PATH).with_context(|| format!("bind {SOCKET_PATH}"))?;
-        fs::set_permissions(SOCKET_PATH, fs::Permissions::from_mode(SOCKET_MODE))
-            .with_context(|| format!("secure {SOCKET_PATH}"))?;
-        Ok(Self {
-            listener,
-            owner,
-            retry: None,
-        })
+fn bind_helper_socket() -> Result<UnixListener> {
+    if Path::new(SOCKET_PATH).exists() {
+        fs::remove_file(SOCKET_PATH).with_context(|| format!("remove stale {SOCKET_PATH}"))?;
     }
+    let listener =
+        UnixListener::bind(SOCKET_PATH).with_context(|| format!("bind {SOCKET_PATH}"))?;
+    fs::set_permissions(SOCKET_PATH, fs::Permissions::from_mode(SOCKET_MODE))
+        .with_context(|| format!("secure {SOCKET_PATH}"))?;
+    Ok(listener)
 }
 
 fn is_authorized_peer(stream: &UnixStream, owner: Owner) -> bool {
     matches!(stream.peer_cred(), Ok(credentials) if credentials.uid() == owner.uid)
 }
 
-impl Stream for AuthorizedIncoming {
-    type Item = Result<UnixStream, Error>;
-
-    /// hyper ends the whole server on the first accept error it is handed, so
-    /// resource exhaustion is logged and retried after a pause instead.
-    fn poll_next(
-        mut self: Pin<&mut Self>,
-        context: &mut TaskContext<'_>,
-    ) -> Poll<Option<Self::Item>> {
-        loop {
-            if let Some(retry) = self.retry.as_mut() {
-                match retry.as_mut().poll(context) {
-                    Poll::Ready(()) => self.retry = None,
-                    Poll::Pending => return Poll::Pending,
-                }
-            }
-            match self.listener.poll_accept(context) {
-                Poll::Ready(Ok((stream, _))) => {
-                    if is_authorized_peer(&stream, self.owner) {
-                        return Poll::Ready(Some(Ok(stream)));
-                    }
-                }
-                Poll::Ready(Err(error)) => {
-                    log_message(format!("Helper could not accept a connection: {error}"));
-                    self.retry = Some(Box::pin(tokio::time::sleep(ACCEPT_RETRY_DELAY)));
-                }
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installs_and_listens_where_the_app_looks() {
+        assert_eq!(UNIT_PATH, env!("HELPER_UNIT_PATH"));
+        assert_eq!(SOCKET_PATH, env!("HELPER_SOCKET_PATH"));
+    }
+
+    #[test]
+    fn a_core_socket_directory_is_the_owners_and_closed_to_others() {
+        assert!(is_private_directory(true, 1000, 0o040_700, 1000));
+        assert!(!is_private_directory(true, 1000, 0o040_755, 1000));
+        assert!(!is_private_directory(true, 1000, 0o041_777, 1000));
+        assert!(!is_private_directory(true, 1001, 0o040_700, 1000));
+        assert!(!is_private_directory(false, 1000, 0o120_700, 1000));
+    }
 
     #[test]
     fn parses_service_commands() {
@@ -393,7 +404,9 @@ mod tests {
         assert!(unit.contains("Group=1001\n"));
         assert!(unit.contains("Environment=FLCLASH_HELPER_OWNER_UID=1000\n"));
         assert!(unit.contains("Environment=FLCLASH_HELPER_OWNER_GID=1001\n"));
-        assert!(unit.contains("RuntimeDirectory=flclash\n"));
+        let directory = Path::new(SOCKET_PATH).parent().unwrap();
+        let directory = directory.strip_prefix("/run").unwrap().display();
+        assert!(unit.contains(&format!("RuntimeDirectory={directory}\n")));
         assert!(unit.contains("Restart=on-failure\n"));
         assert!(unit.contains("StartLimitBurst=5\n"));
         assert!(!unit.contains("network-online.target"));

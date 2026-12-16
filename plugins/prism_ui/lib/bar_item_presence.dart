@@ -7,7 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/glyph_icon.dart';
 import 'package:prism_ui/liquid_glass.dart';
-import 'package:prism_ui/navigator.dart';
+import 'package:prism_ui/sheet_navigator.dart';
 import 'package:prism_ui/page_transition.dart';
 
 /// SwiftUI's glass toolbar springs an item in from 1.2 and a blur of 10 a

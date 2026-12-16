@@ -222,24 +222,20 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
 
   // Impeller redraws a moving page in full each frame.
   final _motionSnapshot = SnapshotController();
-  Animation<double>? _sheetCover;
+  SheetCover? _sheetCover;
   var _glass = false;
+  var _touched = false;
 
-  // Only a page going out of view is drawn from its snapshot. One coming into
-  // view stays live, as a frozen picture of it would show what it held when
-  // last covered, such as a press still fading out, until it settles.
+  // Frozen, the page a slide brings in would keep a press still fading out.
   void _updateMotionSnapshot() {
     final animation = this.animation!;
     final secondary = secondaryAnimation!;
     final dragged = navigator?.userGestureInProgress ?? false;
-    // Under a moving sheet the page holds still behind the scrim, while glass
-    // would sample a picture of it.
-    final underMovingSheet =
-        !_glass && (_sheetCover?.status.isAnimating ?? false);
     _motionSnapshot.allowSnapshotting =
-        underMovingSheet ||
+        (_sheetCover?.snapshotsPage(glass: _glass, touched: _touched) ??
+            false) ||
         (_coveredByZoom.value
-            ? animation.isCompleted && secondary.isAnimating
+            ? animation.isCompleted && secondary.isAnimating && !_touched
             : (secondary.status == AnimationStatus.forward && !dragged) ||
                   (!recedesCovered &&
                       ((animation.status.isAnimating &&
@@ -257,11 +253,20 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   }
 
   void _handleStatus(AnimationStatus _) {
+    _touched = false;
     updateBarItems();
     _updateMotionSnapshot();
   }
 
-  void _handleSheetCoverStatus(AnimationStatus _) => _updateMotionSnapshot();
+  void _handleSheetCoverStatus(AnimationStatus _) {
+    _touched = false;
+    _updateMotionSnapshot();
+  }
+
+  void _handleTouch(PointerEvent _) {
+    _touched = true;
+    _updateMotionSnapshot();
+  }
 
   void _handleUserGesture() {
     updateBarItems();
@@ -336,7 +341,8 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
     _userGesture = navigator?.userGestureInProgressNotifier
       ?..addListener(_handleUserGesture);
     _sheetCover = sheetCoverOfRoute(this)
-      ..addStatusListener(_handleSheetCoverStatus);
+      ..addStatusListener(_handleSheetCoverStatus)
+      ..betweenDetents.addListener(_updateMotionSnapshot);
   }
 
   @override
@@ -348,7 +354,9 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
       ..removeListener(updateBarItems)
       ..removeStatusListener(_handleStatus);
     _userGesture?.removeListener(_handleUserGesture);
-    _sheetCover?.removeStatusListener(_handleSheetCoverStatus);
+    _sheetCover
+      ?..removeStatusListener(_handleSheetCoverStatus)
+      ..betweenDetents.removeListener(_updateMotionSnapshot);
     _nextOverdrag?.removeListener(_copyOverdrag);
     _nextSecondary?.removeStatusListener(_handleNextSecondaryStatus);
     _coveringOverdrag.dispose();
@@ -372,6 +380,25 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
         enabled: LiquidGlassScope.of(context),
         child: child,
       ),
+    );
+  }
+
+  @protected
+  Widget buildCardPage(BuildContext context);
+
+  // Under the route's IgnorePointer, so only a touch the page takes counts.
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _handleTouch,
+      onPointerSignal: _handleTouch,
+      onPointerPanZoomStart: _handleTouch,
+      child: buildCardPage(context),
     );
   }
 
@@ -405,6 +432,7 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
   bool didPop(T? result) {
     final controller = this.controller!;
     final velocity = controller.isAnimating ? controller.velocity : null;
+    final dragged = _isDragBackActive;
     final popped = super.didPop(result);
     // A pop that only drops a local history entry, such as a search layer,
     // leaves the route in place.
@@ -412,7 +440,7 @@ mixin CardRouteMixin<T> on ModalRoute<T> {
       return false;
     }
     // A drag back lets go with its own spring.
-    if (this case DragBackRouteMixin<T>(isDragBackActive: true)) {
+    if (dragged) {
       return popped;
     }
     if (!controller.isDismissed) {
@@ -478,11 +506,7 @@ class HomeRoute<T> extends PageRoute<T> with CardRouteMixin<T> {
   Color settledFillOf(Color surface) => Colors.transparent;
 
   @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
+  Widget buildCardPage(BuildContext context) {
     return Semantics(
       scopesRoute: true,
       explicitChildNodes: true,

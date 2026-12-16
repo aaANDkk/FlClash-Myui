@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "macos", windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod facts;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -41,6 +44,8 @@ pub fn listen(sink: StreamSink<NetworkState, SseCodec>) {
         *current = Some(sink);
     }
     if let Some(signals) = SIGNALS.get_or_init(start) {
+        #[cfg(windows)]
+        platform::refresh();
         let _ = signals.send(Signal::Listen);
     }
 }
@@ -109,7 +114,7 @@ mod platform {
     #[cfg(target_os = "macos")]
     pub use super::macos::{state, watch};
     #[cfg(windows)]
-    pub use super::windows::{state, watch};
+    pub use super::windows::{refresh, state, watch};
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]

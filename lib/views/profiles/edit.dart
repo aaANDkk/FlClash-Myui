@@ -18,10 +18,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 enum _ProfileField { label, url, autoUpdateInterval }
 
+Future<void> showEditProfile(BuildContext context, Profile profile) =>
+    showExtend<void>(
+      context,
+      builder: (context) => SheetProvider.of(context)!.copyWith(
+        onClose: () => Navigator.maybePop(context),
+        child: EditProfileView(profile: profile),
+      ),
+    );
+
 class EditProfileView extends ConsumerStatefulWidget {
   final Profile profile;
+  @visibleForTesting
+  final Future<FileInfo?> Function(Profile profile)? fileInfoReader;
 
-  const EditProfileView({super.key, required this.profile});
+  const EditProfileView({
+    super.key,
+    required this.profile,
+    @visibleForTesting this.fileInfoReader,
+  });
 
   @override
   ConsumerState<EditProfileView> createState() => _EditProfileViewState();
@@ -33,6 +48,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   late final TextEditingController _ageSecretKeyController;
   late final TextEditingController _autoUpdateDurationController;
   late bool _autoUpdate;
+  late bool _trustInbounds;
   late bool _directUpdate;
   Uint8List? _editedData;
   bool _attempted = false;
@@ -49,6 +65,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       text: widget.profile.ageSecretKey,
     );
     _autoUpdate = widget.profile.autoUpdate;
+    _trustInbounds = widget.profile.trustInbounds;
     _directUpdate = widget.profile.directUpdate;
     _autoUpdateDurationController = TextEditingController(
       text: widget.profile.autoUpdateDuration.inMinutes.toString(),
@@ -58,8 +75,10 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
   }
 
   Future<void> _updateFileInfo() async {
-    final file = await widget.profile.file;
-    final fileInfo = await file.getFileInfo();
+    final reader = widget.fileInfoReader;
+    final fileInfo = reader != null
+        ? await reader(widget.profile)
+        : await (await widget.profile.file).getFileInfo();
     if (!mounted) {
       return;
     }
@@ -134,6 +153,7 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
       ageSecretKey: _ageSecretKeyController.text.trim(),
       label: _labelController.text,
       autoUpdate: _autoUpdate,
+      trustInbounds: _trustInbounds,
       directUpdate: _directUpdate,
       autoUpdateDuration: interval != null && interval > 0
           ? Duration(minutes: interval)
@@ -186,6 +206,13 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
     if (_autoUpdate == value) return;
     setState(() {
       _autoUpdate = value;
+    });
+  }
+
+  void _setTrustInbounds(bool value) {
+    if (_trustInbounds == value) return;
+    setState(() {
+      _trustInbounds = value;
     });
   }
 
@@ -352,6 +379,20 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
             ),
           ],
         ),
+      if (isUrl)
+        generateSection(
+          items: [
+            FormRow(
+              title: appLocalizations.trustSubscription,
+              onPressed: () => _setTrustInbounds(!_trustInbounds),
+              trailing: Switch(
+                value: _trustInbounds,
+                onChanged: _setTrustInbounds,
+              ),
+            ),
+          ],
+          footer: appLocalizations.trustSubscriptionDesc,
+        ),
       generateSection(
         items: [
           _ProfileFileItem(
@@ -480,6 +521,7 @@ class _ProfileUrlField extends StatelessWidget {
         keyboardType: TextInputType.url,
         textInputAction: TextInputAction.next,
         autocorrect: false,
+        enableIMEPersonalizedLearning: false,
         inputFormatters: TextInputLimits.limit(TextInputLimits.url),
         onChanged: onChanged,
       ),

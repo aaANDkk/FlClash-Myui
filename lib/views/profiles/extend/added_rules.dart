@@ -29,7 +29,11 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
     ]);
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(rule: rule, exits: exits),
+      builder: (_) => RuleForm(
+        rule: rule,
+        exits: exits,
+        meshOutbounds: ref.read(meshOutboundsProvider),
+      ),
     );
     if (res == null) {
       return;
@@ -268,7 +272,9 @@ class ExitsSection extends ConsumerWidget {
     final own = ref.watch(profileRulesProvider(profileId)).value ?? const [];
     final global = ref.watch(globalRulesProvider).value ?? const [];
     final disabled =
-        ref.watch(profileDisabledRuleIdsProvider(profileId)).value ?? const [];
+        (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
+                const <int>[])
+            .toSet();
     return {
       ...customExitsOf([
         ...own,
@@ -331,6 +337,7 @@ class ExitsSection extends ConsumerWidget {
                 items: [
                   for (final name in RuleTarget.ruleTargetNames)
                     if (!groupTypes.containsKey(name)) name,
+                  ...ref.watch(meshOutboundsProvider),
                 ],
               ),
               SelectionSection(
@@ -381,7 +388,9 @@ class ExitsSection extends ConsumerWidget {
   }) {
     bool usable(String? name) =>
         name != null &&
-        (RuleTarget.ruleTargets.contains(name) || names!.contains(name));
+        (RuleTarget.ruleTargets.contains(name) ||
+            ref.watch(meshOutboundsProvider).contains(name) ||
+            names!.contains(name));
     final invalid = names != null && target != null && !usable(target);
     final actual = names == null || (target != null && !invalid)
         ? null
@@ -455,8 +464,9 @@ class _GlobalAddedRulesItem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final rules = ref.watch(globalRulesProvider).value ?? const <Rule>[];
     final disabled =
-        ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
-        const <int>[];
+        (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
+                const <int>[])
+            .toSet();
     final enabled = rules.where((rule) => !disabled.contains(rule.id)).length;
     return ListItem.open(
       title: Text(context.appLocalizations.controlGlobalAddedRules),

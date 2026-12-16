@@ -327,9 +327,14 @@ class RenderSuperSliverList extends RenderSliverMultiBoxAdaptor {
         ? childScrollOffset(firstVisible)
         : null;
 
+    final first = _layoutStart();
+    for (var child = firstChild; child != first; child = childAfter(child!)) {
+      ++leadingGarbage;
+    }
+
     RenderBox? previousChild;
-    int index = firstChild != null ? indexOf(firstChild!) : 0;
-    for (var child = firstChild; child != null; child = childAfter(child)) {
+    int index = first != null ? indexOf(first) : 0;
+    for (var child = first; child != null; child = childAfter(child)) {
       if (trailingGarbage > 0) {
         ++trailingGarbage;
       } else {
@@ -617,6 +622,34 @@ class RenderSuperSliverList extends RenderSliverMultiBoxAdaptor {
     }
 
     childManager.didFinishLayout();
+  }
+
+  RenderBox? _layoutStart() {
+    final first = firstChild;
+    if (!_anchorAtEnd ||
+        first == null ||
+        indexOf(lastChild!) - indexOf(first) + 1 == childCount) {
+      return first;
+    }
+
+    RenderBox? start = first;
+    while (start != null && super.childScrollOffset(start) == null) {
+      start = childAfter(start);
+    }
+
+    if (start == first) return first;
+    final from = indexOf(first);
+    final to = indexOf(start ?? lastChild!);
+    visitChildren((child) {
+      final data = child.parentData! as SliverMultiBoxAdaptorParentData;
+      if (data.keptAlive &&
+          data.layoutOffset != null &&
+          data.index! > from &&
+          data.index! < to) {
+        start = first;
+      }
+    });
+    return start;
   }
 
   RenderBox? _firstWholeVisibleChild() {

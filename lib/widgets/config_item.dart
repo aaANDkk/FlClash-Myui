@@ -122,7 +122,6 @@ class ConfigToggleItem extends _ConfigItem<bool> {
     required super.selector,
     required super.title,
     required super.onChanged,
-    super.subtitle,
     super.leading,
     super.minHeight,
     this.enabled = true,
@@ -141,7 +140,6 @@ class ConfigToggleItem extends _ConfigItem<bool> {
       leading: leading,
       minTileHeight: minHeight,
       title: Text(title(appLocalizations)),
-      subtitle: buildSubtitle(appLocalizations),
       value: value,
       onChanged: enabled ? (value) => onChanged(ref, value) : null,
     );
@@ -206,6 +204,7 @@ class ConfigTextItem extends _ConfigItem<String> {
     this.validator,
     this.normalize,
     this.allowEmpty = false,
+    this.emptyText,
     super.leading,
   });
 
@@ -214,6 +213,7 @@ class ConfigTextItem extends _ConfigItem<String> {
   final ConfigValidator? validator;
   final String Function(String value)? normalize;
   final bool allowEmpty;
+  final String? emptyText;
 
   String? _normalize(String? value) {
     if (value == null) {
@@ -231,12 +231,14 @@ class ConfigTextItem extends _ConfigItem<String> {
   ) {
     final label = title(appLocalizations);
     final validator = this.validator;
+    final shown = value.isEmpty ? emptyText : value;
     return ListItem.input(
       leading: leading,
       title: Text(label),
-      subtitle: value.isEmpty ? null : Text(value),
+      subtitle: shown == null ? null : Text(shown),
       dialogTitle: label,
       value: value,
+      hintText: emptyText,
       maxLength: maxLength,
       keyboardType: keyboardType,
       validator: (text) {

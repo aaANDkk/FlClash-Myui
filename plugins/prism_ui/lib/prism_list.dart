@@ -121,7 +121,6 @@ class PrismListView extends BoxScrollView {
     super.shrinkWrap,
     super.padding,
     super.scrollCacheExtent,
-    super.keyboardDismissBehavior,
     super.clipBehavior,
     required this.itemCount,
     required this.itemBuilder,

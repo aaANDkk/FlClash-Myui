@@ -13,6 +13,8 @@ mod windows;
 #[cfg(any(windows, test))]
 mod wininet;
 
+use crate::api::proxy::ProxyCommand;
+
 const PROXY_HOST: &str = "127.0.0.1";
 
 /// WinINet's entry for hosts without a dot, kept in a list that may come from
@@ -41,35 +43,76 @@ pub enum Target<'a> {
     },
 }
 
-pub fn start(port: u32, bypass_domain: &[String], pac_script: Option<&str>) -> bool {
-    let port = match u16::try_from(port) {
-        Ok(port) if port != 0 => port,
-        _ => return false,
-    };
-    let target = match pac_script {
+fn target<'a>(
+    port: u32,
+    bypass_domain: &'a [String],
+    pac_script: Option<&str>,
+) -> Option<Target<'a>> {
+    let port = u16::try_from(port).ok().filter(|&port| port != 0)?;
+    Some(match pac_script {
         None => Target::Manual {
             port,
             bypass_domain,
         },
         Some(script) => {
             let script = script.replace(PAC_PORT_PLACEHOLDER, &port.to_string());
-            match platform::serve_pac(script) {
-                Some(url) => Target::Pac { url },
-                None => return false,
+            Target::Pac {
+                url: platform::serve_pac(script)?,
             }
         }
-    };
-    platform::start(&target)
+    })
 }
 
+#[cfg(not(target_os = "linux"))]
+pub fn start(port: u32, bypass_domain: &[String], pac_script: Option<&str>) -> bool {
+    target(port, bypass_domain, pac_script).is_some_and(|target| platform::start(&target))
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn stop() -> bool {
     platform::stop()
 }
 
+#[cfg(target_os = "linux")]
+pub fn start(_port: u32, _bypass_domain: &[String], _pac_script: Option<&str>) -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub fn stop() -> bool {
+    false
+}
+
+#[cfg(target_os = "linux")]
+pub fn plan_start(
+    port: u32,
+    bypass_domain: &[String],
+    pac_script: Option<&str>,
+) -> Option<Vec<ProxyCommand>> {
+    linux::start_plan(&target(port, bypass_domain, pac_script)?)
+}
+
+#[cfg(target_os = "linux")]
+pub fn plan_stop() -> Option<Vec<ProxyCommand>> {
+    linux::stop_plan()
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn plan_start(
+    _port: u32,
+    _bypass_domain: &[String],
+    _pac_script: Option<&str>,
+) -> Option<Vec<ProxyCommand>> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn plan_stop() -> Option<Vec<ProxyCommand>> {
+    None
+}
+
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod platform {
-    #[cfg(target_os = "linux")]
-    pub use super::linux::{start, stop};
     #[cfg(target_os = "macos")]
     pub use super::macos::{start, stop};
     pub use super::pac::serve as serve_pac;
@@ -96,8 +139,9 @@ mod platform {
 mod tests {
     #[test]
     fn rejects_ports_outside_the_tcp_port_range() {
-        assert!(!super::start(0, &[], None));
-        assert!(!super::start(65536, &[], None));
-        assert!(!super::start(0, &[], Some("")));
+        assert!(super::target(0, &[], None).is_none());
+        assert!(super::target(65536, &[], None).is_none());
+        assert!(super::target(0, &[], Some("")).is_none());
+        assert!(super::target(65535, &[], None).is_some());
     }
 }

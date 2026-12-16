@@ -3,6 +3,7 @@ library;
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/clash_config.dart';
+import 'package:fl_clash/models/config.dart' show tailscaleOutbound;
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -266,8 +267,14 @@ class RuleForm extends StatefulWidget {
 
   /// The custom exits other added rules already go to.
   final Iterable<String> exits;
+  final List<String> meshOutbounds;
 
-  const RuleForm({super.key, this.rule, this.exits = const []});
+  const RuleForm({
+    super.key,
+    this.rule,
+    this.exits = const [],
+    this.meshOutbounds = const [],
+  });
 
   @override
   State<RuleForm> createState() => _RuleFormState();
@@ -393,7 +400,12 @@ class _RuleFormState extends State<RuleForm> {
     final appLocalizations = context.appLocalizations;
     final issue = _attempted ? _issue() : null;
     final basic = [
-      for (final name in RuleTarget.ruleTargetNames) (name: name, exit: false),
+      for (final name in {
+        ...RuleTarget.ruleTargetNames,
+        ...widget.meshOutbounds,
+        if (!_target.exit && _target.name == tailscaleOutbound) _target.name,
+      })
+        (name: name, exit: false),
     ];
     final exits = [
       for (final name in {

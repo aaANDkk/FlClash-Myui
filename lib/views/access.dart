@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -66,9 +65,8 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   Future<void> _handleGrantInstalledAppsPermission() async {
     final appLocalizations = context.appLocalizations;
-    final granted = await ref
-        .read(systemActionProvider.notifier)
-        .requestInstalledAppsPermission();
+    final systemAction = ref.read(systemActionProvider.notifier);
+    final granted = await systemAction.requestInstalledAppsPermission();
     if (!mounted) {
       return;
     }
@@ -80,7 +78,7 @@ class _AccessViewState extends ConsumerState<AccessView>
         confirmText: appLocalizations.settings,
       );
       if (res == true) {
-        await app?.openAppSettings();
+        await systemAction.openAppSettings();
       }
       return;
     }
@@ -326,6 +324,7 @@ class _AccessViewState extends ConsumerState<AccessView>
 
   Widget _buildContent({
     required List<Package> packages,
+    required Map<String, int> indices,
     required bool isSearching,
   }) {
     return NullStatusSwitcher(
@@ -336,7 +335,11 @@ class _AccessViewState extends ConsumerState<AccessView>
         label: context.appLocalizations.noData,
         illustration: NullStatusIllustration.apps,
       ),
-      child: _PackageList(packages: packages, onSelected: _handleSelected),
+      child: _PackageList(
+        packages: packages,
+        indices: indices,
+        onSelected: _handleSelected,
+      ),
     );
   }
 
@@ -377,9 +380,11 @@ class _AccessViewState extends ConsumerState<AccessView>
         )
         .whereMatches(query, (package) => [package.label, package.packageName])
         .toList();
-    final viewPackageNames = {
-      for (final package in viewPackages) package.packageName,
+    final indices = {
+      for (var i = 0; i < viewPackages.length; i++)
+        viewPackages[i].packageName: i,
     };
+    final viewPackageNames = indices.keys;
     final needsInstalledAppsPermission =
         packages.isEmpty && !_installedAppsPermissionGranted;
     // Only a choice of the user's changes the bar: a list still loading or
@@ -445,6 +450,7 @@ class _AccessViewState extends ConsumerState<AccessView>
                   status: !accessControl.enable,
                   child: _buildContent(
                     packages: viewPackages,
+                    indices: indices,
                     isSearching: query.isNotEmpty,
                   ),
                 ),
@@ -467,9 +473,14 @@ List<String> _parsePackageNames(String text) => text
     .toList();
 
 class _PackageList extends ConsumerStatefulWidget {
-  const _PackageList({required this.packages, required this.onSelected});
+  const _PackageList({
+    required this.packages,
+    required this.indices,
+    required this.onSelected,
+  });
 
   final List<Package> packages;
+  final Map<String, int> indices;
   final ValueSetter<String> onSelected;
 
   @override
@@ -495,6 +506,7 @@ class _PackageListState extends ConsumerState<_PackageList>
   @override
   Widget build(BuildContext context) {
     final packages = widget.packages;
+    final indices = widget.indices;
     final selected = ref
         .watch(accessControlStateProvider.select((state) => state.currentList))
         .toSet();
@@ -509,6 +521,8 @@ class _PackageListState extends ConsumerState<_PackageList>
         scrollCacheExtent: arrivalCacheExtent,
         itemCount: packages.length,
         itemExtent: 72,
+        findChildIndexCallback: (key) =>
+            key is ValueKey<String> ? indices[key.value] : null,
         itemBuilder: (_, index) {
           final package = packages[index];
           final value = selected.contains(package.packageName);

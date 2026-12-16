@@ -66,7 +66,6 @@ void main() {
     final tones = [
       dark.surfaceContainerLowest,
       dark.surface,
-      dark.surfaceDim,
       dark.surfaceContainerLow,
       dark.surfaceContainer,
       dark.surfaceContainerHigh,
@@ -75,7 +74,7 @@ void main() {
 
     expect(dark.surface, Colors.black);
     expect(tones, orderedEquals([...tones]..sort()));
-    expect(tones[3], greaterThan(tones[1]));
+    expect(tones[2], greaterThan(tones[1]));
   });
 
   test('genColorScheme falls back to the accent color without a seed', () {

@@ -17,13 +17,6 @@ const _coreSha256 =
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
 void main() {
-  test('reads the port from the key the Windows service publishes it in', () {
-    final peer = File('services/helper/src/service/peer.rs').readAsStringSync();
-
-    expect(peer, contains('const PORT_KEY: &str = r"$helperPortKey";'));
-    expect(peer, contains('const PORT_VALUE: &str = "$helperPortValue";'));
-  });
-
   test(
     'start returns a Helper lease identity with matching session and PID',
     () async {
@@ -120,7 +113,7 @@ void main() {
     expect(receiveTimeout, greaterThan(const Duration(milliseconds: 4500)));
   });
 
-  test('matching stop parses a confirmed response', () async {
+  test('stop accepts a matching confirmed response', () async {
     final adapter = _ResponseAdapter((options) {
       expect(options.path, endsWith('/stop'));
       expect(options.data, {'sessionId': _sessionId});
@@ -128,11 +121,7 @@ void main() {
     });
     final client = _client(adapter);
 
-    final response = await client.stop(_sessionId);
-
-    expect(response.sessionId, _sessionId);
-    expect(response.stopped, isTrue);
-    expect(response.reason, isNull);
+    await expectLater(client.stop(_sessionId), completes);
   });
 
   test('stop rejects an unknown unconfirmed reason', () async {
@@ -172,11 +161,14 @@ void main() {
     await expectLater(
       client.stop(_sessionId),
       throwsA(
-        isA<HelperException>().having(
-          (error) => error.code,
-          'code',
-          'sessionMismatch',
-        ),
+        isA<HelperException>()
+            .having((error) => error.code, 'code', 'sessionMismatch')
+            .having((error) => error.details, 'details', isNull)
+            .having(
+              (error) => error.toString(),
+              'toString',
+              isNot(contains(_sessionId)),
+            ),
       ),
     );
   });
@@ -209,7 +201,6 @@ void main() {
     expect(requestedSessions, [
       {'sessionId': _sessionId},
     ]);
-    expect(result.stopped, isFalse);
     expect(result.exitConfirmed, isTrue);
   });
 
@@ -253,7 +244,6 @@ void main() {
     final result = await lease.stop(const Duration(seconds: 1));
 
     expect(stopRequests, 2);
-    expect(result.stopped, isFalse);
     expect(result.exitConfirmed, isTrue);
   });
 
@@ -291,9 +281,8 @@ void main() {
 
       expect(probedPids, [6456]);
       expect(stopRequests, 1);
-      expect(result.stopped, isFalse);
       expect(result.exitConfirmed, isTrue);
-      expect(repeated, result);
+      expect(repeated, same(result));
     },
   );
 
@@ -334,7 +323,7 @@ void main() {
   );
 
   test(
-    'Helper launcher compensates an uncertain start with exact stop',
+    'a failed Helper start stops its session once and rethrows the failure',
     () async {
       final requests = <RequestOptions>[];
       final client = _client(
@@ -343,7 +332,7 @@ void main() {
           if (options.path.endsWith('/start')) {
             throw DioException(
               requestOptions: options,
-              type: DioExceptionType.connectionError,
+              type: DioExceptionType.receiveTimeout,
             );
           }
           return _jsonResponse({
@@ -353,11 +342,18 @@ void main() {
           });
         }),
       );
-      final launcher = HelperLauncher(client);
 
       await expectLater(
-        launcher.start(sessionId: _sessionId, address: 'test-address'),
-        throwsA(isA<HelperException>()),
+        HelperLauncher(
+          client,
+        ).start(sessionId: _sessionId, address: 'test-address'),
+        throwsA(
+          isA<HelperException>().having(
+            (error) => error.message,
+            'message',
+            'Helper start request failed',
+          ),
+        ),
       );
 
       expect(requests.map((request) => request.path), [
@@ -365,6 +361,39 @@ void main() {
         endsWith('/stop'),
       ]);
       expect(requests.last.data, {'sessionId': _sessionId});
+    },
+  );
+
+  test(
+    'a failing compensation stop does not replace the start failure',
+    () async {
+      final client = _client(
+        _ResponseAdapter((options) {
+          if (options.path.endsWith('/start')) {
+            throw DioException(
+              requestOptions: options,
+              type: DioExceptionType.receiveTimeout,
+            );
+          }
+          return _jsonResponse({
+            'code': 'coreStopFailed',
+            'message': 'Core did not exit after termination',
+          }, statusCode: HttpStatus.internalServerError);
+        }),
+      );
+
+      await expectLater(
+        HelperLauncher(
+          client,
+        ).start(sessionId: _sessionId, address: 'test-address'),
+        throwsA(
+          isA<HelperException>().having(
+            (error) => error.message,
+            'message',
+            'Helper start request failed',
+          ),
+        ),
+      );
     },
   );
 
@@ -387,6 +416,90 @@ void main() {
     );
 
     expect(await client.readiness(), HelperReadiness.ready);
+  });
+
+  group('a Windows helper copy under Program Files', () {
+    late Directory directory;
+    late String packaged;
+    late String installed;
+
+    setUp(() {
+      directory = Directory.systemTemp.createTempSync('helper_copy');
+      packaged = '${directory.path}${Platform.pathSeparator}packaged.exe';
+      installed = '${directory.path}${Platform.pathSeparator}installed.exe';
+    });
+
+    tearDown(() => directory.deleteSync(recursive: true));
+
+    Future<HelperReadiness> readinessWith(String installedBytes) {
+      File(packaged).writeAsStringSync('helper v2');
+      File(installed).writeAsStringSync(installedBytes);
+      final adapter = _ResponseAdapter(
+        (_) => ResponseBody.fromString(
+          installed,
+          200,
+          headers: {
+            helperProtocolVersionHeader: [helperProtocolVersion],
+            Headers.contentTypeHeader: ['text/plain'],
+          },
+        ),
+      );
+      return HelperClient(
+        dio: Dio()..httpClientAdapter = adapter,
+        baseUrl: 'http://127.0.0.1:47890',
+        expectedHelperPath: () => installed,
+        packagedHelperPath: () => packaged,
+        readCoreSha256: () async => _coreSha256,
+      ).readiness();
+    }
+
+    test('is ready while it holds the packaged helper', () async {
+      expect(await readinessWith('helper v2'), HelperReadiness.ready);
+    });
+
+    test('is not ready once the package carries a newer helper', () async {
+      expect(await readinessWith('helper v1'), HelperReadiness.notReady);
+    });
+
+    test('is not ready when the copy cannot be read', () async {
+      final client = HelperClient(
+        dio: Dio()
+          ..httpClientAdapter = _ResponseAdapter(
+            (_) => ResponseBody.fromString(
+              installed,
+              200,
+              headers: {
+                helperProtocolVersionHeader: [helperProtocolVersion],
+                Headers.contentTypeHeader: ['text/plain'],
+              },
+            ),
+          ),
+        baseUrl: 'http://127.0.0.1:47890',
+        expectedHelperPath: () => installed,
+        packagedHelperPath: () => packaged,
+        readCoreSha256: () async => _coreSha256,
+      );
+      File(packaged).writeAsStringSync('helper v2');
+
+      expect(await client.readiness(), HelperReadiness.notReady);
+    });
+  });
+
+  test('ping rejects repeated protocol version headers', () async {
+    final client = _client(
+      _ResponseAdapter(
+        (_) => ResponseBody.fromString(
+          r'C:\Helper.exe',
+          HttpStatus.ok,
+          headers: {
+            helperProtocolVersionHeader: [helperProtocolVersion, '5'],
+            Headers.contentTypeHeader: ['text/plain'],
+          },
+        ),
+      ),
+    );
+
+    expect(await client.readiness(), HelperReadiness.notReady);
   });
 
   test('connection refusal reports a not-ready Helper', () async {
@@ -502,6 +615,78 @@ void main() {
     expect(adapter.requestCount, 0);
   });
 
+  test(
+    'a manifest read that never returns times out and can be retried',
+    () async {
+      var reads = 0;
+      final adapter = _ResponseAdapter(
+        (_) => ResponseBody.fromString(
+          r'C:\Helper.exe',
+          HttpStatus.ok,
+          headers: {
+            helperProtocolVersionHeader: [helperProtocolVersion],
+            Headers.contentTypeHeader: ['text/plain'],
+          },
+        ),
+      );
+      final client = _client(
+        adapter,
+        readCoreSha256: () async {
+          reads++;
+          return reads == 1 ? Completer<String>().future : _coreSha256;
+        },
+      );
+
+      expect(
+        await client.readiness(
+          timeout: const Duration(milliseconds: 50),
+          logFailure: false,
+        ),
+        HelperReadiness.notReady,
+      );
+      expect(adapter.requestCount, 0);
+      expect(
+        await client.readiness(timeout: const Duration(seconds: 2)),
+        HelperReadiness.ready,
+      );
+      expect(reads, 2);
+    },
+    timeout: const Timeout(Duration(seconds: 3)),
+  );
+
+  test('readiness times out while waiting for a ping response', () async {
+    final adapter = _ResponseAdapter((_) => Completer<ResponseBody>().future);
+    final client = _client(adapter);
+
+    expect(
+      await client.readiness(
+        timeout: const Duration(milliseconds: 50),
+        logFailure: false,
+      ),
+      HelperReadiness.notReady,
+    );
+    expect(adapter.requestCount, 1);
+  }, timeout: const Timeout(Duration(seconds: 3)));
+
+  test('an expired readiness read does not send a late ping', () async {
+    final reading = Completer<String>();
+    final adapter = _ResponseAdapter(
+      (_) => throw StateError('ping should not be sent'),
+    );
+    final client = _client(adapter, readCoreSha256: () => reading.future);
+
+    expect(
+      await client.readiness(
+        timeout: const Duration(milliseconds: 50),
+        logFailure: false,
+      ),
+      HelperReadiness.notReady,
+    );
+    reading.complete(_coreSha256);
+    await pumpEventQueue();
+    expect(adapter.requestCount, 0);
+  }, timeout: const Timeout(Duration(seconds: 3)));
+
   test('the bundled manifest SHA is read only once across probes', () async {
     var reads = 0;
     final client = _client(
@@ -595,17 +780,18 @@ void main() {
       directLauncher: direct,
       helperLauncher: helper,
       helperReady: () async => helperReadiness,
+      awaitHelper: () => fail('a launch without TUN must not wait'),
     );
 
-    final resolved = await resolver.resolve();
+    final resolved = await resolver.resolve(helperDemand: null);
     expect(resolved, isA<FallbackCoreLauncher>());
     final fallback = resolved as FallbackCoreLauncher;
     expect(fallback.primary, same(helper));
     expect(fallback.fallback, same(direct));
     helperReadiness = HelperReadiness.notReady;
-    expect(await resolver.resolve(), same(direct));
+    expect(await resolver.resolve(helperDemand: null), same(direct));
     helperReadiness = HelperReadiness.manifestMissing;
-    expect(await resolver.resolve(), same(direct));
+    expect(await resolver.resolve(helperDemand: null), same(direct));
   });
 
   test('launcher resolver never probes Helper without one installed', () async {
@@ -620,10 +806,37 @@ void main() {
         readyCalls++;
         return HelperReadiness.ready;
       },
+      awaitHelper: () async {
+        readyCalls++;
+        return true;
+      },
     );
 
-    expect(await resolver.resolve(), same(direct));
+    expect(await resolver.resolve(helperDemand: Object()), same(direct));
     expect(readyCalls, 0);
+  });
+
+  test('a launch that needs the Helper waits for it to come up', () async {
+    final direct = FakeLauncher(owner: CoreProcessOwner.direct, pid: 1);
+    final helper = FakeLauncher(owner: CoreProcessOwner.helper, pid: 2);
+    final comesUp = Completer<bool>();
+    final resolver = HelperLauncherResolver(
+      hasHelper: true,
+      directLauncher: direct,
+      helperLauncher: helper,
+      helperReady: () async => HelperReadiness.notReady,
+      awaitHelper: () => comesUp.future,
+    );
+
+    var resolved = false;
+    final resolving = resolver
+        .resolve(helperDemand: Object())
+        .whenComplete(() => resolved = true);
+    await pumpEventQueue();
+    expect(resolved, isFalse, reason: 'a Helper still starting is waited for');
+    comesUp.complete(true);
+
+    expect(((await resolving) as FallbackCoreLauncher).primary, same(helper));
   });
 
   group('FallbackCoreLauncher', () {
@@ -721,6 +934,7 @@ HelperClient _client(
   final dio = Dio()..httpClientAdapter = adapter;
   return HelperClient(
     dio: dio,
+    baseUrl: 'http://127.0.0.1:47890',
     expectedHelperPath: expectedHelperPath ?? () => r'C:\Helper.exe',
     readCoreSha256: readCoreSha256 ?? () async => _coreSha256,
   );
@@ -737,7 +951,7 @@ ResponseBody _jsonResponse(Map<String, Object?> body, {int statusCode = 200}) {
 }
 
 final class _ResponseAdapter implements HttpClientAdapter {
-  final ResponseBody Function(RequestOptions options) response;
+  final FutureOr<ResponseBody> Function(RequestOptions options) response;
   int requestCount = 0;
 
   _ResponseAdapter(this.response);

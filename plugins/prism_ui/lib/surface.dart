@@ -81,7 +81,6 @@ extension ElevatedSurfaceExt on ColorScheme {
     Color raise(Color color) => color.shiftTone(lift);
     return copyWith(
       surface: surfaceContainer,
-      surfaceDim: raise(surfaceDim),
       surfaceBright: raise(surfaceBright),
       surfaceContainerLowest: raise(surfaceContainerLowest),
       surfaceContainerLow: raise(surfaceContainerLow),
@@ -115,13 +114,6 @@ class _ElevatedSurfaceScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_ElevatedSurfaceScope oldWidget) => false;
-}
-
-extension AppSurfaceThemeExt on ThemeData {
-  ThemeData get elevated {
-    final scheme = elevatedColorScheme;
-    return scheme == null ? this : copyWith(colorScheme: scheme);
-  }
 }
 
 /// The focus ring of `.agents/surfaces.md`; one that [standsOff] clears the
@@ -256,18 +248,6 @@ class Surface extends StatelessWidget {
     }
     final shadow = shadowColor ?? context.colorScheme.shadow;
     if (shape == null) {
-      if (elevation == 0 && clipBehavior == Clip.none) {
-        return Stack(
-          fit: StackFit.passthrough,
-          clipBehavior: Clip.none,
-          children: [
-            Positioned.fill(
-              child: RepaintBoundary(child: ColoredBox(color: color)),
-            ),
-            contents,
-          ],
-        );
-      }
       return PhysicalModel(
         clipBehavior: clipBehavior,
         elevation: elevation,
@@ -276,40 +256,8 @@ class Surface extends StatelessWidget {
         child: contents,
       );
     }
-    final clipper = ShapeBorderClipper(
-      shape: shape,
-      textDirection: textDirection,
-    );
-    if (elevation == 0) {
-      final layered = Stack(
-        fit: StackFit.passthrough,
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: RepaintBoundary(
-              child: PhysicalShape(
-                clipper: clipper,
-                clipBehavior: Clip.none,
-                elevation: 0,
-                color: color,
-                shadowColor: shadow,
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-          contents,
-        ],
-      );
-      return clipBehavior == Clip.none
-          ? layered
-          : ClipPath(
-              clipper: clipper,
-              clipBehavior: clipBehavior,
-              child: layered,
-            );
-    }
     return PhysicalShape(
-      clipper: clipper,
+      clipper: ShapeBorderClipper(shape: shape, textDirection: textDirection),
       clipBehavior: clipBehavior,
       elevation: elevation,
       color: color,

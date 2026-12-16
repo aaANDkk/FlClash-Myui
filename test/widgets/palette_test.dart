@@ -1,4 +1,5 @@
 import 'package:fl_clash/widgets/palette.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -38,6 +39,58 @@ void main() {
     final rect = tester.getRect(pad);
     return rect.topLeft + Offset(rect.width * x, rect.height * y);
   }
+
+  testWidgets('drops the shadow of the held switcher lens onto the picker', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey();
+    debugDisableShadows = false;
+    try {
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: key,
+          child: TestApp(
+            wrapInProviderScope: true,
+            liquidGlass: LiquidGlassQuality.ultra,
+            themeMode: ThemeMode.light,
+            child: HostScaffold(
+              body: ListView(children: [Palette(controller: controller)]),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final control = tester.getRect(
+        find.byWidgetPredicate(
+          (widget) => '${widget.runtimeType}'.startsWith('SegmentedControl<'),
+        ),
+      );
+      final thumb = Offset(control.left + control.width / 6, control.center.dy);
+      final top = tester.getRect(pad).top.ceil();
+      Future<int> redOnPicker() async {
+        final image =
+            (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+                .toImageSync();
+        final bytes = await tester.runAsync(image.toByteData);
+        final red = bytes!.getUint8((top * image.width + thumb.dx.round()) * 4);
+        image.dispose();
+        return red;
+      }
+
+      final atRest = await redOnPicker();
+      final gesture = await tester.startGesture(thumb);
+      await tester.pumpAndSettle();
+      expect(atRest - await redOnPicker(), greaterThan(2));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    } finally {
+      debugDisableShadows = true;
+    }
+  });
 
   testWidgets('the grid picks the cell under the finger', (tester) async {
     await pumpPalette(tester);

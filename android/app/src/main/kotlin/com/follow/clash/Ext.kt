@@ -13,23 +13,42 @@ import androidx.core.graphics.drawable.toBitmap
 import com.follow.clash.common.GlobalState
 import com.follow.clash.models.SharedState
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.plugins.FlutterPlugin
-import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
+private val Application.flutterPreferences
+    get() = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
+
 val Application.sharedState: SharedState
     get() = try {
-        val preferences = getSharedPreferences("FlutterSharedPreferences", MODE_PRIVATE)
-        val json = preferences.getString("flutter.sharedState", null)
-        Gson().fromJson(json, SharedState::class.java) ?: SharedState()
+        sharedStateFrom(flutterPreferences.getString("flutter.sharedState", null))
     } catch (_: Exception) {
         SharedState()
     }
+
+internal fun sharedStateFrom(stored: String?): SharedState {
+    val state = stored?.let(JsonParser::parseString)?.takeIf { it.isJsonObject }?.asJsonObject
+        ?: return SharedState()
+    val vpn = state.get("vpnOptions")?.takeIf { it.isJsonObject }?.asJsonObject
+    if (vpn != null && !vpn.has("routes")) {
+        val legacy = vpn.getAsJsonArray("routeAddress")?.takeIf { it.size() > 0 }
+        vpn.add("routes", legacy ?: JsonParser.parseString("""["0.0.0.0/0","::/0"]"""))
+    }
+    return Gson().fromJson(state, SharedState::class.java)
+}
+
+val Application.usageRecording: Boolean
+    get() = usageRecordingFrom(runCatching { flutterPreferences.getString("flutter.config", null) }.getOrNull())
+
+internal fun usageRecordingFrom(config: String?): Boolean = runCatching {
+    JsonParser.parseString(config).asJsonObject.getAsJsonObject("appSettingProps")?.get("trafficStatistics")?.asBoolean
+}.getOrNull() ?: true
 
 private var lastToast: Toast? = null
 
@@ -42,6 +61,9 @@ fun Application.showToast(text: String?) {
         }
     }
 }
+
+fun PackageManager.getPackageLabel(packageName: String): String? =
+    runCatching { getPackageInfo(packageName, 0).applicationInfo?.loadLabel(this)?.toString() }.getOrNull()
 
 // A directory per package, so a new version replaces only that package's icon
 // file; `icons` holds the flat layout of earlier releases.
@@ -103,10 +125,4 @@ private suspend fun saveDrawableToFile(drawable: Drawable, file: File) {
 
 inline fun <reified T : FlutterPlugin> FlutterEngine.plugin(): T? {
     return plugins.get(T::class.java) as T?
-}
-
-fun MethodChannel.invokeMethodOnMainThread(method: String, arguments: Any? = null) {
-    Handler(Looper.getMainLooper()).post {
-        invokeMethod(method, arguments)
-    }
 }

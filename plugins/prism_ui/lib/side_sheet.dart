@@ -1,10 +1,10 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/l10n.dart';
 import 'package:prism_ui/color.dart';
-import 'package:prism_ui/deferred_push.dart';
 import 'package:prism_ui/drag_back.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet_navigator.dart';
@@ -19,8 +19,9 @@ const double _minWidth = 360;
 const double _maxWidth = 560;
 const double _widthFactor = 0.4;
 
-double _widthFor(double viewWidth) {
-  return (viewWidth * _widthFactor).clamp(_minWidth, _maxWidth);
+double _widthFor(double viewWidth, double? maxWidth) {
+  final cap = maxWidth?.clamp(_minWidth, _maxWidth) ?? _maxWidth;
+  return (viewWidth * _widthFactor).clamp(_minWidth, cap);
 }
 
 class SideSheet extends StatefulWidget {
@@ -64,11 +65,13 @@ typedef _SizeChangeCallback<Size> = void Function(Size);
 class _SideSheetLayoutWithSizeListener extends SingleChildRenderObjectWidget {
   const _SideSheetLayoutWithSizeListener({
     required this.onChildSizeChanged,
+    required this.animationValue,
     required this.width,
     super.child,
   });
 
   final _SizeChangeCallback<Size> onChildSizeChanged;
+  final double animationValue;
   final double width;
 
   @override
@@ -77,6 +80,7 @@ class _SideSheetLayoutWithSizeListener extends SingleChildRenderObjectWidget {
   ) {
     return _RenderSideSheetLayoutWithSizeListener(
       onChildSizeChanged: onChildSizeChanged,
+      animationValue: animationValue,
       width: width,
     );
   }
@@ -87,6 +91,7 @@ class _SideSheetLayoutWithSizeListener extends SingleChildRenderObjectWidget {
     _RenderSideSheetLayoutWithSizeListener renderObject,
   ) {
     renderObject.onChildSizeChanged = onChildSizeChanged;
+    renderObject.animationValue = animationValue;
     renderObject.width = width;
   }
 }
@@ -95,8 +100,10 @@ class _RenderSideSheetLayoutWithSizeListener extends RenderShiftedBox {
   _RenderSideSheetLayoutWithSizeListener({
     RenderBox? child,
     required _SizeChangeCallback<Size> onChildSizeChanged,
+    required double animationValue,
     required double width,
   }) : _onChildSizeChanged = onChildSizeChanged,
+       _animationValue = animationValue,
        _width = width,
        super(child);
 
@@ -111,6 +118,18 @@ class _RenderSideSheetLayoutWithSizeListener extends RenderShiftedBox {
     }
 
     _onChildSizeChanged = newCallback;
+    markNeedsLayout();
+  }
+
+  double get animationValue => _animationValue;
+  double _animationValue;
+
+  set animationValue(double newValue) {
+    if (_animationValue == newValue) {
+      return;
+    }
+
+    _animationValue = newValue;
     markNeedsLayout();
   }
 
@@ -187,7 +206,7 @@ class _RenderSideSheetLayoutWithSizeListener extends RenderShiftedBox {
   }
 
   Offset _getPositionForChild(Size size, Size childSize) {
-    return Offset(size.width - childSize.width, 0.0);
+    return Offset(size.width - childSize.width * animationValue, 0.0);
   }
 
   @override
@@ -231,7 +250,7 @@ class _ModalSideSheet<T> extends StatefulWidget {
 
 class _ModalSideSheetState<T> extends State<_ModalSideSheet<T>> {
   String _getRouteLabel(UiLocalizations localizations) {
-    switch (Theme.of(context).platform) {
+    switch (defaultTargetPlatform) {
       case TargetPlatform.iOS:
       case TargetPlatform.macOS:
         return '';
@@ -252,65 +271,56 @@ class _ModalSideSheetState<T> extends State<_ModalSideSheet<T>> {
     assert(debugCheckHasMediaQuery(context));
     final localizations = UiLocalizations.of(context);
     final String routeLabel = _getRouteLabel(localizations);
-    final width = _widthFor(MediaQuery.sizeOf(context).width);
-
     final route = widget.route;
-    return Semantics(
-      scopesRoute: true,
-      namesRoute: true,
-      label: routeLabel,
-      explicitChildNodes: true,
-      child: ClipRect(
-        child: _SideSheetLayoutWithSizeListener(
-          onChildSizeChanged: (Size size) {
-            widget.route._didChangeBarrierSemanticsClip(
-              _getNewClipDetails(size),
-            );
-          },
-          width: width,
-          child: AnimatedBuilder(
-            animation: route.animation!,
-            child: RepaintBoundary(
-              child: route.dragBackDetector(
-                SideSheet(
-                  builder: route.builder,
-                  backgroundColor: widget.backgroundColor,
-                ),
-              ),
-            ),
-            builder: (BuildContext context, Widget? child) {
-              final curve = route.isDragBackActive
-                  ? Curves.linear
-                  : _sideSheetCurve;
-              final double animationValue = curve.transform(
-                route.animation!.value,
-              );
-              return FractionalTranslation(
-                translation: Offset(1.0 - animationValue, 0.0),
-                child: child,
-              );
-            },
-          ),
+    final width = _widthFor(MediaQuery.sizeOf(context).width, route.maxWidth);
+    return AnimatedBuilder(
+      animation: route.animation!,
+      child: route.dragBackDetector(
+        SideSheet(
+          builder: route.builder,
+          backgroundColor: widget.backgroundColor,
         ),
       ),
+      builder: (BuildContext context, Widget? child) {
+        final curve = route.isDragBackActive ? Curves.linear : _sideSheetCurve;
+        final double animationValue = curve.transform(route.animation!.value);
+        return Semantics(
+          scopesRoute: true,
+          namesRoute: true,
+          label: routeLabel,
+          explicitChildNodes: true,
+          child: ClipRect(
+            child: _SideSheetLayoutWithSizeListener(
+              onChildSizeChanged: (Size size) {
+                widget.route._didChangeBarrierSemanticsClip(
+                  _getNewClipDetails(size),
+                );
+              },
+              animationValue: animationValue,
+              width: width,
+              child: child,
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
 class ModalSideSheetRoute<T> extends PopupRoute<T>
-    with
-        DragBackRouteMixin<T>,
-        SheetCoverRouteMixin<T>,
-        DeferredPushRouteMixin<T> {
+    with DragBackRouteMixin<T>, SheetCoverRouteMixin<T> {
   ModalSideSheetRoute({
     required this.builder,
     this.barrierLabel,
     this.barrierOnTapHint,
     this.backgroundColor,
     this.modalBarrierColor,
+    this.maxWidth,
   });
 
   final WidgetBuilder builder;
+
+  final double? maxWidth;
 
   final Color? backgroundColor;
 
@@ -349,6 +359,11 @@ class ModalSideSheetRoute<T> extends PopupRoute<T>
 
   @override
   Color get barrierColor => modalBarrierColor ?? Colors.black54;
+
+  @override
+  AnimationController createAnimationController() {
+    return SideSheet.createAnimationController(navigator!);
+  }
 
   @override
   Widget buildPage(
@@ -407,6 +422,7 @@ Future<T?> showModalSideSheet<T>({
   required WidgetBuilder builder,
   Color? backgroundColor,
   Color? barrierColor,
+  double? maxWidth,
 }) {
   assert(debugCheckHasMediaQuery(context));
 
@@ -419,6 +435,7 @@ Future<T?> showModalSideSheet<T>({
       barrierOnTapHint: localizations.close,
       backgroundColor: backgroundColor,
       modalBarrierColor: barrierColor,
+      maxWidth: maxWidth,
     ),
   );
 }

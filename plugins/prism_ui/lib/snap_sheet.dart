@@ -168,14 +168,26 @@ class SnapSheetRoute<T> extends PopupRoute<T>
         onDismiss: onDismiss,
       );
     }
-    return AnimatedModalBarrier(
-      color: animation!.drive(
-        ColorTween(begin: color.withValues(alpha: 0), end: color),
-      ),
-      dismissible: barrierDismissible,
-      semanticsLabel: barrierLabel,
-      barrierSemanticsDismissible: semanticsDismissible,
-      onDismiss: onDismiss,
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _BarrierScrimPainter(
+                color: color,
+                animation: animation!,
+              ),
+            ),
+          ),
+        ),
+        ModalBarrier(
+          dismissible: barrierDismissible,
+          semanticsLabel: barrierLabel,
+          barrierSemanticsDismissible: semanticsDismissible,
+          onDismiss: onDismiss,
+        ),
+      ],
     );
   }
 
@@ -200,6 +212,29 @@ class SnapSheetRoute<T> extends PopupRoute<T>
   ) {
     return ElevatedSurfaceTheme(child: _SnapSheet(route: this));
   }
+}
+
+class _BarrierScrimPainter extends CustomPainter {
+  _BarrierScrimPainter({required this.color, required this.animation})
+    : super(repaint: animation);
+
+  final Color color;
+  final Animation<double> animation;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = animation.value.clamp(0.0, 1.0);
+    if (t <= 0) return;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = color.withValues(alpha: color.a * t),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BarrierScrimPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      !identical(oldDelegate.animation, animation);
 }
 
 /// A throw away from the target is dropped, as UIKit drops it.
@@ -373,7 +408,19 @@ class _SheetModel extends ChangeNotifier {
   double contentHeight = 0;
   _RenderSheetContent? _content;
 
-  _Activity _activity = const _Resting(0);
+  _Activity _current = const _Resting(0);
+
+  _Activity get _activity => _current;
+
+  /// The page under the sheet is told while a drag or a settle moves it.
+  set _activity(_Activity value) {
+    _current = value;
+    route.coverMoves = switch (value) {
+      _Settling() => true,
+      _Holding(:final dragged) => dragged,
+      _Resting() => false,
+    };
+  }
 
   Animation<double> get _presentation => route.animation!;
 
@@ -655,9 +702,12 @@ class _SheetModel extends ChangeNotifier {
     if (_closing) {
       return delta;
     }
+    final prevActivity = _activity;
     _hold(dragged: true);
     final held = _activity as _Holding;
     final stops = _stops;
+    final prevHeight = held.height;
+    final prevOvershoot = held.overshoot;
     held.height = clampDouble(held.height, stops.first, stops.last);
     final extent = stops.first + _keyboard;
     var rest = delta;
@@ -688,7 +738,11 @@ class _SheetModel extends ChangeNotifier {
         rest = 0;
       }
     }
-    _changed();
+    if (!identical(_activity, prevActivity) ||
+        held.height != prevHeight ||
+        held.overshoot != prevOvershoot) {
+      _changed();
+    }
     return delta - rest;
   }
 

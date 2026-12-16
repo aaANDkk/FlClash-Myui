@@ -5,10 +5,13 @@ import 'package:test/test.dart';
 import 'sources.dart';
 
 final _passwordInputType = RegExp(
-  r'\benableSuggestions:\s*false\b|\bTextInputType\.visiblePassword\b',
+  r'\benableSuggestions:(?!\s*true\b)|\bTextInputType\.visiblePassword\b',
 );
 
-const _secretFields = {'lib/features/form/form_row.dart'};
+const _secretFields = {
+  'lib/features/form/form_row.dart',
+  'lib/views/profiles/custom/custom_proxy_pem_field.dart',
+};
 
 void main() {
   test('only secret fields ask Android for a password keyboard', () {
@@ -23,10 +26,9 @@ void main() {
       }
       final lines = entity.readAsLinesSync();
       for (var i = 0; i < lines.length; i++) {
-        final match = _passwordInputType.firstMatch(lines[i]);
-        if (match != null) {
+        if (_passwordInputType.hasMatch(lines[i])) {
           offenders.add(
-            '${entity.path}:${i + 1} — ${match[0]} makes Android input '
+            '${entity.path}:${i + 1} — ${lines[i].trim()} makes Android input '
             'methods treat the field as a password, with no clipboard or '
             'Chinese input; keep autocorrect: false alone.',
           );

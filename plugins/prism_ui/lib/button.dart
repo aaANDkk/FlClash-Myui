@@ -9,43 +9,12 @@ import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/surface.dart';
 
-import 'card.dart';
 import 'card_surface.dart';
 import 'common_button.dart';
 import 'goo.dart';
 import 'liquid_glass.dart';
-import 'list_row.dart';
 import 'navigation_dock.dart';
 import 'package:prism_ui/theme_data.dart';
-
-class MoreActionButton extends StatelessWidget {
-  final VoidCallback? onPressed;
-  final String label;
-  final Widget? trailing;
-
-  const MoreActionButton({
-    super.key,
-    this.onPressed,
-    required this.label,
-    this.trailing,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Card(
-        radius: AppCorner.xl,
-        onPressed: onPressed,
-        child: ListRow(
-          title: Text(label),
-          trailing:
-              trailing ?? const GlyphIcon(Glyphs.chevronForward, size: 18),
-        ),
-      ),
-    );
-  }
-}
 
 enum TonalButtonSize {
   bar(button: 44, icon: 24),
@@ -410,6 +379,8 @@ class TonalButtonTheme extends StatelessWidget {
     required this.child,
   });
 
+  static const filledHorizontalPadding = 14.0;
+
   final bool grouped;
   final bool glass;
   final TonalButtonSize size;
@@ -480,7 +451,6 @@ class TonalButtonTheme extends StatelessWidget {
           minimumSize: Size.square(size.button),
           padding: EdgeInsets.zero,
           iconSize: size.icon,
-          visualDensity: VisualDensity.standard,
           tapTargetSize: TapTargetSize.shrinkWrap,
           backgroundBuilder: feedback(iconPane),
           pressLook: PressLook.none,
@@ -496,8 +466,9 @@ class TonalButtonTheme extends StatelessWidget {
               : null,
           disabledForegroundColor: grouped ? disabledForeground : null,
           minimumSize: Size.square(size.button),
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          visualDensity: VisualDensity.standard,
+          padding: const EdgeInsets.symmetric(
+            horizontal: filledHorizontalPadding,
+          ),
           tapTargetSize: TapTargetSize.shrinkWrap,
           backgroundBuilder: feedback(filledPane),
           pressLook: PressLook.none,

@@ -4,6 +4,7 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import 'package:prism_ui/prism_ui.dart';
 
@@ -63,7 +64,12 @@ void main() {
   ) async {
     await _pumpHeader(
       tester,
-      const ListHeader(title: 'Exclude SSIDs', actions: _data),
+      Builder(
+        builder: (context) => Padding(
+          padding: context.listInsets.page(),
+          child: const ListHeader(title: 'Exclude SSIDs', actions: _data),
+        ),
+      ),
     );
     final list = tester.getRect(find.byTooltip('Select all'));
     await _pumpHeader(
@@ -76,6 +82,24 @@ void main() {
     final info = tester.getRect(find.byTooltip('Select all'));
 
     expect(_width - list.right, _width - info.right);
+  });
+
+  testWidgets('a header sets its label a glyph gap past its glyph, and the '
+      'glyph ink on the lists inner inset', (tester) async {
+    await _pumpHeader(
+      tester,
+      const InfoHeader(
+        info: Info(label: 'Added rules', glyph: AppGlyphs.rules),
+      ),
+    );
+    final context = tester.element(find.byType(InfoHeader));
+    final insets = ListInsets.of(context);
+    final glyph = tester.getRect(find.byGlyph(AppGlyphs.rules));
+    final label = tester.getRect(find.text('Added rules'));
+    final bare = listLeadingGlyphInkInset * glyph.width / Glyph.size;
+
+    expect(glyph.left + bare, closeTo(insets.margin + insets.leading, 0.001));
+    expect(label.left - glyph.right, infoHeaderGlyphGap);
   });
 
   testWidgets('a header spaces its actions like an app bar', (tester) async {

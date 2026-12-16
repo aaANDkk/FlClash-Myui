@@ -530,6 +530,31 @@ void main() {
     });
   });
 
+  group('WindowHeader', () {
+    testWidgets('reports the width of its caption buttons to the window', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const TestApp(
+            includeNavigatorKey: false,
+            child: Stack(children: [WindowHeader()]),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final width = tester.getSize(find.byType(WindowHeaderActions)).width;
+      expect(
+        fakeWindow.calls
+            .where((call) => call.method == 'setCaptionButtonsWidth')
+            .map((call) => call.arguments['width']),
+        [width],
+      );
+    }, skip: Platform.isMacOS);
+  });
+
   group('WindowHeaderActions', () {
     late ValueNotifier<WindowCaptionState> caption;
     late List<String> pressed;

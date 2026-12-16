@@ -1,14 +1,25 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/glyph.dart';
 import 'package:prism_ui/icons/glyph_painter.dart';
+import 'package:prism_ui/list_leading_space.dart';
+import 'package:prism_ui/metrics.dart';
 
-class GlyphIcon extends StatelessWidget {
+class GlyphIcon extends StatelessWidget implements ListLeadingSpace {
   const GlyphIcon(this.glyph, {super.key, this.fill, this.size, this.color});
 
   final Glyph glyph;
   final double? fill;
   final double? size;
   final Color? color;
+
+  /// [context] is the row's, not the glyph's own: they agree on the size
+  /// because the row's icon theme merge sets a color and leaves the size.
+  @override
+  ListLeadingFit leadingFitIn(BuildContext context) => ListLeadingFit.ink(
+    listLeadingGlyphInkInset *
+        (size ?? IconTheme.of(context).size ?? Glyph.size) /
+        Glyph.size,
+  );
 
   @override
   Widget build(BuildContext context) {

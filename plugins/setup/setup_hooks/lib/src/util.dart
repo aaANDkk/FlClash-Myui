@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
@@ -19,11 +18,7 @@ String? _resolveToolSearchPath() {
   final candidates = [
     '/opt/homebrew/bin',
     '/usr/local/bin',
-    '/usr/local/go/bin',
-    if (home != null && home.isNotEmpty) ...[
-      p.join(home, 'go', 'bin'),
-      p.join(home, '.cargo', 'bin'),
-    ],
+    if (home != null && home.isNotEmpty) ...[p.join(home, '.cargo', 'bin')],
   ];
   final missing = candidates
       .where((dir) => !entries.contains(dir) && Directory(dir).existsSync())
@@ -43,7 +38,6 @@ ProcessResult runCommand(
   List<String> arguments, {
   String? workingDirectory,
   Map<String, String>? environment,
-  bool includeParentEnvironment = true,
 }) {
   _log.finer('Running: $executable ${arguments.join(' ')}');
   if (environment != null && environment.isNotEmpty) {
@@ -54,7 +48,6 @@ ProcessResult runCommand(
     arguments,
     workingDirectory: workingDirectory,
     environment: _withToolSearchPath(environment),
-    includeParentEnvironment: includeParentEnvironment,
     stdoutEncoding: systemEncoding,
     stderrEncoding: systemEncoding,
   );
@@ -93,6 +86,13 @@ typedef StreamedCommand =
       Map<String, String>? environment,
     });
 
+/// The hooks runner drops SDKROOT, and Xcode's build phases put the toolchain's
+/// clang, which has no default SDK, ahead of /usr/bin/clang on PATH.
+String macosSdkRoot() =>
+    (runCommand('xcrun', ['--sdk', 'macosx', '--show-sdk-path']).stdout
+            as String)
+        .trim();
+
 Future<void> runCommandStream(
   String executable,
   List<String> arguments, {
@@ -130,63 +130,9 @@ Future<void> runCommandStream(
   }
 }
 
-Future<String> calcSha256(String filePath) async {
-  final file = File(filePath);
-  if (!await file.exists()) {
-    throw BuildException('File not found: $filePath');
-  }
-  final hash = await sha256.bind(file.openRead()).first;
-  return hash.toString();
-}
-
-const coreManifestName = 'manifest.json';
-
-void writeCoreManifest({required String path, required String coreSha256}) {
-  if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(coreSha256)) {
-    throw BuildException('Invalid Core SHA256: $coreSha256');
-  }
-
-  final manifest = File(path);
-  final content = '${jsonEncode({'coreSha256': coreSha256})}\n';
-  if (manifest.existsSync() && manifest.readAsStringSync() == content) {
-    return;
-  }
-  ensureDir(manifest.parent.path);
-  manifest.writeAsStringSync(content, flush: true);
-}
-
 void ensureDir(String dirPath) {
   final dir = Directory(dirPath);
   if (!dir.existsSync()) {
     dir.createSync(recursive: true);
-  }
-}
-
-void copyFile(String source, String destination) {
-  final src = File(source);
-  if (!src.existsSync()) {
-    throw BuildException('Source file not found: $source');
-  }
-  final dest = File(destination);
-  ensureDir(dest.parent.path);
-  final partial = File('$destination.$pid.tmp');
-  src.copySync(partial.path);
-  _renameOver(partial, dest);
-  _log.fine('Copied $source -> $destination');
-}
-
-void replaceFile(String source, String destination) {
-  final dest = File(destination);
-  ensureDir(dest.parent.path);
-  _renameOver(File(source), dest);
-}
-
-void _renameOver(File from, File to) {
-  try {
-    from.renameSync(to.path);
-  } on FileSystemException {
-    // Windows refuses to rename over an existing file.
-    if (to.existsSync()) to.deleteSync();
-    from.renameSync(to.path);
   }
 }

@@ -1,7 +1,8 @@
-import 'dart:async';
-
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/ip_quality/ip_lookup_view.dart';
+import 'package:fl_clash/features/speed_test/view.dart';
+import 'package:fl_clash/features/traffic_stats/view.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -10,13 +11,9 @@ import 'package:fl_clash/views/about.dart';
 import 'package:fl_clash/views/access.dart';
 import 'package:fl_clash/views/backup_and_restore.dart';
 import 'package:fl_clash/views/config/general.dart';
+import 'package:fl_clash/views/connection/requests.dart';
 import 'package:fl_clash/views/hotkey.dart';
 import 'package:fl_clash/widgets/widgets.dart';
-import 'package:fl_clash/features/about/miuix_bg_effect.dart';
-import 'package:fl_clash/features/ip_quality/ip_lookup_view.dart';
-import 'package:fl_clash/features/speed_test/view.dart';
-import 'package:fl_clash/features/traffic_stats/view.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,16 +35,15 @@ class _ToolViewState extends ConsumerState<ToolsView> {
   @override
   void initState() {
     super.initState();
-    _controller = sheetScrollController(context);
-    unawaited(_warmUpAboutShaders());
-  }
-
-  Future<void> _warmUpAboutShaders() async {
-    await SchedulerBinding.instance.endOfFrame;
-    await whenNothingAnimates();
-    if (mounted) {
-      await MiuixBgEffectController.warmUp();
-    }
+    _controller = sheetScrollController(
+      context,
+      initialScrollOffset:
+          context
+              .getInheritedWidgetOfExactType<PrimaryScrollController>()
+              ?.controller
+              ?.initialScrollOffset ??
+          0,
+    );
   }
 
   @override
@@ -60,7 +56,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     return ListItem.open(
       leading: GlyphIcon(navigationItem.glyph),
       title: Text(navigationItem.label.label),
-      widget: navigationItem.builder(context),
+      builder: navigationItem.builder,
       forceFull: navigationItem.modes.contains(NavigationItemMode.moreFull),
     );
   }
@@ -111,7 +107,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
             (item) => item.label == PageLabel.logs,
           );
           final customToolsIndex = dns >= 0
-              ? dns + 1
+              ? dns
               : resources >= 0
               ? resources
               : logs >= 0
@@ -121,6 +117,12 @@ class _ToolViewState extends ConsumerState<ToolsView> {
             items: [
               for (var index = 0; index <= navigation.length; index++) ...[
                 if (index == customToolsIndex) ...[
+                  ListItem.open(
+                    leading: const GlyphIcon(AppGlyphs.dns),
+                    title: Text(context.appLocalizations.dnsQueries),
+                    widget: const RequestsView(entry: RequestsEntry.dns),
+                    forceFull: true,
+                  ),
                   ListItem.open(
                     leading: const GlyphIcon(AppGlyphs.location),
                     title: Text(context.appLocalizations.ipQuery),
@@ -140,7 +142,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
                     forceFull: true,
                   ),
                 ],
-                if (index < navigation.length)
+                if (index < navigation.length && index != dns)
                   _buildNavigationMenuItem(navigation[index]),
               ],
             ],
@@ -162,7 +164,6 @@ class _ToolViewState extends ConsumerState<ToolsView> {
                 top: context.sectionsTopPadding,
                 bottom: 20 + context.bottomInset,
               ),
-              // These few sections need real extents before restoring an offset.
               sliver: SliverToBoxAdapter(child: Column(children: items)),
             ),
           ],
@@ -224,7 +225,7 @@ class _BackupItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.cloudSync),
+      leading: const GlyphIcon(AppGlyphs.backupRestore),
       title: Text(context.appLocalizations.backupAndRestore),
       widget: const BackupAndRestore(),
     );

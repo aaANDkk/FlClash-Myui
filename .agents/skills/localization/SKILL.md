@@ -44,7 +44,7 @@ Do not use this for README translation sync or manual edits to generated localiz
 6. Run `flutter analyze --no-fatal-infos` and `flutter test test/l10n test/lint/dynamic_message_key_test.dart`. The
    lint test checks that every locale carries the same keys, that every message with several placeholders declares
    their order, and that no `Intl.message` builds a key at runtime; labels for enum values go through the switches in
-   `lib/common/l10n_labels.dart`, as the ARB section of `.agents/rules.md` explains.
+   `lib/common/l10n_labels.dart`, as the Generated Code section of `.agents/rules.md` explains.
 7. Re-run the Han-text scan for targeted strings.
 
 ## Pitfalls

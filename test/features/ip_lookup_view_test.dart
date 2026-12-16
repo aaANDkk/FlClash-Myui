@@ -161,7 +161,10 @@ void main() {
       expect(traffic, findsOneWidget);
       expect(speed, findsOneWidget);
 
-      expect(tester.getTopLeft(dns).dy, lessThan(tester.getTopLeft(ipLookup).dy));
+      expect(
+        tester.getTopLeft(dns).dy,
+        lessThan(tester.getTopLeft(ipLookup).dy),
+      );
       expect(
         tester.getTopLeft(ipLookup).dy,
         lessThan(tester.getTopLeft(traffic).dy),
@@ -176,6 +179,7 @@ void main() {
       expect(find.byType(IpLookupView), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 
@@ -239,7 +243,11 @@ void main() {
       city: 'Goodmayes',
       asn: 'AS39351',
       checks: [
-        IpRiskCheck(group: IpRiskGroup.datacenter, name: 'Datacenter', hit: true),
+        IpRiskCheck(
+          group: IpRiskGroup.datacenter,
+          name: 'Datacenter',
+          hit: true,
+        ),
         IpRiskCheck(group: IpRiskGroup.blacklist, name: 'Firehol', hit: false),
       ],
     );
@@ -395,7 +403,11 @@ void main() {
             name: 'Residential Proxy',
             hit: false,
           ),
-          IpRiskCheck(group: IpRiskGroup.blacklist, name: 'Firehol', hit: false),
+          IpRiskCheck(
+            group: IpRiskGroup.blacklist,
+            name: 'Firehol',
+            hit: false,
+          ),
           IpRiskCheck(
             group: IpRiskGroup.blacklist,
             name: 'IP2ProxyLite',
@@ -495,8 +507,9 @@ void main() {
           'Spamhaus',
           'X4Bnet Spambot',
         ];
-        final firstBlacklistY =
-            tester.getCenter(find.text(blacklistLabels.first)).dy;
+        final firstBlacklistY = tester
+            .getCenter(find.text(blacklistLabels.first))
+            .dy;
         for (final label in blacklistLabels.skip(1)) {
           expect(
             tester.getCenter(find.text(label)).dy,

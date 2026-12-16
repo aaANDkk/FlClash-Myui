@@ -29,7 +29,12 @@ internal object ChinaPackageMatcher {
         "com.android.vending",
         "com.microsoft",
         "com.apple",
+        // TikTok and TikTok Lite, which Google Play publishes under different
+        // package names by market. They declare com.bytedance components.
         "com.zhiliaoapp.musically",
+        "com.ss.android.ugc.trill",
+        "com.ss.android.ugc.tiktok.lite",
+        "com.tiktok.lite.go",
         // Caught by the loose "com.mx" prefix, which targets Maxthon's
         // com.mx.browser. MX Player is unrelated.
         "com.mxtech",

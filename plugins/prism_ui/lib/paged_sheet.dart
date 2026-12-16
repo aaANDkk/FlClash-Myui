@@ -8,6 +8,7 @@ import 'package:prism_ui/inherited.dart';
 import 'package:prism_ui/navigator_resizable.dart';
 import 'package:prism_ui/page_transition.dart';
 import 'package:prism_ui/pop_scope.dart';
+import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/sheet_header.dart';
 import 'package:prism_ui/sheet.dart';
 import 'package:prism_ui/sheet_navigator.dart';
@@ -75,11 +76,7 @@ class PagedSheetRoute<T> extends PageRoute<T>
       (lifted: false, moving: false, shown: true, tracking: null);
 
   @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondaryAnimation,
-  ) {
+  Widget buildCardPage(BuildContext context) {
     final createSheetScroll = SheetScrollScope.of(context);
     if (createSheetScroll != null) {
       _sheetScroll ??= createSheetScroll();
@@ -110,17 +107,16 @@ class PagedSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = SheetProvider.of(context)?.type;
-    final isBottomSheet = type == SheetType.bottomSheet;
     final pages = NavigatorResizable(child: child);
     return Surface(
       color: _sheetColorOf(context),
-      shape: isBottomSheet
+      shape: type == SheetType.bottomSheet
           ? RoundedSuperellipseBorder(
               borderRadius: bottomSheetRadiusOf(context),
             )
-          : null,
-      clipBehavior: isBottomSheet ? Clip.antiAlias : Clip.hardEdge,
-      child: isBottomSheet
+          : AppShape.none,
+      clipBehavior: Clip.antiAlias,
+      child: type == SheetType.bottomSheet
           ? Stack(
               children: [
                 pages,
@@ -140,18 +136,6 @@ class PagedSheet extends StatelessWidget {
           : pages,
     );
   }
-}
-
-/// Pushes the page into the sheet [context] is a page of, and opens a sheet
-/// for it anywhere else.
-Future<T?> showInSheet<T>(
-  BuildContext context, {
-  required WidgetBuilder builder,
-}) {
-  if (isSheetPage(context)) {
-    return Navigator.of(context).push(PagedSheetRoute<T>(builder: builder));
-  }
-  return showSheet<T>(context: context, builder: builder);
 }
 
 const nestedPagedSheetProps = SheetProps(backgroundColor: Colors.transparent);

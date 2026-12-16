@@ -9,6 +9,7 @@ import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/proxies/card.dart';
+import 'package:fl_clash/views/proxies/common.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -538,14 +539,22 @@ void main() {
       expect(delayFinder, findsOneWidget);
       expect(find.text('Selector(🇭🇰 香港02)'), findsNothing);
 
-      // Selected node is dimmed via Opacity and placed above the footer row.
-      final opacityWidget = tester.widget<Opacity>(
-        find.ancestor(
-          of: selectedNodeFinder,
-          matching: find.byType(Opacity),
-        ).first,
+      // Selected node is dimmed via text color alpha (never an Opacity layer,
+      // which triggers Impeller saveLayer top-clipping on scaled text) and
+      // placed above the footer row.
+      final selectedEmojiText = tester.widget<EmojiText>(
+        find
+            .ancestor(
+              of: selectedNodeFinder,
+              matching: find.byType(EmojiText),
+            )
+            .first,
       );
-      expect(opacityWidget.opacity, lessThan(0.75));
+      expect(selectedEmojiText.style?.color?.a, lessThan(0.75));
+      expect(
+        find.descendant(of: root, matching: find.byType(Opacity)),
+        findsNothing,
+      );
       expect(
         tester.getTopLeft(selectedNodeFinder).dy,
         lessThan(tester.getTopLeft(selectorFinder).dy),
@@ -555,6 +564,206 @@ void main() {
         tester.getTopLeft(delayFinder).dx,
         greaterThan(tester.getTopRight(selectorFinder).dx),
       );
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'loose group card stays unclipped at 105% text scale and updates on scale change',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const groupProxy = Proxy(name: '🇭🇰 香港', type: 'Selector');
+      const longNodeName = '🇭🇰 香港 02 | IEPL 专线高速节点 1.5x';
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          proxiesActionProvider.overrideWith(_RecordingProxiesAction.new),
+          realSelectedProxyStateProvider('🇭🇰 香港').overrideWithValue(
+            const SelectedProxyState(proxyName: longNodeName),
+          ),
+          delayDataSourceProvider.overrideWithBuild(
+            (_, _) => {
+              _testUrl: {longNodeName: 88},
+            },
+          ),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      globalState.container = scoped;
+      scoped.read(viewSizeProvider.notifier).value = const Size(900, 720);
+
+      Future<void> pumpAtScale(double scale) async {
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: scoped,
+            child: TestApp(
+              textScale: scale,
+              homeBuilder: (child) => HostScaffold(body: child),
+              child: Builder(
+                builder: (context) {
+                  final measure = MeasureScope.of(context);
+                  return Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 175,
+                      height: getItemHeight(ProxyCardType.loose, measure),
+                      child: const ProxyCard(
+                        key: ValueKey('hk-scaled'),
+                        groupName: 'Proxy',
+                        testUrl: _testUrl,
+                        proxy: groupProxy,
+                        groupType: GroupType.Selector,
+                        type: ProxyCardType.loose,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpAtScale(0.95);
+      expect(tester.takeException(), isNull);
+      final root = find.byKey(const ValueKey('hk-scaled'));
+      final cardHeightAt95 = tester.getSize(root).height;
+
+      await pumpAtScale(1.05);
+      expect(tester.takeException(), isNull);
+      final cardHeightAt105 = tester.getSize(root).height;
+      expect(cardHeightAt105, greaterThan(cardHeightAt95));
+
+      final selectedNodeFinder = find.descendant(
+        of: root,
+        matching: find.text(longNodeName),
+      );
+      expect(selectedNodeFinder, findsOneWidget);
+
+      final overflowBox = tester.widget<OverflowBox>(
+        find
+            .ancestor(
+              of: selectedNodeFinder,
+              matching: find.byType(OverflowBox),
+            )
+            .first,
+      );
+      expect(overflowBox.maxHeight, double.infinity);
+      expect(
+        find.descendant(of: root, matching: find.byType(Opacity)),
+        findsNothing,
+      );
+
+      final nodeRect = tester.getRect(selectedNodeFinder);
+      final cardRect = tester.getRect(root);
+      expect(nodeRect.top, greaterThan(cardRect.top));
+      expect(nodeRect.bottom, lessThan(cardRect.bottom));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'delay text fades in via text alpha without OpacityLayer at scaled text sizes',
+    (tester) async {
+      tester.view.physicalSize = const Size(900, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const proxy = Proxy(name: 'HK 01', type: 'Shadowsocks');
+      final scoped = ProviderContainer(
+        overrides: [
+          profilesProvider.overrideWith(TestProfiles.new),
+          proxiesActionProvider.overrideWith(_RecordingProxiesAction.new),
+        ],
+      );
+      addTearDown(scoped.dispose);
+      globalState.container = scoped;
+      scoped.read(viewSizeProvider.notifier).value = const Size(900, 720);
+
+      final key = delayTestKey(_testUrl, proxy.name);
+      scoped.read(pendingDelayTestsProvider.notifier).start(key);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scoped,
+          child: TestApp(
+            textScale: 1.05,
+            homeBuilder: (child) => HostScaffold(body: child),
+            child: Builder(
+              builder: (context) {
+                final measure = MeasureScope.of(context);
+                return Align(
+                  alignment: Alignment.topLeft,
+                  child: SizedBox(
+                    width: 175,
+                    height: getItemHeight(ProxyCardType.standard, measure),
+                    child: const ProxyCard(
+                      key: ValueKey('hk-delay-fade'),
+                      groupName: 'Proxy',
+                      testUrl: _testUrl,
+                      proxy: proxy,
+                      groupType: GroupType.Selector,
+                      type: ProxyCardType.standard,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final root = find.byKey(const ValueKey('hk-delay-fade'));
+      expect(
+        find.descendant(of: root, matching: find.byType(ActivityIndicator)),
+        findsOneWidget,
+      );
+
+      scoped
+          .read(delayDataSourceProvider.notifier)
+          .setDelay(Delay(url: _testUrl, name: proxy.name, value: 88));
+      scoped.read(pendingDelayTestsProvider.notifier).finish(key);
+
+      // Mid-fade: delay text appears via color alpha, never FadeTransition/Opacity.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final delayFinder = find.descendant(
+        of: root,
+        matching: find.text('88 ms'),
+      );
+      expect(delayFinder, findsOneWidget);
+
+      final midFadeText = tester.widget<Text>(delayFinder);
+      final midAlpha = midFadeText.style!.color!.a;
+      expect(midAlpha, greaterThan(0));
+      expect(midAlpha, lessThan(1));
+
+      expect(
+        find.ancestor(of: delayFinder, matching: find.byType(FadeTransition)),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(of: delayFinder, matching: find.byType(Opacity)),
+        findsNothing,
+      );
+      final switcherStack = tester.widget<Stack>(
+        find.ancestor(of: delayFinder, matching: find.byType(Stack)).first,
+      );
+      expect(switcherStack.clipBehavior, Clip.none);
+
+      await tester.pumpAndSettle();
+      final settledAlpha = tester.widget<Text>(delayFinder).style!.color!.a;
+      expect(settledAlpha, closeTo(1.0, 0.001));
 
       await tester.pumpWidget(const SizedBox.shrink());
     },

@@ -54,6 +54,8 @@ class RecordFilterController<T> extends ValueNotifier<RecordFilterState> {
     filters.contains(filter) ? remove(filter) : add(filter);
   }
 
+  void replaceAll(List<RecordFilter> filters) => _setFilters(filters);
+
   ValueListenable<List<ScaffoldKeyword>> get keywords => _keywords;
 
   void _setFilters(List<RecordFilter> filters) {

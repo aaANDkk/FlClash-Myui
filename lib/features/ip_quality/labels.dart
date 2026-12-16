@@ -13,6 +13,16 @@ extension IpTypeLabel on IpType {
       IpType.hosting => localizations.ipTypeHosting,
     };
   }
+
+  String shortLabel(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpType.residential => localizations.ipTypeResidentialShort,
+      IpType.mobile => localizations.ipTypeMobileShort,
+      IpType.business => localizations.ipTypeBusinessShort,
+      IpType.hosting => localizations.ipTypeHostingShort,
+    };
+  }
 }
 
 extension IpQualityLevelView on IpQualityLevel {
@@ -25,11 +35,45 @@ extension IpQualityLevelView on IpQualityLevel {
     };
   }
 
+  String shortLabel(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpQualityLevel.good => localizations.ipQualityGoodShort,
+      IpQualityLevel.normal => localizations.ipQualityNormalShort,
+      IpQualityLevel.risky => localizations.ipQualityRiskyShort,
+    };
+  }
+
+  /// For the address itself, which stays plain while there is nothing to say.
   Color? color(BuildContext context) {
+    return this == IpQualityLevel.normal ? null : statusColor(context);
+  }
+
+  Color statusColor(BuildContext context) {
     return switch (this) {
       IpQualityLevel.good => context.colorScheme.success,
-      IpQualityLevel.normal => null,
+      IpQualityLevel.normal => context.colorScheme.warning,
       IpQualityLevel.risky => context.colorScheme.error,
+    };
+  }
+
+  Color fill(BuildContext context) {
+    return switch (this) {
+      IpQualityLevel.good => context.colorScheme.successFill,
+      IpQualityLevel.normal => context.colorScheme.warningFill,
+      IpQualityLevel.risky => context.colorScheme.errorFill,
+    };
+  }
+}
+
+extension IpFlagLabel on IpFlag {
+  String label(BuildContext context) {
+    final localizations = context.appLocalizations;
+    return switch (this) {
+      IpFlag.vpn => localizations.ipFlagVpn,
+      IpFlag.proxy => localizations.ipFlagProxy,
+      IpFlag.tor => localizations.ipFlagTor,
+      IpFlag.abuser => localizations.ipFlagAbuser,
     };
   }
 }

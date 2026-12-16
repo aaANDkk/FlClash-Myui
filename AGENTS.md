@@ -25,14 +25,16 @@ Read these only when the task touches their area:
   `.agents/skills/`, and worktree hygiene.
 - [.agents/flutter-upgrade.md](.agents/flutter-upgrade.md): SDK-pinned workarounds to recheck before changing the
   Flutter version.
+- [concord/AGENTS.md](concord/AGENTS.md): the Rust core's own rules, for any change inside `concord/`.
 
 ## Highest Priority Rules
 
 - Implement an explicitly requested, scoped, low-risk change directly. Do not require brainstorming, design documents,
   implementation plans, multiple-option proposals, or repeated confirmation; ask only when ambiguity, destructive
   impact, extra authority, or scope expansion could change the result.
-- The request sets the scope: an unrequested fix, cleanup, or refactor is a follow-up in the summary. Edit surgically,
-  keep scratch checks out of the repository, and commit tests only where the task or the neighbouring code keeps them.
+- The request sets the scope: an unrequested fix, cleanup, or refactor is a follow-up in the summary, except stale
+  comments in files you edit. Edit surgically, keep scratch checks out of the repository, and commit tests only where
+  the task or the neighbouring code keeps them.
 - A comment carries only what the code cannot say; never restate, narrate the change, or keep commented-out code. The
   `comment-density` gate fails a file whose added lines exceed 5% standalone comments. See Comments in
   [rules.md](.agents/rules.md).
@@ -56,7 +58,8 @@ Read these only when the task touches their area:
 - Before reporting done, run `flutter pub get`, `flutter analyze --no-fatal-infos`, and the tests the change reaches;
   the full suite only after a shared-base change or in a branch's last review round. See the
   [test-scope](.agents/skills/test-scope/SKILL.md) skill. Say which check was skipped when a toolchain the build hook
-  needs (Go, and on Linux and Windows `cargo`) is missing.
+  needs (`cargo`, the toolchain in `concord/rust-toolchain.toml`, or the Go release and C compiler the Tailscale
+  library needs; see Build Dependencies in [project.md](.agents/project.md)) is missing.
 
 ## Repo Skills
 

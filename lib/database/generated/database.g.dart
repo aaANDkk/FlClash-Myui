@@ -155,6 +155,21 @@ class $ProfilesTable extends Profiles
       'CHECK ("auto_update" IN (0, 1))',
     ),
   );
+  static const VerificationMeta _trustInboundsMeta = const VerificationMeta(
+    'trustInbounds',
+  );
+  @override
+  late final GeneratedColumn<bool> trustInbounds = GeneratedColumn<bool>(
+    'trust_inbounds',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("trust_inbounds" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _directUpdateMeta = const VerificationMeta(
     'directUpdate',
   );
@@ -222,6 +237,7 @@ class $ProfilesTable extends Profiles
     autoUpdateDurationMillis,
     subscriptionInfo,
     autoUpdate,
+    trustInbounds,
     directUpdate,
     selectedMap,
     unfoldSet,
@@ -328,6 +344,15 @@ class $ProfilesTable extends Profiles
     } else if (isInserting) {
       context.missing(_autoUpdateMeta);
     }
+    if (data.containsKey('trust_inbounds')) {
+      context.handle(
+        _trustInboundsMeta,
+        trustInbounds.isAcceptableOrUnknown(
+          data['trust_inbounds']!,
+          _trustInboundsMeta,
+        ),
+      );
+    }
     if (data.containsKey('direct_update')) {
       context.handle(
         _directUpdateMeta,
@@ -414,6 +439,10 @@ class $ProfilesTable extends Profiles
         DriftSqlType.bool,
         data['${effectivePrefix}auto_update'],
       )!,
+      trustInbounds: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}trust_inbounds'],
+      )!,
       directUpdate: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}direct_update'],
@@ -483,6 +512,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
   final int autoUpdateDurationMillis;
   final SubscriptionInfo? subscriptionInfo;
   final bool autoUpdate;
+  final bool trustInbounds;
   final bool directUpdate;
   final Map<String, String> selectedMap;
   final Set<String> unfoldSet;
@@ -503,6 +533,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
     required this.autoUpdateDurationMillis,
     this.subscriptionInfo,
     required this.autoUpdate,
+    required this.trustInbounds,
     required this.directUpdate,
     required this.selectedMap,
     required this.unfoldSet,
@@ -548,6 +579,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
       );
     }
     map['auto_update'] = Variable<bool>(autoUpdate);
+    map['trust_inbounds'] = Variable<bool>(trustInbounds);
     map['direct_update'] = Variable<bool>(directUpdate);
     {
       map['selected_map'] = Variable<String>(
@@ -600,6 +632,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
           ? const Value.absent()
           : Value(subscriptionInfo),
       autoUpdate: Value(autoUpdate),
+      trustInbounds: Value(trustInbounds),
       directUpdate: Value(directUpdate),
       selectedMap: Value(selectedMap),
       unfoldSet: Value(unfoldSet),
@@ -640,6 +673,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
         json['subscriptionInfo'],
       ),
       autoUpdate: serializer.fromJson<bool>(json['autoUpdate']),
+      trustInbounds: serializer.fromJson<bool>(json['trustInbounds']),
       directUpdate: serializer.fromJson<bool>(json['directUpdate']),
       selectedMap: serializer.fromJson<Map<String, String>>(
         json['selectedMap'],
@@ -673,6 +707,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
         subscriptionInfo,
       ),
       'autoUpdate': serializer.toJson<bool>(autoUpdate),
+      'trustInbounds': serializer.toJson<bool>(trustInbounds),
       'directUpdate': serializer.toJson<bool>(directUpdate),
       'selectedMap': serializer.toJson<Map<String, String>>(selectedMap),
       'unfoldSet': serializer.toJson<Set<String>>(unfoldSet),
@@ -696,6 +731,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
     int? autoUpdateDurationMillis,
     Value<SubscriptionInfo?> subscriptionInfo = const Value.absent(),
     bool? autoUpdate,
+    bool? trustInbounds,
     bool? directUpdate,
     Map<String, String>? selectedMap,
     Set<String>? unfoldSet,
@@ -723,6 +759,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
         ? subscriptionInfo.value
         : this.subscriptionInfo,
     autoUpdate: autoUpdate ?? this.autoUpdate,
+    trustInbounds: trustInbounds ?? this.trustInbounds,
     directUpdate: directUpdate ?? this.directUpdate,
     selectedMap: selectedMap ?? this.selectedMap,
     unfoldSet: unfoldSet ?? this.unfoldSet,
@@ -763,6 +800,9 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
       autoUpdate: data.autoUpdate.present
           ? data.autoUpdate.value
           : this.autoUpdate,
+      trustInbounds: data.trustInbounds.present
+          ? data.trustInbounds.value
+          : this.trustInbounds,
       directUpdate: data.directUpdate.present
           ? data.directUpdate.value
           : this.directUpdate,
@@ -792,6 +832,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
           ..write('autoUpdateDurationMillis: $autoUpdateDurationMillis, ')
           ..write('subscriptionInfo: $subscriptionInfo, ')
           ..write('autoUpdate: $autoUpdate, ')
+          ..write('trustInbounds: $trustInbounds, ')
           ..write('directUpdate: $directUpdate, ')
           ..write('selectedMap: $selectedMap, ')
           ..write('unfoldSet: $unfoldSet, ')
@@ -817,6 +858,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
     autoUpdateDurationMillis,
     subscriptionInfo,
     autoUpdate,
+    trustInbounds,
     directUpdate,
     selectedMap,
     unfoldSet,
@@ -841,6 +883,7 @@ class RawProfile extends DataClass implements Insertable<RawProfile> {
           other.autoUpdateDurationMillis == this.autoUpdateDurationMillis &&
           other.subscriptionInfo == this.subscriptionInfo &&
           other.autoUpdate == this.autoUpdate &&
+          other.trustInbounds == this.trustInbounds &&
           other.directUpdate == this.directUpdate &&
           other.selectedMap == this.selectedMap &&
           other.unfoldSet == this.unfoldSet &&
@@ -863,6 +906,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
   final Value<int> autoUpdateDurationMillis;
   final Value<SubscriptionInfo?> subscriptionInfo;
   final Value<bool> autoUpdate;
+  final Value<bool> trustInbounds;
   final Value<bool> directUpdate;
   final Value<Map<String, String>> selectedMap;
   final Value<Set<String>> unfoldSet;
@@ -883,6 +927,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
     this.autoUpdateDurationMillis = const Value.absent(),
     this.subscriptionInfo = const Value.absent(),
     this.autoUpdate = const Value.absent(),
+    this.trustInbounds = const Value.absent(),
     this.directUpdate = const Value.absent(),
     this.selectedMap = const Value.absent(),
     this.unfoldSet = const Value.absent(),
@@ -904,6 +949,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
     required int autoUpdateDurationMillis,
     this.subscriptionInfo = const Value.absent(),
     required bool autoUpdate,
+    this.trustInbounds = const Value.absent(),
     this.directUpdate = const Value.absent(),
     required Map<String, String> selectedMap,
     required Set<String> unfoldSet,
@@ -932,6 +978,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
     Expression<int>? autoUpdateDurationMillis,
     Expression<String>? subscriptionInfo,
     Expression<bool>? autoUpdate,
+    Expression<bool>? trustInbounds,
     Expression<bool>? directUpdate,
     Expression<String>? selectedMap,
     Expression<String>? unfoldSet,
@@ -954,6 +1001,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
         'auto_update_duration_millis': autoUpdateDurationMillis,
       if (subscriptionInfo != null) 'subscription_info': subscriptionInfo,
       if (autoUpdate != null) 'auto_update': autoUpdate,
+      if (trustInbounds != null) 'trust_inbounds': trustInbounds,
       if (directUpdate != null) 'direct_update': directUpdate,
       if (selectedMap != null) 'selected_map': selectedMap,
       if (unfoldSet != null) 'unfold_set': unfoldSet,
@@ -977,6 +1025,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
     Value<int>? autoUpdateDurationMillis,
     Value<SubscriptionInfo?>? subscriptionInfo,
     Value<bool>? autoUpdate,
+    Value<bool>? trustInbounds,
     Value<bool>? directUpdate,
     Value<Map<String, String>>? selectedMap,
     Value<Set<String>>? unfoldSet,
@@ -999,6 +1048,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
           autoUpdateDurationMillis ?? this.autoUpdateDurationMillis,
       subscriptionInfo: subscriptionInfo ?? this.subscriptionInfo,
       autoUpdate: autoUpdate ?? this.autoUpdate,
+      trustInbounds: trustInbounds ?? this.trustInbounds,
       directUpdate: directUpdate ?? this.directUpdate,
       selectedMap: selectedMap ?? this.selectedMap,
       unfoldSet: unfoldSet ?? this.unfoldSet,
@@ -1060,6 +1110,9 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
     if (autoUpdate.present) {
       map['auto_update'] = Variable<bool>(autoUpdate.value);
     }
+    if (trustInbounds.present) {
+      map['trust_inbounds'] = Variable<bool>(trustInbounds.value);
+    }
     if (directUpdate.present) {
       map['direct_update'] = Variable<bool>(directUpdate.value);
     }
@@ -1101,6 +1154,7 @@ class ProfilesCompanion extends UpdateCompanion<RawProfile> {
           ..write('autoUpdateDurationMillis: $autoUpdateDurationMillis, ')
           ..write('subscriptionInfo: $subscriptionInfo, ')
           ..write('autoUpdate: $autoUpdate, ')
+          ..write('trustInbounds: $trustInbounds, ')
           ..write('directUpdate: $directUpdate, ')
           ..write('selectedMap: $selectedMap, ')
           ..write('unfoldSet: $unfoldSet, ')
@@ -5640,6 +5694,7 @@ typedef $$ProfilesTableCreateCompanionBuilder =
       required int autoUpdateDurationMillis,
       Value<SubscriptionInfo?> subscriptionInfo,
       required bool autoUpdate,
+      Value<bool> trustInbounds,
       Value<bool> directUpdate,
       required Map<String, String> selectedMap,
       required Set<String> unfoldSet,
@@ -5662,6 +5717,7 @@ typedef $$ProfilesTableUpdateCompanionBuilder =
       Value<int> autoUpdateDurationMillis,
       Value<SubscriptionInfo?> subscriptionInfo,
       Value<bool> autoUpdate,
+      Value<bool> trustInbounds,
       Value<bool> directUpdate,
       Value<Map<String, String>> selectedMap,
       Value<Set<String>> unfoldSet,
@@ -5830,6 +5886,11 @@ class $$ProfilesTableFilterComposer
 
   ColumnFilters<bool> get autoUpdate => $composableBuilder(
     column: $table.autoUpdate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get trustInbounds => $composableBuilder(
+    column: $table.trustInbounds,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6045,6 +6106,11 @@ class $$ProfilesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get trustInbounds => $composableBuilder(
+    column: $table.trustInbounds,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get directUpdate => $composableBuilder(
     column: $table.directUpdate,
     builder: (column) => ColumnOrderings(column),
@@ -6139,6 +6205,11 @@ class $$ProfilesTableAnnotationComposer
 
   GeneratedColumn<bool> get autoUpdate => $composableBuilder(
     column: $table.autoUpdate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get trustInbounds => $composableBuilder(
+    column: $table.trustInbounds,
     builder: (column) => column,
   );
 
@@ -6311,6 +6382,7 @@ class $$ProfilesTableTableManager
                 Value<SubscriptionInfo?> subscriptionInfo =
                     const Value.absent(),
                 Value<bool> autoUpdate = const Value.absent(),
+                Value<bool> trustInbounds = const Value.absent(),
                 Value<bool> directUpdate = const Value.absent(),
                 Value<Map<String, String>> selectedMap = const Value.absent(),
                 Value<Set<String>> unfoldSet = const Value.absent(),
@@ -6331,6 +6403,7 @@ class $$ProfilesTableTableManager
                 autoUpdateDurationMillis: autoUpdateDurationMillis,
                 subscriptionInfo: subscriptionInfo,
                 autoUpdate: autoUpdate,
+                trustInbounds: trustInbounds,
                 directUpdate: directUpdate,
                 selectedMap: selectedMap,
                 unfoldSet: unfoldSet,
@@ -6354,6 +6427,7 @@ class $$ProfilesTableTableManager
                 Value<SubscriptionInfo?> subscriptionInfo =
                     const Value.absent(),
                 required bool autoUpdate,
+                Value<bool> trustInbounds = const Value.absent(),
                 Value<bool> directUpdate = const Value.absent(),
                 required Map<String, String> selectedMap,
                 required Set<String> unfoldSet,
@@ -6374,6 +6448,7 @@ class $$ProfilesTableTableManager
                 autoUpdateDurationMillis: autoUpdateDurationMillis,
                 subscriptionInfo: subscriptionInfo,
                 autoUpdate: autoUpdate,
+                trustInbounds: trustInbounds,
                 directUpdate: directUpdate,
                 selectedMap: selectedMap,
                 unfoldSet: unfoldSet,
@@ -6407,10 +6482,11 @@ class $$ProfilesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (rulesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           RawProfile,
                           $ProfilesTable,
-                          RawRule
+                          RawRule,
+                          $RulesTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProfilesTableReferences
@@ -6421,17 +6497,16 @@ class $$ProfilesTableTableManager
                                 table,
                                 p0,
                               ).rulesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.profileId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'profile_id',
                           typedResults: items,
                         ),
                       if (disabledRulesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           RawProfile,
                           $ProfilesTable,
-                          RawDisabledRule
+                          RawDisabledRule,
+                          $DisabledRulesTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProfilesTableReferences
@@ -6442,17 +6517,16 @@ class $$ProfilesTableTableManager
                                 table,
                                 p0,
                               ).disabledRulesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.profileId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'profile_id',
                           typedResults: items,
                         ),
                       if (proxyGroupsRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           RawProfile,
                           $ProfilesTable,
-                          RawProxyGroup
+                          RawProxyGroup,
+                          $ProxyGroupsTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProfilesTableReferences
@@ -6463,17 +6537,16 @@ class $$ProfilesTableTableManager
                                 table,
                                 p0,
                               ).proxyGroupsRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.profileId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'profile_id',
                           typedResults: items,
                         ),
                       if (proxyDialersRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           RawProfile,
                           $ProfilesTable,
-                          RawProxyDialer
+                          RawProxyDialer,
+                          $ProxyDialersTable
                         >(
                           currentTable: table,
                           referencedTable: $$ProfilesTableReferences
@@ -6484,10 +6557,8 @@ class $$ProfilesTableTableManager
                                 table,
                                 p0,
                               ).proxyDialersRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.profileId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'profile_id',
                           typedResults: items,
                         ),
                     ];
@@ -7198,10 +7269,11 @@ class $$RulesTableTableManager
                   getPrefetchedDataCallback: (items) async {
                     return [
                       if (disabledRulesRefs)
-                        await $_getPrefetchedData<
+                        await $_getPrefetchedDataByColumns<
                           RawRule,
                           $RulesTable,
-                          RawDisabledRule
+                          RawDisabledRule,
+                          $DisabledRulesTable
                         >(
                           currentTable: table,
                           referencedTable: $$RulesTableReferences
@@ -7212,10 +7284,8 @@ class $$RulesTableTableManager
                                 table,
                                 p0,
                               ).disabledRulesRefs,
-                          referencedItemsForCurrentItem:
-                              (item, referencedItems) => referencedItems.where(
-                                (e) => e.ruleId == item.id,
-                              ),
+                          currentColumn: 'id',
+                          referencedColumn: 'rule_id',
                           typedResults: items,
                         ),
                     ];
@@ -8837,10 +8907,11 @@ class $$CustomProxiesTableTableManager
               getPrefetchedDataCallback: (items) async {
                 return [
                   if (proxyDialersRefs)
-                    await $_getPrefetchedData<
+                    await $_getPrefetchedDataByColumns<
                       RawCustomProxy,
                       $CustomProxiesTable,
-                      RawProxyDialer
+                      RawProxyDialer,
+                      $ProxyDialersTable
                     >(
                       currentTable: table,
                       referencedTable: $$CustomProxiesTableReferences
@@ -8851,8 +8922,8 @@ class $$CustomProxiesTableTableManager
                             table,
                             p0,
                           ).proxyDialersRefs,
-                      referencedItemsForCurrentItem: (item, referencedItems) =>
-                          referencedItems.where((e) => e.proxyId == item.id),
+                      currentColumn: 'id',
+                      referencedColumn: 'proxy_id',
                       typedResults: items,
                     ),
                 ];

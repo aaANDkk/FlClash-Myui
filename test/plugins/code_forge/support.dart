@@ -10,7 +10,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:re_highlight/languages/yaml.dart';
 import 'package:re_highlight/styles/atom-one-light.dart';
-import 'package:rust_api/rust_api.dart' show RustLib;
+import 'package:rust_api/rust_api.dart' show RustLib, isRustLibInitialized;
 import '../../helpers/host_scaffold.dart';
 import '../../helpers/test_app.dart';
 
@@ -31,7 +31,14 @@ List<String> get _libraryCandidates => [
 
 Future<void>? _nativeInit;
 
-Future<void> initEditorNative() => _nativeInit ??= () async {
+Future<void> initEditorNative() {
+  if (isRustLibInitialized) return Future.value();
+  return _nativeInit ??= _loadEditorNative().whenComplete(() {
+    if (!isRustLibInitialized) _nativeInit = null;
+  });
+}
+
+Future<void> _loadEditorNative() async {
   final overrideDir =
       Platform.environment['FRB_DART_LOAD_EXTERNAL_LIBRARY_NATIVE_LIB_DIR'];
   if (overrideDir != null) return RustLib.init();
@@ -47,7 +54,7 @@ Future<void> initEditorNative() => _nativeInit ??= () async {
   await RustLib.init(
     externalLibrary: ExternalLibrary.open(File(path).absolute.path),
   );
-}();
+}
 
 Future<void> settle(WidgetTester tester, [int rounds = 6]) async {
   for (var i = 0; i < rounds; i++) {
@@ -156,6 +163,110 @@ Future<void> sendToInputClient(
     ),
     (_) {},
   );
+}
+
+Future<void> composeDuringEdit(
+  WidgetTester tester,
+  CodeForgeController controller, {
+  required int offset,
+  required String text,
+}) async {
+  controller.focusNode!.requestFocus();
+  controller.selection = TextSelection.collapsed(offset: offset);
+  await tester.pump();
+  final version = controller.contentVersion;
+  final value = controller.currentTextEditingValue;
+  final caret = value.selection.extentOffset;
+  await sendDeltas(tester, [
+    {
+      ...textDelta(value.text, text, caret, caret),
+      'composingBase': caret,
+      'composingExtent': caret + text.length,
+    },
+  ]);
+  expect(controller.imeComposition?.displayText, text);
+  expect(controller.contentVersion, version);
+  await _waitForEdit(tester, controller);
+  expect(controller.isComposingActive, isFalse);
+}
+
+Future<void> _waitForEdit(
+  WidgetTester tester,
+  CodeForgeController controller,
+) async {
+  expect(controller.hasPendingEdits, isTrue);
+  for (var i = 0; i < 100 && controller.hasPendingEdits; i++) {
+    await settle(tester, 1);
+  }
+  expect(controller.hasPendingEdits, isFalse);
+}
+
+Future<void> replaceRuleDuringEdit(
+  WidgetTester tester,
+  CodeForgeController controller,
+) async {
+  final original = controller.text;
+  final version = controller.contentVersion;
+  controller.focusNode!.requestFocus();
+  controller.selection = const TextSelection(baseOffset: 6, extentOffset: 10);
+  await tester.pump();
+  final selected = controller.currentTextEditingValue;
+  expect(selected.selection.textInside(selected.text), 'rule');
+  await sendDeltas(tester, [
+    textDelta(
+      selected.text,
+      '',
+      selected.selection.start,
+      selected.selection.end,
+    ),
+  ]);
+  expect(controller.contentVersion, isNot(version));
+  final afterDelete = controller.contentVersion;
+  final value = controller.currentTextEditingValue;
+  final caret = value.selection.extentOffset;
+  await sendDeltas(tester, [
+    {
+      ...textDelta(value.text, 'ni', caret, caret),
+      'composingBase': caret,
+      'composingExtent': caret + 2,
+    },
+  ]);
+  final connection = controller.connection!;
+  expect(connection.attached, isTrue);
+  expect(controller.getLineText(0), 'mode: ');
+  expect(controller.imeComposition?.displayText, 'ni');
+  expect(controller.contentVersion, afterDelete);
+  await _waitForEdit(tester, controller);
+  expect(
+    (
+      controller.getLineText(0),
+      controller.imeComposition?.displayText,
+      identical(controller.connection, connection),
+      connection.attached,
+    ),
+    ('mode: ', 'ni', true, true),
+  );
+  expect(controller.contentVersion, afterDelete);
+  await sendDeltas(tester, [
+    textDelta(
+      value.text.replaceRange(caret, caret, 'ni'),
+      '你',
+      caret,
+      caret + 2,
+    ),
+  ]);
+  final converted = original.replaceFirst('rule', '你');
+  expect(controller.text == converted, isTrue);
+  final undo = controller.undoController!;
+  final deleted = original.replaceRange(6, 10, '');
+  expect(undo.undo(), isTrue);
+  expect(controller.text == deleted, isTrue);
+  expect(undo.undo(), isTrue);
+  expect(controller.text == original, isTrue);
+  expect(undo.redo(), isTrue);
+  expect(controller.text == deleted, isTrue);
+  expect(undo.redo(), isTrue);
+  expect(controller.text == converted, isTrue);
 }
 
 Future<void> typeText(

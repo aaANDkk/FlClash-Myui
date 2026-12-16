@@ -153,6 +153,22 @@ void main() {
     expect(finder.matchCount, 3);
   });
 
+  testWidgets(
+    'a read-only controller rejects a new replaceAll or single replacement',
+    (tester) async {
+      final (controller, finder) = await pumpFind(tester);
+      finder.isActive = true;
+      finder.find('80');
+      expect(finder.matchCount, isPositive);
+      finder.replaceInputController.text = '443';
+      controller.readOnly = true;
+      finder.replace();
+      expect(controller.text, _document);
+      await finder.replaceAll();
+      expect(controller.text, _document);
+    },
+  );
+
   testWidgets('replace swaps the current match and replaceAll the rest', (
     tester,
   ) async {

@@ -67,6 +67,19 @@ void main() {
     await settle(tester, 2);
   }
 
+  testWidgets('a pending snippet cannot start in read-only mode', (
+    tester,
+  ) async {
+    final popups = <CodeForgeSuggestionDetails>[];
+    final (controller, _) = await pump(tester, popups: popups);
+    await typeText(tester, controller, 'x-tro');
+    await settle(tester, 8);
+    controller.readOnly = true;
+    popups.last.onAccept(0);
+    expect(controller.text, 'proxies:\n  x-tro');
+    expect(controller.isSnippetActive, isFalse);
+  });
+
   testWidgets('a suggestion expands its snippet over the prefix it matched', (
     tester,
   ) async {

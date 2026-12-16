@@ -17,6 +17,10 @@ run() {
   bash "$checker" "$message_file" >"$temp_dir/out" 2>"$temp_dir/err"
   local status=$?
   set -e
+  if grep -Eq 'user:pass|token=|private-value' "$temp_dir/err" "$temp_dir/out"; then
+    echo 'FAIL: a hook diagnostic echoed private input' >&2
+    failures=$((failures + 1))
+  fi
   return $status
 }
 
@@ -88,11 +92,11 @@ expect_pass 'an acronym' 'fix(core): DNS leaks after wake'
 expect_fail 'an upper case first word before punctuation' 'lower case' \
   'fix(core): Keep, or drop, the socket'
 expect_fail 'a trailing period' 'period' "$subject."
-expect_fail 'a changelog translation trailer' 'Changelog-zh-CN' \
+expect_fail 'a changelog translation trailer' 'Unknown changelog trailer' \
   'feat: x' '' 'Changelog-zh-CN: 新功能'
-expect_fail 'an unknown changelog trailer' 'Changelog-de' \
+expect_fail 'an unknown changelog trailer' 'Unknown changelog trailer' \
   'feat: x' '' 'Changelog-de: Neu'
-expect_fail 'a breaking translation trailer' 'Breaking-zh-CN' \
+expect_fail 'a breaking translation trailer' 'Unknown breaking trailer' \
   'feat: x' '' 'Breaking-zh-CN: 变更'
 expect_fail 'an unknown changelog type' 'Changelog-Type' \
   'chore: x' '' 'Changelog: X' 'Changelog-Type: docs'
@@ -108,6 +112,109 @@ for trailer in \
 done
 expect_pass 'a human co-author' \
   "$subject" '' 'Co-authored-by: Jane Doe <jane.doe@example.com>'
+
+markers=0
+while IFS= read -r marker; do
+  [[ -z "$marker" || "$marker" == \#* ]] && continue
+  markers=$((markers + 1))
+  expect_fail "a module mark ($marker)" 'third-party module' \
+    "$subject" '' "Seen with a $marker sample."
+done <"$script_dir/mitm_markers.txt"
+if ((markers == 0)); then
+  echo 'FAIL: mitm_markers.txt lists no mark' >&2
+  failures=$((failures + 1))
+fi
+marker="$(grep -v '^#' "$script_dir/mitm_markers.txt" | head -n 1)"
+expect_fail 'a module mark in other case in a subject' 'third-party module' \
+  "fix(mitm): read the $(tr '[:lower:]' '[:upper:]' <<<"$marker") header"
+expect_fail 'a module mark in a revert' 'third-party module' \
+  'Revert "fix(mitm): x"' '' "$marker"
+expect_pass 'a module mark only in the verbose diff' \
+  "$subject" '' '# ------------------------ >8 ------------------------' "+$marker"
+
+mkdir "$temp_dir/crlf"
+cp "$checker" "$temp_dir/crlf/"
+for list in mitm_markers.txt mitm_links.txt; do
+  awk '{printf "%s\r\n", $0}' "$script_dir/$list" >"$temp_dir/crlf/$list"
+done
+checker="$temp_dir/crlf/commit_msg.sh"
+expect_fail 'a module mark with the lists checked out as CRLF' 'third-party module' \
+  "$subject" '' "$marker"
+checker="$script_dir/commit_msg.sh"
+
+expect_fail 'a private script link' 'links a module' "$subject" '' \
+  'https://user:pass@real.io/x.js?token=private-value'
+private='https://user:pass@a.test/sub?token=private-value'
+expect_fail 'private subject' 'Conventional Commits' "Update $private"
+expect_fail 'private long subject' '100' "fix: $private $private $private"
+expect_fail 'private capitalized description' 'lower case' "fix: Update $private"
+expect_fail 'private trailing period' 'period' "fix: update $private."
+expect_fail 'private changelog type' 'Changelog-Type' "$subject" '' "Changelog-Type: $private"
+expect_fail 'private changelog key' 'Unknown changelog trailer' "$subject" '' "Changelog-private-value: $private"
+expect_fail 'private breaking key' 'Unknown breaking trailer' "$subject" '' "Breaking-private-value: $private"
+expect_fail 'private module mark' 'third-party module' "$subject" '' "$marker $private"
+if grep -Fiq -e "$marker" "$temp_dir/err" "$temp_dir/out"; then
+  echo 'FAIL: a hook diagnostic echoed the module mark' >&2
+  failures=$((failures + 1))
+fi
+expect_fail 'private agent trailer' 'coding agent' "$subject" '' "Co-authored-by: Devin $private"
+expect_fail 'private breaking subject' 'BREAKING CHANGE' "feat!: update $private"
+expect_stderr 'private fallback' 'Changelog:' "fix: update $private"
+
+for link in \
+  'https://real.io/a/x.sgmodule' \
+  'https://real.io/x.plugin?v=2' \
+  'http://real.io/x.snippet#top' \
+  'https://real.io/x.conf' \
+  'https://real.io/X.StOverride' \
+  'https://real.io:8443/x.js' \
+  'https://real.io:abc/x.js' \
+  'https://real.io:{port}/x.js' \
+  'https://raw.githubusercontent.com/someone/repo/main/x' \
+  'https://raw.githubusercontent.com./someone/repo/main/x' \
+  'https://github.com/someone/repo/raw/main/x'; do
+  for line in \
+    "$link" \
+    "[x]($link)." \
+    "装 <$link>，或 surge:///install-module?url=$link" \
+    "https://a.test/add?url=$link"; do
+    expect_fail "a module link ($line)" 'links a module' "$subject" '' "$line"
+  done
+done
+for line in \
+  'script-path=https://real.io/x.js,requires-body=true' \
+  'surge:///install-module?url=https://real.io/x.sgmodule&name=a' \
+  '[https://real.io/x.sgmodule](https://a.test/p)' \
+  'https://real.io/x.js;a' \
+  'https://real.io/x.js)and' \
+  '"script-path=https://real.io/x.js\n"' \
+  '\"https://real.io/x.js\"' \
+  'https://real\.io/x\.js' \
+  'https://real\.io/x.js'; do
+  expect_fail "a module link followed by text ($line)" 'links a module' \
+    "$subject" '' "$line"
+done
+for link in \
+  'https://a.test/x.sgmodule' \
+  'https://a.test./x.js' \
+  'pattern=https://a\.test,script-path=https://cdn.test/s.js' \
+  'pattern=https://example\.com/b,script-path=https://example.com/s.js' \
+  '[https://a.test](https://a.test/x.js)' \
+  'https://real.io,https://a.test/x.js' \
+  'https://cdn.example.com/s.js' \
+  'http://127.0.0.1:1/s.js' \
+  'http://[::1]:8/s.js' \
+  'https://real.io/manual.html' \
+  'https://real.io/x.json' \
+  'https://real.io/a.js/readme' \
+  'https://real.conf' \
+  'https://github.com/someone/repo' \
+  'https://github.com/someone/repo/blob/main/raw/x' \
+  'https://raw.githubusercontent.com/crossutility/Quantumult-X/master/sample.conf' \
+  'https://github.com/crossutility/Quantumult-X/raw/master/sample.conf' \
+  'https://manual.nssurge.com/scripting/sample.js'; do
+  expect_pass "a link that names no module ($link)" "$subject" '' "See $link."
+done
 
 expect_stderr 'a user facing commit without a trailer' 'Changelog:' \
   'feat(profiles): support override scripts'

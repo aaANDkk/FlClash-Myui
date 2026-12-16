@@ -128,17 +128,6 @@ class SpeedTestPhaseBar extends StatelessWidget {
   }
 }
 
-class SpeedTestScope extends StatelessWidget {
-  const SpeedTestScope({super.key, required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(visualDensity: VisualDensity.standard),
-    child: child,
-  );
-}
-
 String speedTestBytes(int bytes) => bytes >= 1000000000
     ? '${(bytes / 1000000000).toStringAsFixed(2)} GB'
     : '${(bytes / 1000000).toStringAsFixed(1)} MB';
@@ -398,24 +387,49 @@ class SpeedTestConnectionCard extends StatelessWidget {
     );
   }
 
+  Widget _selectorCard(
+    BuildContext context, {
+    Key? itemKey,
+    required String label,
+    required String value,
+    required bool selectable,
+    required VoidCallback? onPressed,
+  }) {
+    return ItemPositionProvider(
+      position: ItemPosition.startAndEnd,
+      child: DecorationListItem(
+        key: itemKey,
+        onPressed: onPressed,
+        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+            if (selectable)
+              GlyphIcon(
+                AppGlyphs.chevronForward,
+                size: 16,
+                color: onPressed != null
+                    ? context.colorScheme.primary
+                    : context.colorScheme.onSurfaceVariant,
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
-    final outboundCard = _card(
+    final outboundCard = _selectorCard(
       context,
       itemKey: const ValueKey('speed-test-outbound-picker'),
-      glyph: AppGlyphs.connections,
       label: l.speedTestExitNode,
       value: outbound,
-      trailing: selectable
-          ? GlyphIcon(
-              Glyphs.picker,
-              size: 16,
-              color: onSelect != null
-                  ? context.colorScheme.primary
-                  : context.colorScheme.onSurfaceVariant,
-            )
-          : null,
+      selectable: selectable,
       onPressed: onSelect,
     );
     final serverCard = _card(
@@ -424,26 +438,24 @@ class SpeedTestConnectionCard extends StatelessWidget {
       label: l.speedTestServer,
       value: server,
     );
-    return SpeedTestScope(
-      child: LayoutBuilder(
-        builder: (context, constraints) => constraints.maxWidth >= 640
-            ? Row(
-                children: [
-                  Expanded(child: outboundCard),
-                  const SizedBox(width: 12),
-                  Expanded(child: serverCard),
-                ],
-              )
-            : Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  outboundCard,
-                  const SizedBox(height: 12),
-                  serverCard,
-                ],
-              ),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) => constraints.maxWidth >= 640
+          ? Row(
+              children: [
+                Expanded(child: outboundCard),
+                const SizedBox(width: 12),
+                Expanded(child: serverCard),
+              ],
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                outboundCard,
+                const SizedBox(height: 12),
+                serverCard,
+              ],
+            ),
     );
   }
 }
@@ -470,89 +482,88 @@ class SpeedTestStatGrid extends StatelessWidget {
       (l.speedTestLoadedLatency, _loadedLatencyValue(s), 'ms', loadActive),
       (l.speedTestResponsiveness, number(s?.rpm.toDouble()), 'RPM', loadActive),
     ];
-    return SpeedTestScope(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final columns = constraints.maxWidth >= 640 ? 4 : 2;
-          final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
-          return Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final (label, value, unit, active) in items)
-                SizedBox(
-                  width: width,
-                  child: Card(
-                    radius: AppCorner.lg,
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyle.footnote
-                              .of(context)
-                              .copyWith(
-                                color: context.colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          height: 28 * MediaQuery.textScalerOf(context).scale(1),
-                          width: double.infinity,
-                          child: FadeBox(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: active
-                                ? const ActivityIndicator(
-                                    key: ValueKey('loading'),
-                                    size: 18,
-                                  )
-                                : FittedBox(
-                                    key: const ValueKey('value'),
-                                    fit: BoxFit.scaleDown,
-                                    alignment: AlignmentDirectional.centerStart,
-                                    child: Text.rich(
-                                      TextSpan(
-                                        children: [
-                                          TextSpan(
-                                            text: value,
-                                            style: AppTextStyle.title2
-                                                .of(context, emphasized: true)
-                                                .toTabular
-                                                .copyWith(
-                                                  color: context
-                                                      .colorScheme
-                                                      .onSurface,
-                                                ),
-                                          ),
-                                          TextSpan(
-                                            text: ' $unit',
-                                            style: AppTextStyle.caption1
-                                                .of(context)
-                                                .copyWith(
-                                                  color: context
-                                                      .colorScheme
-                                                      .onSurfaceVariant,
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                      maxLines: 1,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 640 ? 4 : 2;
+        final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+        return Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            for (final (label, value, unit, active) in items)
+              SizedBox(
+                width: width,
+                child: Card(
+                  radius: AppCorner.lg,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.footnote
+                            .of(context)
+                            .copyWith(
+                              color: context.colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height:
+                            28 * MediaQuery.textScalerOf(context).scale(1),
+                        width: double.infinity,
+                        child: FadeBox(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: active
+                              ? const ActivityIndicator(
+                                  key: ValueKey('loading'),
+                                  size: 18,
+                                )
+                              : FittedBox(
+                                  key: const ValueKey('value'),
+                                  fit: BoxFit.scaleDown,
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: Text.rich(
+                                    TextSpan(
+                                      children: [
+                                        TextSpan(
+                                          text: value,
+                                          style: AppTextStyle.title2
+                                              .of(context, emphasized: true)
+                                              .toTabular
+                                              .copyWith(
+                                                color: context
+                                                    .colorScheme
+                                                    .onSurface,
+                                              ),
+                                        ),
+                                        TextSpan(
+                                          text: ' $unit',
+                                          style: AppTextStyle.caption1
+                                              .of(context)
+                                              .copyWith(
+                                                color: context
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
                                     ),
+                                    maxLines: 1,
                                   ),
-                          ),
+                                ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-            ],
-          );
-        },
-      ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
@@ -561,10 +572,28 @@ class SpeedTestWaveform extends StatelessWidget {
   const SpeedTestWaveform({super.key, required this.samples});
   final List<Traffic> samples;
 
+  double _peakBps({required bool upload}) {
+    var peak = 0.0;
+    for (final sample in samples) {
+      final value = (upload ? sample.up : sample.down).toDouble();
+      if (value > peak) peak = value;
+    }
+    return peak * 8;
+  }
+
+  String _peakLabel(BuildContext context, double bps) {
+    final prefix = context.appLocalizations.speedTestPeak;
+    if (bps <= 0) return '$prefix —';
+    return '$prefix ${speedTestValue(bps)} ${speedTestUnit(bps)}';
+  }
+
   Widget _chart(BuildContext context, {bool? upload}) {
     final l = context.appLocalizations;
-    final down = context.colorScheme.primary;
+    final cs = context.colorScheme;
+    final down = cs.primary;
     final up = speedUploadColor(context);
+    final downPeak = _peakBps(upload: false);
+    final upPeak = _peakBps(upload: true);
     return Card(
       radius: AppCorner.xl,
       padding: const EdgeInsets.all(20),
@@ -572,26 +601,48 @@ class SpeedTestWaveform extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            spacing: 8,
-            children: [
-              if (upload != null)
-                GlyphIcon(
-                  upload ? AppGlyphs.arrowUp : AppGlyphs.arrowDown,
-                  color: upload ? up : down,
-                  size: 20,
+          LayoutBuilder(
+            builder: (context, constraints) => Row(
+              spacing: 8,
+              children: [
+                if (upload != null)
+                  GlyphIcon(
+                    upload ? AppGlyphs.arrowUp : AppGlyphs.arrowDown,
+                    color: upload ? up : down,
+                    size: 20,
+                  ),
+                Expanded(
+                  child: Text(
+                    upload == null
+                        ? l.speedTestRealtime
+                        : upload
+                        ? l.upload
+                        : l.download,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyle.headline.of(context, emphasized: true),
+                  ),
                 ),
-              Expanded(
-                child: Text(
-                  upload == null
-                      ? l.speedTestRealtime
-                      : upload
-                      ? l.upload
-                      : l.download,
-                  style: AppTextStyle.headline.of(context, emphasized: true),
-                ),
-              ),
-            ],
+                if (upload != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: constraints.maxWidth * 0.55,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: Text(
+                        _peakLabel(context, upload ? upPeak : downPeak),
+                        maxLines: 1,
+                        style: AppTextStyle.footnote
+                            .of(context, emphasized: true)
+                            .toTabular
+                            .copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 20),
           RepaintBoundary(
@@ -610,24 +661,37 @@ class SpeedTestWaveform extends StatelessWidget {
           if (upload == null) ...[
             const SizedBox(height: 16),
             Wrap(
-              spacing: 20,
+              spacing: 16,
               runSpacing: 8,
               children: [
                 for (final isUp in [false, true])
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 5,
-                    children: [
-                      GlyphIcon(
-                        isUp ? AppGlyphs.arrowUp : AppGlyphs.arrowDown,
-                        color: isUp ? up : down,
-                        size: 14,
-                      ),
-                      Text(
-                        isUp ? l.upload : l.download,
-                        style: AppTextStyle.footnote.of(context),
-                      ),
-                    ],
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 5,
+                      children: [
+                        GlyphIcon(
+                          isUp ? AppGlyphs.arrowUp : AppGlyphs.arrowDown,
+                          color: isUp ? up : down,
+                          size: 14,
+                        ),
+                        Text(
+                          isUp ? l.upload : l.download,
+                          maxLines: 1,
+                          style: AppTextStyle.footnote.of(context),
+                        ),
+                        Text(
+                          _peakLabel(context, isUp ? upPeak : downPeak),
+                          maxLines: 1,
+                          style: AppTextStyle.footnote
+                              .of(context, emphasized: true)
+                              .toTabular
+                              .copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
@@ -638,18 +702,16 @@ class SpeedTestWaveform extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SpeedTestScope(
-    child: LayoutBuilder(
-      builder: (context, constraints) => constraints.maxWidth >= 640
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: _chart(context, upload: false)),
-                const SizedBox(width: 12),
-                Expanded(child: _chart(context, upload: true)),
-              ],
-            )
-          : _chart(context),
-    ),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => constraints.maxWidth >= 640
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _chart(context, upload: false)),
+              const SizedBox(width: 12),
+              Expanded(child: _chart(context, upload: true)),
+            ],
+          )
+        : _chart(context),
   );
 }

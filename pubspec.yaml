@@ -1,7 +1,7 @@
 name: fl_clash
-description: A multi-platform proxy client based on ClashMeta, simple and easy to use, open-source and ad-free.
+description: A multi-platform proxy client based on the Concord core, simple and easy to use, open-source and ad-free.
 publish_to: 'none'
-version: 0.9.5+2026110401
+version: 0.9.6+2026110401
 environment:
   sdk: '>=3.10.0 <4.0.0'
   flutter: '>=3.50.0'
@@ -27,6 +27,7 @@ dependencies:
   file_picker: ^13.3.3
   mobile_scanner: ^7.4.2
   collection: ^1.19.1
+  clock: ^1.1.3
   package_info_plus: ^10.2.2
   url_launcher: ^6.3.3
   freezed_annotation: ^3.1.0
@@ -44,7 +45,8 @@ dependencies:
   riverpod_annotation: ^4.0.7
   riverpod: ^3.4.3
   flutter_svg: ^2.3.0
-  vector_graphics: ^1.2.3
+  vector_graphics: ^1.3.2
+  circle_flags: ^7.0.0
   path_parsing: ^1.1.0
   flutter_cache_manager: ^3.4.5
   file: ^7.0.1
@@ -62,6 +64,8 @@ dependencies:
     path: plugins/setup
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   analyzer: ^13.3.0
   flutter_lints: ^6.0.0
@@ -89,7 +93,7 @@ flutter:
     - assets/images/avatar/
     - assets/images/flags/
     - assets/images/services/
-    - core/Clash.Meta/component/ca/ca-certificates.crt
+    - concord/assets/ca-certificates.crt
     - path: assets/images/tray/unix/
       platforms: [ linux, macos ]
     - path: assets/images/tray/macos/

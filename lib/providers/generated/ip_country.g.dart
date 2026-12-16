@@ -58,7 +58,7 @@ final class IpCountryProvider
   }
 }
 
-String _$ipCountryHash() => r'e1461792b951f44cb5d7ac699d06fa9b92b8964d';
+String _$ipCountryHash() => r'84727d78f872ed6f8b055630eaa4cc04c68d290c';
 
 final class IpCountryFamily extends $Family
     with $FunctionalFamilyOverride<FutureOr<String>, String> {

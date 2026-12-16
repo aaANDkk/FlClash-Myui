@@ -11,6 +11,7 @@ import 'package:fl_clash/views/config/mitm_modules.dart';
 import 'package:fl_clash/views/config/network.dart';
 import 'package:fl_clash/views/config/providers.dart';
 import 'package:fl_clash/views/config/scripts.dart';
+import 'package:fl_clash/views/config/tailscale.dart';
 import 'package:fl_clash/views/profiles/custom/custom_proxies.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,7 +75,7 @@ class AdvancedConfigView extends ConsumerWidget {
       ),
     ];
     return Scaffold(
-      title: appLocalizations.advancedConfig,
+      title: appLocalizations.config,
       isLoading: ref.watch(loadingProvider(LoadingTag.mitm)),
       body: ListView(
         padding: context.listInsets.page().copyWith(
@@ -87,25 +88,28 @@ class AdvancedConfigView extends ConsumerWidget {
             items: items,
           ),
           generateSection(
-            title: appLocalizations.custom,
+            title: appLocalizations.meshNetworks,
+            items: const [TailscaleEntry()],
+          ),
+          generateSection(
+            title: appLocalizations.customResources,
             items: customItems,
           ),
-          if (rsFeature)
-            generateSection(
-              title: appLocalizations.mitm,
-              footer: isAndroid ? appLocalizations.mitmAndroidRootDesc : null,
-              last: true,
-              items: [
-                const MitmEnableItem(),
-                const MitmModulesItem(),
-                const MitmHostnameItem(),
-                ListItem.open(
-                  title: Text(appLocalizations.options),
-                  leading: const GlyphIcon(AppGlyphs.sliders),
-                  widget: MitmOptionsView(isAndroid: isAndroid),
-                ),
-              ],
-            ),
+          generateSection(
+            title: appLocalizations.mitm,
+            footer: isAndroid ? appLocalizations.mitmAndroidRootDesc : null,
+            last: true,
+            items: [
+              const MitmEnableItem(),
+              const MitmModulesItem(),
+              const MitmHostnameItem(),
+              ListItem.open(
+                title: Text(appLocalizations.options),
+                leading: const GlyphIcon(AppGlyphs.sliders),
+                widget: MitmOptionsView(isAndroid: isAndroid),
+              ),
+            ],
+          ),
         ],
       ),
     );

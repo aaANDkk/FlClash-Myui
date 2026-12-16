@@ -342,12 +342,14 @@ class _RenderAlertGlass extends RenderProxyBox {
       _pane.paint(
         context,
         rect,
-        shape: LiquidGlassCorners.circular(AppCorner.alert),
+        shape: LiquidGlassCorners.circular(
+          AppCorner.alert,
+          shadows: _shadows,
+          rim: _rim,
+        ),
         style: _style,
-        shadows: _shadows,
         hold: rect.inflate(_pressGrowth + _pressPull),
         steadyFrost: true,
-        rim: _rim,
       );
       _rim.paintLine(context.canvas, rect, AppCorner.alert);
     }
@@ -757,7 +759,6 @@ class _AlertAction extends StatelessWidget {
                     .copyWith(fontWeight: FontWeight.w500),
           minimumSize: const Size(0, _actionHeight),
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          visualDensity: VisualDensity.standard,
           tapTargetSize: TapTargetSize.shrinkWrap,
           pressLook: PressLook.none,
           ringStandsOff: isDefault,

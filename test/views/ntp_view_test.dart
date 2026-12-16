@@ -316,6 +316,9 @@ void main() {
   });
 
   Future<EditorPage> openQuickEdit(WidgetTester tester) async {
+    final ready = editorNativeReady;
+    editorNativeReady = () => false;
+    addTearDown(() => editorNativeReady = ready);
     await tester.tap(find.byTooltip(currentAppLocalizations.quickEdit));
     await tester.pumpAndSettle();
     return tester.widget<EditorPage>(find.byType(EditorPage));

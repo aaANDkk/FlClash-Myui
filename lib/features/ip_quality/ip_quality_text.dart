@@ -18,7 +18,7 @@ class IpQualityText extends ConsumerWidget {
   /// baseline instead of the emoji carrying a line box of its own.
   final String? leading;
 
-  static const _mask = '*****';
+  static const mask = '•••••';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -26,12 +26,9 @@ class IpQualityText extends ConsumerWidget {
     final hideIp = ref.watch(
       appSettingProvider.select((state) => state.hideIp),
     );
-    final shownIp = hideIp ? _mask : ip;
+    final shownIp = hideIp ? mask : ip;
     final color = quality == null ? null : riskScoreColor(quality.displayScore);
     var style = this.style;
-    if (hideIp) {
-      style = (style ?? const TextStyle()).toJetBrainsMono;
-    }
     if (color != null) {
       style = (style ?? const TextStyle()).copyWith(color: color);
     }

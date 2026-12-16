@@ -42,6 +42,7 @@ class _UserAgentsViewState extends ConsumerState<UserAgentsView> {
         title: userAgent == null ? appLocalizations.add : appLocalizations.edit,
         value: userAgent ?? '',
         labelText: appLocalizations.userAgent,
+        keyboardType: TextInputType.url,
         inputFormatters: [
           FilteringTextInputFormatter.singleLineFormatter,
           ...TextInputLimits.limit(TextInputLimits.userAgent),
@@ -226,10 +227,7 @@ class _UserAgentItem extends StatelessWidget {
             ? context.listInsets.trailing
             : 0,
       ),
-      leading: SizedBox.square(
-        dimension: 24,
-        child: isSelected ? const Center(child: SelectionCheck()) : null,
-      ),
+      leading: SelectionCheck(visible: isSelected),
       title: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
       trailing: trailing,
       onPressed: onSelected,

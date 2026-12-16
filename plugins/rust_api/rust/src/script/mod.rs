@@ -1,53 +1,67 @@
 mod console;
 
-use rquickjs::{CatchResultExt, Context, Function, Runtime, Value};
+use rquickjs::{CatchResultExt, CaughtError, Context, Function, Runtime, Value};
 use std::time::{Duration, Instant};
 
 const ENTRY: &str = "main";
-// A profile script is a pure transform that finishes in milliseconds. Anything
-// still running after this is a loop the user cannot otherwise escape, since
-// the evaluation blocks the profile from being applied.
-const TIMEOUT: Duration = Duration::from_secs(10);
-// QuickJS grows its heap on demand; the ceiling only has to be out of reach of
-// a config, which is megabytes at worst.
-const MEMORY_LIMIT: usize = 256 * 1024 * 1024;
 
-pub fn evaluate(script: &str, config: &str) -> Result<String, String> {
-    evaluate_within(script, config, TIMEOUT)
+// A script that outlives its budget is a loop the user cannot otherwise escape,
+// since the evaluation blocks the profile from being applied.
+#[derive(Debug, PartialEq, Eq)]
+struct Budget {
+    memory: usize,
+    output: usize,
+    time: Duration,
 }
 
-fn evaluate_within(script: &str, config: &str, timeout: Duration) -> Result<String, String> {
+impl Budget {
+    // A deep copy of a profile with non-Latin names takes about 13 times its size.
+    fn for_input(bytes: usize) -> Self {
+        Self {
+            memory: bytes.saturating_mul(16).max(256 << 20),
+            output: bytes.saturating_mul(2).max(64 << 20),
+            time: Duration::from_secs((bytes >> 21) as u64).max(Duration::from_secs(10)),
+        }
+    }
+}
+
+pub fn evaluate(script: &str, config: &str) -> Result<String, String> {
+    evaluate_within(script, config, Budget::for_input(config.len()))
+}
+
+fn evaluate_within(script: &str, config: &str, budget: Budget) -> Result<String, String> {
     let runtime = Runtime::new().map_err(|e| format!("{e}"))?;
-    runtime.set_memory_limit(MEMORY_LIMIT);
-    let deadline = Instant::now() + timeout;
+    runtime.set_memory_limit(budget.memory);
+    let deadline = Instant::now() + budget.time;
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
 
     let context = Context::full(&runtime).map_err(|e| format!("{e}"))?;
     context.with(|ctx| {
-        console::install(&ctx).catch(&ctx).map_err(describe)?;
+        let explain = |error: CaughtError<'_>| describe(error, budget.memory);
+        console::install(&ctx).catch(&ctx).map_err(explain)?;
         ctx.eval::<Value, _>(script.as_bytes())
             .catch(&ctx)
-            .map_err(describe)?;
+            .map_err(explain)?;
         // Evaluated as an expression rather than read off `globals()` because a
         // top-level `const main = ...` is a global lexical binding, not a
         // property of globalThis.
         let entry: Function = ctx
             .eval(ENTRY.as_bytes())
             .map_err(|_| format!("script does not define {ENTRY}()"))?;
-        let parsed: Value = ctx
-            .json_parse(config)
-            .catch(&ctx)
-            .map_err(|_| "profile is not valid JSON".to_owned())?;
-        let result: Value = entry.call((parsed,)).catch(&ctx).map_err(describe)?;
+        let parsed: Value = ctx.json_parse(config).catch(&ctx).map_err(|error| {
+            out_of_memory(&error, budget.memory)
+                .unwrap_or_else(|| "profile is not valid JSON".to_owned())
+        })?;
+        let result: Value = entry.call((parsed,)).catch(&ctx).map_err(explain)?;
         let result = match result.as_promise() {
             Some(promise) => promise.finish::<Value>().catch(&ctx).map_err(|error| {
                 match error {
                     // `finish` drains the job queue and gives up once it is empty,
                     // which only happens for a promise waiting on a timer or I/O.
-                    rquickjs::CaughtError::Error(rquickjs::Error::WouldBlock) => {
+                    CaughtError::Error(rquickjs::Error::WouldBlock) => {
                         format!("{ENTRY}() returned a Promise that did not settle")
                     }
-                    other => describe(other),
+                    other => explain(other),
                 }
             })?,
             None => result,
@@ -58,15 +72,50 @@ fn evaluate_within(script: &str, config: &str, timeout: Duration) -> Result<Stri
         let json = ctx
             .json_stringify(result)
             .catch(&ctx)
-            .map_err(describe)?
+            .map_err(explain)?
             .ok_or_else(|| format!("{ENTRY}() returned a value that is not JSON"))?;
-        json.to_string().map_err(|e| format!("{e}"))
+        let text = json
+            .to_string()
+            .map_err(|error| match error {
+                // rquickjs says Unknown here and leaves the exception pending.
+                rquickjs::Error::Unknown => rquickjs::Error::Exception,
+                other => other,
+            })
+            .catch(&ctx)
+            .map_err(explain)?;
+        if text.len() > budget.output {
+            return Err(format!(
+                "{ENTRY}() output exceeds {} MiB",
+                budget.output >> 20
+            ));
+        }
+        Ok(text)
     })
 }
 
-fn describe(error: rquickjs::CaughtError<'_>) -> String {
+fn out_of_memory(error: &CaughtError<'_>, limit: usize) -> Option<String> {
+    let message = format!("script ran out of memory (limit {} MiB)", limit >> 20);
     match error {
-        rquickjs::CaughtError::Exception(exception) => {
+        CaughtError::Exception(exception)
+            if exception
+                .get::<_, String>("name")
+                .is_ok_and(|name| name == "InternalError")
+                && exception.message().as_deref() == Some("out of memory") =>
+        {
+            Some(message)
+        }
+        // QuickJS throws null when it cannot even allocate the error.
+        CaughtError::Value(value) if value.is_null() => Some(message + ", or threw null"),
+        _ => None,
+    }
+}
+
+fn describe(error: CaughtError<'_>, memory_limit: usize) -> String {
+    if let Some(message) = out_of_memory(&error, memory_limit) {
+        return message;
+    }
+    match error {
+        CaughtError::Exception(exception) => {
             let message = exception.message().unwrap_or_else(|| exception.to_string());
             match exception.stack() {
                 Some(stack) if !stack.trim().is_empty() => format!("{message}\n{}", stack.trim()),
@@ -180,11 +229,14 @@ mod tests {
         let error = evaluate_within(
             "function main() { while (true) {} }",
             "{}",
-            Duration::from_millis(100),
+            Budget {
+                time: Duration::from_millis(100),
+                ..Budget::for_input(2)
+            },
         )
         .unwrap_err();
 
-        assert!(!error.is_empty());
+        assert!(error.contains("interrupted"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }
 
@@ -224,6 +276,132 @@ mod tests {
         assert_eq!(result["names"], json!(["🇭🇰 a", "🇭🇰 b"]));
         assert_eq!(result["first"], json!("a"));
         assert_eq!(result["entries"], json!({ "a": 0, "b": 1 }));
+    }
+
+    const MIB: usize = 1 << 20;
+
+    fn padded_profile(bytes: usize) -> String {
+        json!({ "padding": "a".repeat(bytes) }).to_string()
+    }
+
+    fn with_memory(memory: usize) -> Budget {
+        Budget {
+            memory,
+            ..Budget::for_input(0)
+        }
+    }
+
+    #[test]
+    fn an_ordinary_profile_gets_the_floor_budgets() {
+        let floor = Budget {
+            memory: 256 * MIB,
+            output: 64 * MIB,
+            time: Duration::from_secs(10),
+        };
+
+        assert_eq!(Budget::for_input(2), floor);
+        assert_eq!(Budget::for_input(16 * MIB), floor);
+    }
+
+    #[test]
+    fn a_large_profile_gets_budgets_in_proportion() {
+        assert_eq!(
+            Budget::for_input(80 * MIB),
+            Budget {
+                memory: 1280 * MIB,
+                output: 160 * MIB,
+                time: Duration::from_secs(40),
+            },
+        );
+    }
+
+    #[test]
+    fn memory_follows_the_size_of_the_profile() {
+        let script = "function main() { new ArrayBuffer(300 << 20); return {} }";
+
+        let error = evaluate(script, "{}").unwrap_err();
+
+        assert_eq!(error, "script ran out of memory (limit 256 MiB)");
+        assert_eq!(evaluate(script, &padded_profile(24 * MIB)).unwrap(), "{}");
+    }
+
+    #[test]
+    fn output_follows_the_size_of_the_profile() {
+        let script = "function main(c) { return [c.padding, c.padding.slice(10 << 20)] }";
+
+        let output = evaluate(script, &padded_profile(40 * MIB)).unwrap();
+
+        assert!(output.len() > 64 * MIB, "{}", output.len());
+    }
+
+    #[test]
+    fn refuses_output_past_the_budget() {
+        let error = run("function main() { return 'a'.repeat(65 << 20) }", json!({})).unwrap_err();
+
+        assert_eq!(error, "main() output exceeds 64 MiB");
+    }
+
+    #[test]
+    fn says_memory_ran_out_when_the_profile_does_not_fit() {
+        let error = evaluate_within(
+            "function main(config) { return config }",
+            &padded_profile(8 * MIB),
+            with_memory(4 * MIB),
+        )
+        .unwrap_err();
+
+        assert!(
+            error.starts_with("script ran out of memory (limit 4 MiB)"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn says_memory_ran_out_when_the_script_fills_it() {
+        let error = evaluate_within(
+            "function main() { const kept = []; while (true) kept.push({}) }",
+            "{}",
+            with_memory(4 * MIB),
+        )
+        .unwrap_err();
+
+        assert!(
+            error.starts_with("script ran out of memory (limit 4 MiB)"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn says_memory_ran_out_when_the_result_cannot_be_read_back() {
+        let error = evaluate_within(
+            "function main() { globalThis.kept = '中'.repeat(4 << 20); return kept }",
+            "{}",
+            with_memory(27 * MIB),
+        )
+        .unwrap_err();
+
+        assert_eq!(error, "script ran out of memory (limit 27 MiB)");
+    }
+
+    #[test]
+    fn keeps_an_error_the_script_words_like_running_out_of_memory() {
+        let error = run(
+            "function main() { throw new Error('out of memory') }",
+            json!({}),
+        )
+        .unwrap_err();
+
+        assert!(error.starts_with("out of memory\n"), "{error}");
+    }
+
+    #[test]
+    fn names_memory_when_all_that_was_thrown_is_null() {
+        let error = run("function main() { throw null }", json!({})).unwrap_err();
+
+        assert_eq!(
+            error,
+            "script ran out of memory (limit 256 MiB), or threw null"
+        );
     }
 
     fn extension_fixture() -> Json {

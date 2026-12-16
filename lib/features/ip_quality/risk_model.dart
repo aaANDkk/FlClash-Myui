@@ -1,4 +1,8 @@
+import 'dart:math' as math;
+
 enum IpRiskLevel { low, medium, high, veryHigh }
+
+enum IpPurityLevel { excellent, good, normal, risky, garbage }
 
 enum IpRiskGroup { datacenter, blacklist, proxy }
 
@@ -205,4 +209,62 @@ extension IpRiskClassification on IpRisk {
         c.name == 'Residential Proxy' &&
         c.hit == true,
   );
+}
+
+extension IpRiskPurity on IpRisk {
+  int get purityScore {
+    final fraud = displayScore.clamp(0, 100);
+    var tagPenalty = 0;
+
+    final hasHosting =
+        isDatacenter ||
+        checks.any(
+          (c) =>
+              c.group == IpRiskGroup.proxy &&
+              c.name == 'Server' &&
+              c.hit == true,
+        );
+    if (hasHosting) tagPenalty += 18;
+    if (isResidentialProxy) tagPenalty += 22;
+
+    final hasVpn = checks.any(
+      (c) =>
+          (c.name == 'Anonymizing VPN' || c.name == 'VPN') && c.hit == true,
+    );
+    if (hasVpn) tagPenalty += 15;
+
+    final hasPublicOrWebProxy = checks.any(
+      (c) =>
+          (c.name == 'Public Proxy' || c.name == 'Web Proxy') && c.hit == true,
+    );
+    if (hasPublicOrWebProxy) tagPenalty += 20;
+
+    final blacklistHits = checks
+        .where((c) => c.group == IpRiskGroup.blacklist && c.hit == true)
+        .length;
+    if (blacklistHits > 0) {
+      tagPenalty += math.min(45, 20 + (blacklistHits - 1) * 10);
+    }
+
+    final hasTor = checks.any(
+      (c) => c.name == 'Tor Exit Node' && c.hit == true,
+    );
+    if (hasTor) tagPenalty += 65;
+
+    final hasRobot = checks.any(
+      (c) => c.name == 'Search Engine Robot' && c.hit == true,
+    );
+    if (hasRobot) tagPenalty += 10;
+
+    final combined = math.max(0, 100 - tagPenalty - (fraud * 0.5).round());
+    return math.min(100 - fraud, combined).clamp(0, 100);
+  }
+
+  IpPurityLevel get purityLevel => switch (purityScore) {
+    >= 90 => IpPurityLevel.excellent,
+    >= 75 => IpPurityLevel.good,
+    >= 50 => IpPurityLevel.normal,
+    >= 20 => IpPurityLevel.risky,
+    _ => IpPurityLevel.garbage,
+  };
 }

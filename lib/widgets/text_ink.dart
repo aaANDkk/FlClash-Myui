@@ -86,7 +86,7 @@ Future<TextInk?> measureTextInk(
 /// Reports [baseline] as its child's alphabetic baseline, so a box with no
 /// text of its own can sit on a [Row]'s shared baseline.
 class BaselineAt extends SingleChildRenderObjectWidget {
-  const BaselineAt({required this.baseline, super.child});
+  const BaselineAt({super.key, required this.baseline, super.child});
 
   final double baseline;
 
@@ -95,11 +95,8 @@ class BaselineAt extends SingleChildRenderObjectWidget {
       _RenderBaselineAt(baseline);
 
   @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderBaselineAt renderObject,
-  ) {
-    renderObject.baseline = baseline;
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderBaselineAt).baseline = baseline;
   }
 }
 

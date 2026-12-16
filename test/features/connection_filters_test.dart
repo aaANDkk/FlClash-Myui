@@ -3,7 +3,7 @@ import 'package:fl_clash/features/connection/connection_filters.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-TrackerInfo _connection(String id, {bool open = true}) => TrackerInfo(
+TrackerInfo _connection(int id, {bool open = true}) => TrackerInfo(
   id: id,
   start: DateTime.utc(2026, 11, 22),
   metadata: const Metadata(network: 'tcp', process: 'curl'),
@@ -22,17 +22,49 @@ void main() {
     var told = 0;
     controller.counted.addListener(() => told++);
 
-    controller.offer([_connection('a'), _connection('b', open: false)]);
+    controller.offer([_connection(1), _connection(2, open: false)]);
     expect(controller.countOf(ConnectionStatus.all), 2);
     expect(controller.countOf(ConnectionStatus.active), 1);
     expect(told, 1);
     expect(controller.options.value, isEmpty);
 
-    controller.offer([_connection('a'), _connection('c', open: false)]);
+    controller.offer([_connection(1), _connection(3, open: false)]);
     expect(told, 1);
-    controller.offer([_connection('a')]);
+    controller.offer([_connection(1)]);
     expect(controller.countOf(ConnectionStatus.all), 1);
     expect(told, 2);
+  });
+
+  test('restoring reads a status the list lacks as all, drops a condition on '
+      'a field it lacks and tells of the change once', () {
+    final controller = connectionFilters();
+    addTearDown(controller.dispose);
+    var told = 0;
+    controller.addListener(() => told++);
+
+    controller.restore(
+      const RecordFilterProps(
+        status: 'gone',
+        conditions: [
+          ConditionProps(field: 'domain', value: 'a'),
+          ConditionProps(field: 'host', value: 'b'),
+        ],
+        facets: [
+          FacetProps(kind: RecordFacetKind.app, value: 'curl'),
+          FacetProps(kind: RecordFacetKind.network, value: 'tcp'),
+        ],
+      ),
+    );
+
+    expect(told, 1);
+    expect(controller.status, ConnectionStatus.all);
+    expect(controller.conditions, [
+      ConnectionCondition(ConnectionField.host, 'b'),
+    ]);
+    expect(controller.filters, const [
+      RecordFilter(RecordFacetKind.app, 'curl'),
+      RecordFilter(RecordFacetKind.network, 'tcp'),
+    ]);
   });
 
   test('a status alone filters without narrowing past the status', () {
@@ -113,5 +145,28 @@ void main() {
     final third = RecordCondition(ConnectionField.ip, '1.1.1.1');
     controller.replace(first, third);
     expect(controller.conditions, [second, third]);
+  });
+  test('the orders follow the status: speed only among the active, none '
+      'among the failed, and an order chosen comes back with its status', () {
+    final controller = connectionFilters();
+    addTearDown(controller.dispose);
+    expect(controller.orders, [ConnectionOrder.time, ConnectionOrder.total]);
+    expect(controller.shownOrder, ConnectionOrder.time);
+
+    controller
+      ..status = ConnectionStatus.active
+      ..order = ConnectionOrder.speed;
+    expect(controller.orders, ConnectionOrder.values);
+    expect(controller.shownOrder, ConnectionOrder.speed);
+
+    controller.status = ConnectionStatus.all;
+    expect(controller.shownOrder, ConnectionOrder.total);
+
+    controller.status = ConnectionStatus.failed;
+    expect(controller.orders, isEmpty);
+    expect(controller.shownOrder, ConnectionOrder.time);
+
+    controller.status = ConnectionStatus.active;
+    expect(controller.shownOrder, ConnectionOrder.speed);
   });
 }

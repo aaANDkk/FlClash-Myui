@@ -122,19 +122,6 @@ void main() {
   });
 
   group('option pickers', () {
-    testWidgets('the stack picker writes the chosen tun stack', (tester) async {
-      await pumpItem(tester, const TunStackItem());
-      final initial = container.read(patchClashConfigProvider).tun.stack;
-      final target = TunStack.values.firstWhere((item) => item != initial);
-
-      await tester.tap(find.byType(ListRow).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(target.name).last);
-      await tester.pumpAndSettle();
-
-      expect(container.read(patchClashConfigProvider).tun.stack, target);
-    });
-
     testWidgets('the interface name mode picker writes the chosen mode', (
       tester,
     ) async {
@@ -184,6 +171,19 @@ void main() {
     expect(container.read(networkSettingProvider).bypassDomain, ['localhost']);
   });
 
+  testWidgets('the keyboard neither corrects nor learns the interface name', (
+    tester,
+  ) async {
+    await pumpItem(tester, const InterfaceNameItem());
+
+    await tester.tap(find.text(currentAppLocalizations.interfaceName));
+    await tester.pumpAndSettle();
+
+    final input = tester.widget<EditableText>(find.byType(EditableText));
+    expect(input.autocorrect, isFalse);
+    expect(input.enableIMEPersonalizedLearning, isFalse);
+  });
+
   group('network options items', () {
     List<Type> types({
       required bool isDesktop,
@@ -214,15 +214,11 @@ void main() {
   });
 
   group('tun settings', () {
-    List<Widget> items({bool isMipsStack = true}) =>
-        tunItems(isMipsStack: isMipsStack);
-
     test('Android sets the routes its VPN service starts with', () {
-      final types = items().map((item) => item.runtimeType);
+      final types = tunItems().map((item) => item.runtimeType);
       expect(types, contains(BypassPrivateRouteItem));
       expect(types, contains(RouteAddressItem));
-      expect(items(), hasLength(5));
-      expect(items(isMipsStack: false), hasLength(4));
+      expect(tunItems(), hasLength(5));
     });
 
     Widget desktopSection({bool isWindows = false}) =>
@@ -287,7 +283,7 @@ void main() {
     testWidgets('a number shows the core default and resets to it', (
       tester,
     ) async {
-      await pumpItem(tester, items().first);
+      await pumpItem(tester, tunItems().first);
       final l = currentAppLocalizations;
       expect(find.text('9000'), findsOneWidget);
 
@@ -303,6 +299,40 @@ void main() {
       await tester.tap(find.text(l.reset));
       await tester.pumpAndSettle();
       expect(container.read(patchClashConfigProvider).tun.mtu, 9000);
+    });
+
+    testWidgets('only what Concord runs is offered before the Core reports, '
+        'and a Core without the TUN congestion controls hides them', (
+      tester,
+    ) async {
+      Future<void> openCongestion() async {
+        await pumpItem(tester, tunItems()[1]);
+        await tester.tap(
+          find.text(currentAppLocalizations.congestionController),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await openCongestion();
+      expect(find.text('bbr'), findsOneWidget);
+      expect(find.text('bbr3'), findsNothing);
+
+      container
+          .read(coreCapabilitiesStateProvider.notifier)
+          .value = const CoreCapabilities(
+        implementation: 'concord',
+        version: '0.1.0',
+        proxyTypes: {'ss'},
+        transports: {'ws'},
+        ruleTypes: {'MATCH'},
+      );
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await openCongestion();
+
+      expect(find.text('reno'), findsOneWidget);
+      expect(find.text('bbr'), findsNothing);
+      expect(find.text('bbr3'), findsNothing);
     });
 
     test('keep-alive rows stay off Android and the mark is Linux only', () {

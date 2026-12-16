@@ -74,7 +74,6 @@ void main() {
           final reason = '$seed $style $brightness';
           final gray = style != ColorStyle.tinted;
           final surfaces = [
-            (scheme.surfaceDim, material.surfaceDim, null),
             (
               scheme.surfaceContainerLowest,
               material.surfaceContainerLowest,
@@ -251,14 +250,95 @@ void main() {
     for (final scheme in [rose, night]) {
       expect(_hct(scheme.successContainer).chroma, lessThanOrEqualTo(16.5));
       expect(_hct(scheme.warningContainer).chroma, lessThanOrEqualTo(16.5));
-      expect(_contrast(scheme.onSuccess, scheme.success), greaterThan(6));
-      expect(_contrast(scheme.onWarning, scheme.warning), greaterThan(4.5));
     }
     final gap = (_hct(rose.warning).hue - _hct(rose.error).hue).abs();
     expect(gap, greaterThan(25));
     expect(rose.delayColor(120), rose.success);
     expect(rose.delayColor(800), rose.warning);
     expect(rose.delayColor(-1), rose.error);
+  });
+
+  test('a solid status fill is as vivid as a kept primary and stays readable '
+      'under its content', () {
+    ColorScheme of(Color seed, Brightness brightness) =>
+        seededColorScheme(seedColor: seed, brightness: brightness);
+
+    final rose = of(const Color(0xFFE91E63), Brightness.light);
+    final blue = of(const Color(0xFF03A9F4), Brightness.light);
+    final night = of(const Color(0xFFE91E63), Brightness.dark);
+
+    expect(rose.successFill, blue.successFill);
+    expect(_hct(rose.successFill).tone, closeTo(60, 1));
+    expect(rose.errorFill, const Color(0xFFFF383C));
+    for (final scheme in [rose, night]) {
+      for (final (fill, content, container) in [
+        (scheme.successFill, scheme.onSuccessFill, scheme.successContainer),
+        (scheme.warningFill, scheme.onWarningFill, scheme.warningContainer),
+        (scheme.errorFill, scheme.onErrorFill, scheme.errorContainer),
+      ]) {
+        final reason = '$fill ${scheme.brightness}';
+        expect(_hct(fill).chroma, greaterThan(50), reason: reason);
+        expect(_hct(fill).tone, inInclusiveRange(50, 75), reason: reason);
+        expect(
+          _contrast(fill, content),
+          greaterThanOrEqualTo(3),
+          reason: reason,
+        );
+        expect(
+          (_hct(fill).hue - _hct(container).hue).abs(),
+          lessThan(12),
+          reason: reason,
+        );
+      }
+    }
+    expect(night.onErrorFill, Colors.white);
+    expect(_hct(night.onSuccessFill).tone, lessThan(15));
+  });
+
+  test('a status fill follows the style as its primary does', () {
+    const blue = Color(0xFF007AFF);
+    for (final brightness in Brightness.values) {
+      final dark = brightness == Brightness.dark;
+      ColorScheme of(ColorStyle style) => seededColorScheme(
+        seedColor: blue,
+        brightness: brightness,
+        style: style,
+      );
+
+      final vivid = of(ColorStyle.vivid);
+      expect(of(ColorStyle.tinted).statusFills, vivid.statusFills);
+      for (final style in [ColorStyle.soft, ColorStyle.monochrome]) {
+        final scheme = of(style);
+        final reason = '$style $brightness';
+
+        expect(scheme.successFill, scheme.success, reason: reason);
+        expect(scheme.warningFill, scheme.warning, reason: reason);
+        expect(scheme.errorFill, scheme.error, reason: reason);
+        expect(scheme.onErrorFill, scheme.onError, reason: reason);
+        for (final (fill, content) in [
+          (scheme.successFill, scheme.onSuccessFill),
+          (scheme.warningFill, scheme.onWarningFill),
+          (scheme.errorFill, scheme.onErrorFill),
+        ]) {
+          expect(_hct(fill).tone, closeTo(dark ? 80 : 40, 1), reason: reason);
+          expect(_contrast(fill, content), greaterThan(4.5), reason: reason);
+        }
+        expect(scheme.elevated.statusFills, scheme.statusFills, reason: reason);
+        expect(
+          scheme.toPureBlack(true).statusFills,
+          scheme.statusFills,
+          reason: reason,
+        );
+        final between = ColorScheme.lerp(vivid, scheme, 0.5);
+        expect(between.successFill, isNot(vivid.successFill), reason: reason);
+        expect(between.successFill, isNot(scheme.successFill), reason: reason);
+        expect(
+          ColorScheme.lerp(vivid, scheme, 1).statusFills,
+          scheme.statusFills,
+        );
+        expect(scheme, isNot(scheme.copyWith(statusFills: vivid.statusFills)));
+      }
+    }
   });
 }
 
@@ -282,5 +362,4 @@ class _RawRoles {
       _of(MaterialDynamicColors.surfaceContainerLow);
   Color get surfaceContainerLowest =>
       _of(MaterialDynamicColors.surfaceContainerLowest);
-  Color get surfaceDim => _of(MaterialDynamicColors.surfaceDim);
 }

@@ -2,7 +2,9 @@ import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:fl_clash/views/profiles/edit.dart';
 import 'package:fl_clash/views/views.dart';
+import 'package:flutter/widgets.dart' show BuildContext;
 
 class Navigation implements NavigationPort {
   static Navigation? _instance;
@@ -12,13 +14,23 @@ class Navigation implements NavigationPort {
     bool openLogs = false,
     bool hasProxies = false,
     bool capturing = false,
+    bool trafficStatistics = false,
   }) {
+    final requests = NavigationItem(
+      glyph: AppGlyphs.requests,
+      label: PageLabel.requests,
+      builder: (_) => const RequestsView(),
+      modes: capturing
+          ? [NavigationItemMode.desktop, NavigationItemMode.mobile]
+          : [NavigationItemMode.desktop, NavigationItemMode.moreFull],
+    );
     return [
       NavigationItem(
         glyph: AppGlyphs.dashboard,
         label: PageLabel.dashboard,
         builder: (_) => const DashboardView(),
       ),
+      if (capturing) requests,
       NavigationItem(
         glyph: AppGlyphs.compass,
         label: PageLabel.proxies,
@@ -28,18 +40,11 @@ class Navigation implements NavigationPort {
             : [],
       ),
       NavigationItem(
-        glyph: AppGlyphs.requests,
-        label: PageLabel.requests,
-        builder: (_) => const RequestsView(),
-        modes: capturing
-            ? [NavigationItemMode.desktop, NavigationItemMode.mobile]
-            : [NavigationItemMode.desktop, NavigationItemMode.moreFull],
-      ),
-      NavigationItem(
         glyph: AppGlyphs.profiles,
         label: PageLabel.profiles,
         builder: (_) => const ProfilesView(),
       ),
+      if (!capturing) requests,
       NavigationItem(
         glyph: AppGlyphs.resources,
         label: PageLabel.resources,
@@ -50,7 +55,9 @@ class Navigation implements NavigationPort {
         glyph: AppGlyphs.logs,
         label: PageLabel.logs,
         builder: (_) => const LogsView(),
-        modes: openLogs ? [NavigationItemMode.more] : [],
+        modes: openLogs
+            ? [NavigationItemMode.desktop, NavigationItemMode.more]
+            : [],
       ),
       NavigationItem(
         glyph: AppGlyphs.tools,
@@ -60,6 +67,10 @@ class Navigation implements NavigationPort {
       ),
     ];
   }
+
+  @override
+  Future<void> editProfile(BuildContext context, Profile profile) =>
+      showEditProfile(context, profile);
 
   Navigation._internal();
 

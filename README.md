@@ -1,6 +1,6 @@
 # FlClash Myui
 
-基于 [FlClash 官方 0.9.5](https://github.com/chen08209/FlClash/tree/v0.9.5) 的个性化定制版本，增强 IP 查询、配置登机牌与图标集、流量统计、网络测速、仪表盘、字体与 Emoji 定制，以及 Android VPN 后台保活与液态玻璃流畅度。
+基于 [FlClash 官方 0.9.6](https://github.com/chen08209/FlClash/tree/v0.9.6) 的个性化定制版本，内核采用 Concord，增强 IP 查询、配置登机牌与图标集、流量统计、网络测速、仪表盘、字体与 Emoji 定制，以及 Android VPN 后台保活与液态玻璃流畅度。
 
 支持 Android、Windows、macOS、Linux，开源、无广告。
 
@@ -10,22 +10,21 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| Android | [ARM64](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-android-arm64.apk) · [ARMv7](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-android-armv7.apk) · [x86_64](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-android-amd64.apk) |
-| Windows x64 | [EXE 安装版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-windows-amd64-setup.exe) · [ZIP 便携版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-windows-amd64-portable.zip) |
-| Windows ARM64 | [EXE 安装版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-windows-arm64-setup.exe) · [ZIP 便携版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-windows-arm64-portable.zip) |
-| macOS | [Apple Silicon](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-macos-arm64.dmg) · [Intel](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-macos-amd64.dmg) |
-| Linux x64 | [AppImage](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-linux-amd64.AppImage) · [DEB](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-linux-amd64.deb) · [RPM](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-linux-amd64.rpm) |
-| Linux ARM64 | [AppImage](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-linux-arm64.AppImage) · [DEB](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-linux-arm64.deb) · [RPM](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-linux-arm64.rpm) |
+| Android | [ARM64](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-android-arm64.apk) · [ARMv7](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-android-armv7.apk) · [x86_64](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-android-amd64.apk) |
+| Windows x64 | [EXE 安装版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-windows-amd64-setup.exe) · [ZIP 便携版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-windows-amd64-portable.zip) |
+| Windows ARM64 | [EXE 安装版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-windows-arm64-setup.exe) · [ZIP 便携版](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-windows-arm64-portable.zip) |
+| macOS | [Apple Silicon](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-macos-arm64.dmg) · [Intel](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-macos-amd64.dmg) |
+| Linux x64 | [AppImage](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-linux-amd64.AppImage) · [DEB](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-linux-amd64.deb) · [RPM](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-linux-amd64.rpm) |
+| Linux ARM64 | [AppImage](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-linux-arm64.AppImage) · [DEB](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-linux-arm64.deb) · [RPM](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-linux-arm64.rpm) |
 
-选择与你的设备架构对应的安装包。[SHA-256 校验文件](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.5/FlClash-0.9.5-SHA256SUMS)
+选择与你的设备架构对应的安装包。[SHA-256 校验文件](https://github.com/aaANDkk/FlClash-Myui/releases/download/v0.9.6/FlClash-0.9.6-SHA256SUMS)
 
-## 0.9.5 更新
+## 0.9.6 更新
 
-- **代理页无描边双段拼装铭牌、高精度倍率引擎与宽松卡布局精修**：代理节点卡片及首页策略组弹出面板将协议名与倍率融合为**无描边双段拼装铭牌**（左段协议严格贴左对齐、右段五档语义色倍率尾帽，底栏协议/倍率/延迟统一 `11sp` 与光学中线对齐并防延迟淡入裁切）；升级面向全网主流机场模板的倍率识别与标题清洗引擎（兼容多写法/下划线/繁简/Emoji 乘号/零宽字符、四级置信度消歧与线路编号防误杀、结构化拦截订阅信息与维护公告行）；宽松卡片嵌套策略组将当前选中节点独立上移并同步淡化显示，彻底告别括号拼接超长胶囊；请求、连接与流量统计仍保留原始节点名。
-- **订阅直连更新**：URL 订阅编辑页新增「通过直连更新」开关，内核运行时经直连通道穿透 TUN / VPN 拉取订阅，无缝兼容既有数据库备份。
-- **状态卡片国旗升级与动画修复**：内置国旗全面替换为 Qure 圆形矢量 SVG（校正香港紫荆花居中），还原通透亮度并改用干净的 `3dp` 莫兰迪双色实心描边，同时修复四叶草形变结束瞬间描边渐变跳变变色的问题。
-- **Windows 自启动与图标刷新加固**：Windows 开机自启动改为任务计划程序（对齐 Bettbox，自动清理旧注册表项与卸载残留）；强化图标强制刷新，支持 `jsDelivr` 自动 Purge 与 GitHub Raw 回源及单条失败隔离；修复桌面端关于页更新设置行距偏窄问题。
-- 连接与 DNS 查询集中到「请求」页，连接详情新增时间线与路由路径；统一 IP 欺诈值刻度与标签；恢复内置 GeoSite 数据并自动修复损坏缓存；关于页新增自动检查更新与更新频道设置（macOS 支持应用内安装更新）。
+- **内核切换为 Concord**：同步 FlClash 官方 v0.9.6，核心由 Go/Mihomo 切换为 Rust Concord，内核、发布工具链与全平台构建一并更新。
+- **官方功能升级**：合入 Prism UI 重构、MITM HTTPS 模块管理、Tailscale、Usage 流量统计、请求路由/时间线、配置导入与订阅保护、代理延迟流式加载、仪表盘内存历史与组件诊断等 v0.9.6 功能。
+- **定制功能同步**：保留并同步 IP 查询与风险评估、流量统计、网络测速、配置登机牌与图标集、Qure 圆形国旗、自定义字体与 Emoji、Windows 任务计划程序自启动、液态玻璃与 Android VPN 保活等原有定制。
+- **全平台构建**：公开版继续提供 Android（ARM64 / ARMv7 / x86_64）、Windows（x64 / ARM64）、macOS（Apple Silicon / Intel）、Linux（x64 / ARM64）安装包。
 
 ## Myui 定制功能
 
@@ -38,7 +37,7 @@
 ### 配置页双卡布局、动效、秒切防死锁与自定义图标
 
 - **竖屏登机牌与横屏 50:50 独立双卡**：竖屏保留带水平撕口缺口的登机牌卡片与右上角主操作/`⋯` 液态玻璃菜单；横屏拆分为两张严格等宽 `50:50` 独立超椭圆卡片（与下方 2 列卡片中轴贯通），右侧操作卡采用统一 `8dp` 横缝、`14dp` 纵缝的同缝阶梯双排网格（远程 `3+6`、本地 YAML `2+4`、自定义 `2:1+3`）；远程订阅、本地 YAML 与自定义三种配置统一顶部卡片高度，并按当前主题动态派生三类专属强调色（主色 / 补色 / 第三强调色）。
-- **空间换位 FLIP 升格切卡动效与秒切防死锁**：在「其他配置」中切换配置时，横竖屏均采用纯 GPU `380ms` 空间换位 FLIP 动画（自动遵守系统减少动态效果设置）；搭配 `250ms` 单槽合并防抖、切页/启动 VPN 零等待 Flush，以及 Mihomo 内核 `tunnel.match()` 锁快照补丁与旧配置探测即时取消机制，彻底根治从不通网配置切换时内核 `configMux` 读写锁死锁卡顿 15 秒的问题。
+- **空间换位 FLIP 升格切卡动效与秒切防死锁**：在「其他配置」中切换配置时，横竖屏均采用纯 GPU `380ms` 空间换位 FLIP 动画（自动遵守系统减少动态效果设置）；搭配 `250ms` 单槽合并防抖、切页/启动 VPN 零等待 Flush，以及 Concord 内核的配置切换协调与旧配置探测即时取消机制，避免从不通网配置切换时内核读写锁竞争导致的卡顿问题。
 - **自定义配置图标、订阅直连更新与内置图标集**：远程、本地 YAML 与自定义配置分别配备专属默认矢量图标，支持点击主卡图标或配置菜单为任意配置单独绑定自定义图标；URL 订阅编辑页新增「通过直连更新」开关，支持内核运行时穿透 TUN / VPN 直连拉取订阅；应用内置 [Qure-Style-SVG](https://github.com/aaANDkk/Qure_Style_SVG) 图标集（标注「内置」，长按支持同步更新与跳转项目地址）。
 
 ### 本地流量统计与网络测速
@@ -67,7 +66,7 @@
 
 ## 致谢与许可
 
-感谢 [FlClash](https://github.com/chen08209/FlClash)、[mihomo](https://github.com/MetaCubeX/mihomo) 及原项目所有贡献者。
+感谢 [FlClash](https://github.com/chen08209/FlClash)、[Concord](https://github.com/concord-net/concord) 及原项目所有贡献者。
 
 特别致敬 [Bettbox](https://github.com/appshubcc/Bettbox)：IP 查询与欺诈值、流量统计、网络测速、单订阅直连更新及 Windows 任务计划程序自启动等功能借鉴并改编自 Bettbox，界面与交互已适配 FlClash 的整体设计。
 

@@ -21,6 +21,12 @@ const _infoGap = 3.0;
 const _cardVerticalPadding = 13.0;
 const _wideBoardingPassBreakpoint = 720.0;
 
+Future<void> syncProfile(WidgetRef ref, Profile profile) async {
+  await globalState.loadingRun(() async {
+    await ref.read(profilesActionProvider.notifier).updateProfile(profile);
+  }, tag: LoadingTag.profiles);
+}
+
 double get _profileItemHeight {
   final measure = globalState.measure;
   final textColumnHeight =
@@ -41,42 +47,14 @@ class ProfilesView extends ConsumerStatefulWidget {
 }
 
 class _ProfilesViewState extends ConsumerState<ProfilesView> {
-  bool _isUpdating = false;
-
-  Future<void> _updateProfiles(List<Profile> profiles) async {
-    if (_isUpdating == true) {
-      return;
-    }
-    _isUpdating = true;
-    final appLocalizations = context.appLocalizations;
-    final profilesAction = ref.read(profilesActionProvider.notifier);
-    final List<UpdatingMessage> messages = [];
-    final updateProfiles = profiles.map<Future>((profile) async {
-      if (profile.type != ProfileType.url) return;
-      try {
-        await profilesAction.updateProfile(profile, showLoading: true);
-      } catch (e) {
-        messages.add(
-          UpdatingMessage(
-            label: profile.realLabel,
-            message: userFacingErrorMessage(e, appLocalizations),
-          ),
-        );
-      }
-    });
-    await Future.wait(updateProfiles);
-    dialogs.showFailures(messages);
-    _isUpdating = false;
-  }
-
   List<IconButtonData> _buildActions(List<Profile> profiles) {
     return profiles.isNotEmpty
         ? [
             IconButtonData(
               glyph: AppGlyphs.sync,
-              onPressed: () {
-                _updateProfiles(profiles);
-              },
+              onPressed: () => unawaited(
+                ref.read(profilesActionProvider.notifier).updateProfiles(),
+              ),
               tooltip: context.appLocalizations.update,
             ),
             IconButtonData(
@@ -430,9 +408,7 @@ class _FlyingShadowPainter extends CustomPainter {
     final left = textDirection == TextDirection.rtl ? size.width - w : 0.0;
     final rect = Rect.fromLTWH(left, 0, w, h);
     final shadow = BoxShadow(
-      color: shadowColor.withValues(
-        alpha: (isDark ? 0.34 : 0.14) * strength,
-      ),
+      color: shadowColor.withValues(alpha: (isDark ? 0.34 : 0.14) * strength),
       blurRadius: 24 * strength + 4,
       offset: Offset(0, 10 * strength),
     );
@@ -674,10 +650,12 @@ class _ProfilesContentState extends ConsumerState<_ProfilesContent>
         if (rect != null) {
           final col = i % columns;
           final row = i ~/ columns;
-          gridOrigin = Offset(
-            rect.left - col * colStride * rtlSign,
-            rect.top - row * rowStride,
-          ) + scrollShift;
+          gridOrigin =
+              Offset(
+                rect.left - col * colStride * rtlSign,
+                rect.top - row * rowStride,
+              ) +
+              scrollShift;
           break;
         }
       }
@@ -733,7 +711,11 @@ class _ProfilesContentState extends ConsumerState<_ProfilesContent>
         child: item,
         builder: (context, child) {
           final t = enterInterval.transform(_swapController.value);
-          final offset = Offset.lerp(swap.demoteFromHeroOffset, Offset.zero, t)!;
+          final offset = Offset.lerp(
+            swap.demoteFromHeroOffset,
+            Offset.zero,
+            t,
+          )!;
           final scale = 0.96 + 0.04 * t;
           return Opacity(
             opacity: t.clamp(0.0, 1.0),
@@ -1049,7 +1031,6 @@ class _ProfilesContentState extends ConsumerState<_ProfilesContent>
                         animation: _swapController,
                         curve: _flipCurve,
                         child: ProfileBoardingPass(
-                          key: ValueKey('hero-${activeProfile.id}'),
                           profile: activeProfile,
                           isWide: isWide,
                           spacing: widget.spacing,
@@ -1142,7 +1123,10 @@ class ProfileItem extends ConsumerWidget {
 
     final expired = profileIsExpired(profile);
     if (expired) {
-      return TitleChip(label: l.expired, color: colorScheme.error);
+      return Tooltip(
+        message: l.expired,
+        child: const ProfileExpiredBadgeCircle(size: 28),
+      );
     }
 
     final primaryStyle = AppTextStyle.footnote
@@ -1221,10 +1205,10 @@ class ProfileItem extends ConsumerWidget {
     final isSelected = profile.id == groupValue;
     final expired = profileIsExpired(profile);
     final colorScheme = context.colorScheme;
-    final menuItems = buildProfileMenuItems(context, ref, profile);
-
     return ContextMenuRegion(
-      menuItems: isUpdating ? null : menuItems,
+      menuBuilder: isUpdating
+          ? null
+          : (context) => buildProfileMenuItems(context, ref, profile),
       child: Card(
         enterActionsOnRight: true,
         radius: AppCorner.xl,

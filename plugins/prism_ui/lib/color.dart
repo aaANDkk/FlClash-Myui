@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show clampDouble;
+import 'package:flutter/foundation.dart' show clampDouble, listEquals;
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/hct/dynamic_color.dart';
 import 'package:prism_ui/hct/dynamic_scheme.dart';
@@ -59,35 +59,21 @@ ColorScheme seededColorScheme({
     ColorStyle.soft || ColorStyle.monochrome => null,
   };
   final primaryColor = accent?.primary ?? role(MaterialDynamicColors.primary);
+  final onPrimary = accent?.onPrimary ?? role(MaterialDynamicColors.onPrimary);
   return ColorScheme(
     brightness: brightness,
     primary: primaryColor,
-    onPrimary: accent?.onPrimary ?? role(MaterialDynamicColors.onPrimary),
-    surfaceTint: primaryColor,
+    onPrimary: onPrimary,
+    glyphFills: _glyphFills(source, scheme, primaryColor, onPrimary),
     primaryContainer: Color(container.get(dark ? 30 : 90)),
     onPrimaryContainer: Color(container.get(dark ? 90 : 30)),
     primaryFixed: role(MaterialDynamicColors.primaryFixed),
-    primaryFixedDim: role(MaterialDynamicColors.primaryFixedDim),
-    onPrimaryFixed: role(MaterialDynamicColors.onPrimaryFixed),
-    onPrimaryFixedVariant: role(MaterialDynamicColors.onPrimaryFixedVariant),
     secondary: role(MaterialDynamicColors.secondary),
-    onSecondary: role(MaterialDynamicColors.onSecondary),
     secondaryContainer: role(MaterialDynamicColors.secondaryContainer),
     onSecondaryContainer: role(MaterialDynamicColors.onSecondaryContainer),
-    secondaryFixed: role(MaterialDynamicColors.secondaryFixed),
-    secondaryFixedDim: role(MaterialDynamicColors.secondaryFixedDim),
-    onSecondaryFixed: role(MaterialDynamicColors.onSecondaryFixed),
-    onSecondaryFixedVariant: role(
-      MaterialDynamicColors.onSecondaryFixedVariant,
-    ),
     tertiary: role(MaterialDynamicColors.tertiary),
-    onTertiary: role(MaterialDynamicColors.onTertiary),
     tertiaryContainer: role(MaterialDynamicColors.tertiaryContainer),
     onTertiaryContainer: role(MaterialDynamicColors.onTertiaryContainer),
-    tertiaryFixed: role(MaterialDynamicColors.tertiaryFixed),
-    tertiaryFixedDim: role(MaterialDynamicColors.tertiaryFixedDim),
-    onTertiaryFixed: role(MaterialDynamicColors.onTertiaryFixed),
-    onTertiaryFixedVariant: role(MaterialDynamicColors.onTertiaryFixedVariant),
     error: role(MaterialDynamicColors.error),
     onError: role(MaterialDynamicColors.onError),
     errorContainer: role(MaterialDynamicColors.errorContainer),
@@ -108,7 +94,6 @@ ColorScheme seededColorScheme({
     scrim: role(MaterialDynamicColors.scrim),
     surface: neutral(MaterialDynamicColors.surface, paperChroma),
     surfaceBright: neutral(MaterialDynamicColors.surfaceBright, paperChroma),
-    surfaceDim: neutral(MaterialDynamicColors.surfaceDim, _surfaceChroma),
     surfaceContainerLowest: neutral(
       MaterialDynamicColors.surfaceContainerLowest,
       _surfaceChroma,
@@ -133,6 +118,105 @@ ColorScheme seededColorScheme({
       _darkInsetTone,
     ),
     outlineVariant: neutral(MaterialDynamicColors.outlineVariant, 4),
+    statusFills: accent == null
+        ? StatusFills(
+            success: Color(_successPalette.get(dark ? 80 : 40)),
+            onSuccess: Color(_successPalette.get(dark ? 20 : 100)),
+            warning: Color(_warningPalette.get(dark ? 80 : 40)),
+            onWarning: Color(_warningPalette.get(dark ? 20 : 100)),
+            error: role(MaterialDynamicColors.error),
+            onError: role(MaterialDynamicColors.onError),
+          )
+        : StatusFills.vivid(brightness),
+  );
+}
+
+/// The color role a glyph badge takes its plate from.
+enum GlyphTone { connection, data, settings, system }
+
+typedef GlyphFill = (Color, Color);
+
+/// A plate and the ink on it for each [GlyphTone].
+@immutable
+class GlyphFills {
+  GlyphFills(GlyphFill Function(GlyphTone tone) fill)
+    : _fills = [for (final tone in GlyphTone.values) fill(tone)];
+
+  final List<GlyphFill> _fills;
+
+  GlyphFill of(GlyphTone tone) => _fills[tone.index];
+
+  static GlyphFills lerp(GlyphFills a, GlyphFills b, double t) {
+    if (identical(a, b)) return a;
+    return GlyphFills((tone) {
+      final (plate, ink) = a.of(tone);
+      final (toPlate, toInk) = b.of(tone);
+      return (Color.lerp(plate, toPlate, t)!, Color.lerp(ink, toInk, t)!);
+    });
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is GlyphFills && listEquals(other._fills, _fills);
+
+  @override
+  int get hashCode => Object.hashAll(_fills);
+}
+
+GlyphFills _glyphFills(
+  Hct seed,
+  DynamicScheme scheme,
+  Color primary,
+  Color onPrimary,
+) {
+  if (scheme.variant == Variant.monochrome) {
+    final shift = clampDouble((seed.tone - 50) / 10, -2, 2);
+    GlyphFill shade(double light, double dark) => (
+      Color(
+        Hct.from(seed.hue, 6, (scheme.isDark ? dark : light) + shift).toInt(),
+      ),
+      scheme.isDark ? Colors.black : Colors.white,
+    );
+    return GlyphFills(
+      (tone) => switch (tone) {
+        GlyphTone.connection => shade(12, 95),
+        GlyphTone.data => shade(29, 82),
+        GlyphTone.settings => shade(45, 69),
+        GlyphTone.system => shade(58, 56),
+      },
+    );
+  }
+
+  final main = Hct.fromInt(primary.toARGB32());
+  final chroma = clampDouble(main.chroma, 32, 100);
+  final inkTone = scheme.variant == Variant.tonalSpot ? 20.0 : 10.0;
+  GlyphFill fill(double hue, double chroma, double tone) => (
+    Color(Hct.from(hue, chroma, tone).toInt()),
+    onPrimary == Colors.white
+        ? onPrimary
+        : Color(Hct.from(hue, chroma, inkTone).toInt()),
+  );
+  GlyphFill rotated(double offset) {
+    final hue = (seed.hue + offset) % 360;
+    final error = scheme.errorPalette.hue;
+    final distance = (hue - error + 180) % 360 - 180;
+    final safeHue = distance.abs() < 35
+        ? (error + offset.sign * 45) % 360
+        : hue;
+    return fill(safeHue, chroma, main.tone);
+  }
+
+  // A near-gray primary needs a tone step to separate it from the neutral.
+  final neutralTone = main.chroma < 24
+      ? main.tone + (onPrimary == Colors.white ? -14 : 14)
+      : main.tone;
+  return GlyphFills(
+    (tone) => switch (tone) {
+      GlyphTone.connection => (primary, onPrimary),
+      GlyphTone.data => rotated(108),
+      GlyphTone.settings => rotated(-60),
+      GlyphTone.system => fill(seed.hue, min(chroma / 4, 12), neutralTone),
+    },
   );
 }
 
@@ -168,11 +252,9 @@ const _minDarkAccentTone = 50.0;
 
 const _maxDarkAccentTone = 75.0;
 
-({Color primary, Color onPrimary}) _accent(
-  Color seedColor,
-  Hct seed,
-  bool dark,
-) {
+typedef _Accent = ({Color primary, Color onPrimary});
+
+_Accent _accent(Color seedColor, Hct seed, bool dark) {
   final tone = dark
       ? clampDouble(
           seed.tone + _darkAccentLift,
@@ -238,6 +320,76 @@ TonalPalette _containerOf(TonalPalette palette) =>
 final _successContainerPalette = _containerOf(_successPalette);
 
 final _warningContainerPalette = _containerOf(_warningPalette);
+
+/// The solid fill of each status and the content on it, built as the scheme's
+/// [ColorStyle] builds its primary.
+@immutable
+class StatusFills {
+  const StatusFills({
+    required this.success,
+    required this.onSuccess,
+    required this.warning,
+    required this.onWarning,
+    required this.error,
+    required this.onError,
+  });
+
+  factory StatusFills.vivid(Brightness brightness) =>
+      brightness == Brightness.dark ? _vividDarkFills : _vividLightFills;
+
+  final Color success;
+  final Color onSuccess;
+  final Color warning;
+  final Color onWarning;
+  final Color error;
+  final Color onError;
+
+  static StatusFills lerp(StatusFills a, StatusFills b, double t) =>
+      identical(a, b)
+      ? a
+      : StatusFills(
+          success: Color.lerp(a.success, b.success, t)!,
+          onSuccess: Color.lerp(a.onSuccess, b.onSuccess, t)!,
+          warning: Color.lerp(a.warning, b.warning, t)!,
+          onWarning: Color.lerp(a.onWarning, b.onWarning, t)!,
+          error: Color.lerp(a.error, b.error, t)!,
+          onError: Color.lerp(a.onError, b.onError, t)!,
+        );
+
+  @override
+  bool operator ==(Object other) =>
+      other is StatusFills &&
+      other.success == success &&
+      other.onSuccess == onSuccess &&
+      other.warning == warning &&
+      other.onWarning == onWarning &&
+      other.error == error &&
+      other.onError == onError;
+
+  @override
+  int get hashCode =>
+      Object.hash(success, onSuccess, warning, onWarning, error, onError);
+}
+
+StatusFills _vividFills(bool dark) {
+  _Accent of(int seed) => _accent(Color(seed), Hct.fromInt(seed), dark);
+  // iOS 27's systemGreen, systemOrange and systemRed.
+  final success = of(0xFF34C759);
+  final warning = of(0xFFFF8D28);
+  final error = of(0xFFFF383C);
+  return StatusFills(
+    success: success.primary,
+    onSuccess: success.onPrimary,
+    warning: warning.primary,
+    onWarning: warning.onPrimary,
+    error: error.primary,
+    onError: error.onPrimary,
+  );
+}
+
+final _vividLightFills = _vividFills(false);
+
+final _vividDarkFills = _vividFills(true);
 
 extension ColorExtension on Color {
   Color get opacity80 {
@@ -311,7 +463,6 @@ extension ColorSchemeExtension on ColorScheme {
 
     return copyWith(
       surface: Colors.black,
-      surfaceDim: Colors.black,
       surfaceContainerLowest: Colors.black,
       surfaceContainerLow: lower(surfaceContainerLow),
       surfaceContainer: lower(surfaceContainer),
@@ -337,8 +488,9 @@ extension ColorSchemeExtension on ColorScheme {
 
   Color get success => _toneOf(_successPalette, 40, 80);
 
-  /// Content on a [success] fill.
-  Color get onSuccess => _toneOf(_successPalette, 100, 20);
+  Color get successFill => statusFills.success;
+
+  Color get onSuccessFill => statusFills.onSuccess;
 
   Color get successContainer => _toneOf(_successContainerPalette, 90, 30);
 
@@ -346,10 +498,15 @@ extension ColorSchemeExtension on ColorScheme {
 
   Color get warning => _toneOf(_warningPalette, 40, 80);
 
-  /// Content on a [warning] fill.
-  Color get onWarning => _toneOf(_warningPalette, 100, 20);
+  Color get warningFill => statusFills.warning;
+
+  Color get onWarningFill => statusFills.onWarning;
 
   Color get warningContainer => _toneOf(_warningContainerPalette, 90, 30);
 
   Color get onWarningContainer => _toneOf(_warningPalette, 30, 90);
+
+  Color get errorFill => statusFills.error;
+
+  Color get onErrorFill => statusFills.onError;
 }

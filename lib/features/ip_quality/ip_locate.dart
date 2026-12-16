@@ -115,10 +115,10 @@ class IpLocateRepository {
 final ipLocateRepositoryProvider = Provider<IpLocateRepository>((ref) {
   return IpLocateRepository(
     read: (ip) =>
-        ref.read(coreHandlerProvider).readIpCache(ip, source: 'iplocate'),
+        ref.read(coreHandlerProvider).api.readIpCache(ip, source: 'iplocate'),
     write: (ip, data) => ref
         .read(coreHandlerProvider)
-        .writeIpCache(ip, data, source: 'iplocate'),
+        .api.writeIpCache(ip, data, source: 'iplocate'),
     fetch: (ip, cancel) => fetchIpLocate(request.dio, ip, cancel),
   );
 });

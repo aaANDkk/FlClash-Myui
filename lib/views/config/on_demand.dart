@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:fl_clash/plugins/wifi_ssid.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -47,7 +46,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
         ),
       );
     } else if (_isAndroid) {
-      app?.openAppSettings();
+      unawaited(ref.read(systemActionProvider.notifier).openAppSettings());
     } else if (_isWindows) {
       unawaited(_promptLocationSettings());
     }
@@ -55,6 +54,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
 
   Future<void> _promptLocationSettings() async {
     final appLocalizations = context.appLocalizations;
+    final systemAction = ref.read(systemActionProvider.notifier);
     final needGo = await dialogs.showMessage(
       title: appLocalizations.locationPermissionRequired,
       message: TextSpan(text: appLocalizations.locationPermissionDeniedMessage),
@@ -66,7 +66,7 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
     if (_isWindows) {
       unawaited(launchUrl(Uri.parse('ms-settings:privacy-location')));
     } else {
-      unawaited(app?.openAppSettings());
+      unawaited(systemAction.openAppSettings());
     }
   }
 
@@ -208,12 +208,10 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
       child: ElasticButton(
         child: FilledButton(
           style: ButtonStyle.from(
-            backgroundColor: authorized
-                ? null
-                : context.colorScheme.errorContainer,
+            backgroundColor: authorized ? null : context.colorScheme.errorFill,
             foregroundColor: authorized
                 ? null
-                : context.colorScheme.onErrorContainer,
+                : context.colorScheme.onErrorFill,
             padding: const EdgeInsets.symmetric(
               horizontal: _authorizeButtonPadding,
             ),

@@ -1,9 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fl_clash/common/app_localizations.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/desktop/model.dart';
-import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
@@ -17,12 +17,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../helpers/app_paths.dart';
+import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_profiles.dart';
-
-class _MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
 
 void main() {
   group('ProfilesAction', () {
+    test('deleting the last profile keeps running, on no profile', () async {
+      final root = Directory.systemTemp.createTempSync('profiles_action');
+      addTearDown(() => root.deleteSync(recursive: true));
+      await useAppPaths(root);
+      final only = Profile.normal(label: 'Only');
+      final mocks = coreMocks();
+      when(() => mocks.api.clearEffect(only.id)).thenAnswer((_) async {});
+      final setup = _RecordingSetup();
+      final container = ProviderContainer(
+        overrides: [
+          currentProfileIdProvider.overrideWithBuild((_, _) => only.id),
+          profilesProvider.overrideWith(() => TestProfiles([only])),
+          coreHandlerProvider.overrideWithValue(mocks.controller),
+          setupActionProvider.overrideWith(() => setup),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container
+          .read(profilesActionProvider.notifier)
+          .deleteProfile(only.id);
+
+      expect(container.read(currentProfileIdProvider), isNull);
+      expect(setup.running, isEmpty);
+    });
+
     test('keeps edited profile data when remote update fails', () async {
       final original = Profile.normal(label: 'old label', url: 'bad-url');
       final edited = original.copyWith(
@@ -43,7 +70,7 @@ void main() {
       );
 
       await expectLater(
-        container.read(profilesActionProvider.notifier).updateProfile(edited),
+        container.read(profilesActionProvider.notifier).saveProfile(edited),
         throwsA(anything),
       );
 
@@ -99,8 +126,9 @@ void main() {
         );
         addTearDown(container.dispose);
         final action = container.read(profilesActionProvider.notifier);
+        useTestDatabase();
 
-        await action.autoUpdateProfiles();
+        await container.read(resourcesActionProvider.notifier).autoUpdate();
         await action.updateProfiles();
 
         expect(container.read(profilesProvider), profiles);
@@ -109,6 +137,13 @@ void main() {
   });
 
   group('ScriptsAction', () {
+    setUp(() async {
+      final root = await Directory.systemTemp.createTemp('scripts_action');
+      addTearDown(() => root.delete(recursive: true));
+      await useAppPaths(root);
+      useTestDatabase();
+    });
+
     ProviderContainer scriptsContainer(
       Profile profile,
       _ApplyRecordingSetupAction setupAction,
@@ -117,7 +152,6 @@ void main() {
         overrides: [
           currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
           profilesProvider.overrideWith(() => TestProfiles([profile])),
-          scriptsProvider.overrideWith(_MemoryScripts.new),
           setupActionProvider.overrideWith(() => setupAction),
         ],
       );
@@ -133,61 +167,67 @@ void main() {
       url: url,
     );
 
-    test('putScript re-applies only a current profile running that script', () {
-      final profile = Profile.normal().copyWith(scriptId: 1);
-      final setupAction = _ApplyRecordingSetupAction();
-      final container = scriptsContainer(profile, setupAction);
-      final action = container.read(scriptsActionProvider.notifier);
+    test(
+      'saving re-applies only a current profile running that script',
+      () async {
+        final profile = Profile.normal().copyWith(scriptId: 1);
+        final setupAction = _ApplyRecordingSetupAction();
+        final container = scriptsContainer(profile, setupAction);
+        final action = container.read(scriptsActionProvider.notifier);
 
-      action.putScript(script(2));
-      expect(setupAction.applyCount, 0);
+        await db.database.scriptsDao.setAll([script(2), script(1)]);
+        await action.save('Second', 'two', id: 2);
+        expect(setupAction.applyCount, 0);
 
-      action.putScript(script(1));
-      expect(setupAction.applyCount, 1);
-      expect(container.read(scriptsProvider).value?.map((item) => item.id), [
-        2,
-        1,
-      ]);
+        await action.save('First', 'one', id: 1);
+        expect(setupAction.applyCount, 1);
+        expect(
+          (await db.database.scriptsDao.query().get()).map(
+            (item) => item.label,
+          ),
+          ['First', 'Second'],
+        );
 
-      container
-          .read(profilesProvider.notifier)
-          .put(profile.copyWith(scriptId: null));
-      action.putScript(script(1));
-      expect(setupAction.applyCount, 1);
-    });
+        container
+            .read(profilesProvider.notifier)
+            .put(profile.copyWith(scriptId: null));
+        await action.save('First', 'one', id: 1);
+        expect(setupAction.applyCount, 1);
+      },
+    );
 
-    test('deleteScript takes the script off every profile running it', () {
-      final current = Profile.normal(label: 'current').copyWith(scriptId: 1);
-      final other = Profile.normal(label: 'other').copyWith(scriptId: 1);
-      final unrelated = Profile.normal(
-        label: 'unrelated',
-      ).copyWith(scriptId: 2);
-      final setupAction = _ApplyRecordingSetupAction();
-      final container = scriptsContainer(current, setupAction);
-      container.read(profilesProvider.notifier).put(other);
-      container.read(profilesProvider.notifier).put(unrelated);
-      final action = container.read(scriptsActionProvider.notifier);
-      action.putScript(script(1));
-      action.putScript(script(2));
-      final appliesBefore = setupAction.applyCount;
+    test(
+      'deleteScript takes the script off every profile running it',
+      () async {
+        final current = Profile.normal(label: 'current').copyWith(scriptId: 1);
+        final other = Profile.normal(label: 'other').copyWith(scriptId: 1);
+        final unrelated = Profile.normal(
+          label: 'unrelated',
+        ).copyWith(scriptId: 2);
+        final setupAction = _ApplyRecordingSetupAction();
+        final container = scriptsContainer(current, setupAction);
+        container.read(profilesProvider.notifier).put(other);
+        container.read(profilesProvider.notifier).put(unrelated);
+        final action = container.read(scriptsActionProvider.notifier);
+        await db.database.scriptsDao.setAll([script(1), script(2)]);
+        final appliesBefore = setupAction.applyCount;
 
-      action.deleteScript(1);
+        await action.deleteScript(1);
 
-      expect(container.read(scriptsProvider).value?.map((item) => item.id), [
-        2,
-      ]);
-      expect(
-        {
-          for (final profile in container.read(profilesProvider))
-            profile.label: profile.scriptId,
-        },
-        {'current': null, 'other': null, 'unrelated': 2},
-      );
-      expect(setupAction.applyCount, appliesBefore + 1);
+        expect(await db.database.scriptsDao.ids().get(), [2]);
+        expect(
+          {
+            for (final profile in container.read(profilesProvider))
+              profile.label: profile.scriptId,
+          },
+          {'current': null, 'other': null, 'unrelated': 2},
+        );
+        expect(setupAction.applyCount, appliesBefore + 1);
 
-      action.deleteScript(2);
-      expect(setupAction.applyCount, appliesBefore + 1);
-    });
+        await action.deleteScript(2);
+        expect(setupAction.applyCount, appliesBefore + 1);
+      },
+    );
 
     test(
       'updateScript releases the updating key when the download fails',
@@ -203,7 +243,7 @@ void main() {
         );
 
         expect(container.read(isUpdatingProvider(remote.updatingKey)), isFalse);
-        expect(container.read(scriptsProvider).value, isEmpty);
+        expect(await db.database.scriptsDao.ids().get(), isEmpty);
         expect(setupAction.applyCount, 0);
       },
     );
@@ -213,7 +253,6 @@ void main() {
     test('GeoResource has correct updatingKey', () {
       expect(GeoResource.MMDB.updatingKey, 'geo_resource_MMDB');
       expect(GeoResource.ASN.updatingKey, 'geo_resource_ASN');
-      expect(GeoResource.GEOIP.updatingKey, 'geo_resource_GEOIP');
       expect(GeoResource.GEOSITE.updatingKey, 'geo_resource_GEOSITE');
     });
 
@@ -234,30 +273,26 @@ void main() {
     });
 
     test('forwards a manual resource update to Core', () async {
-      final core = _MockCoreHandlerInterface();
-      when(() => core.updateGeoData('MMDB')).thenAnswer((_) async {});
+      final mocks = coreMocks();
+      when(() => mocks.api.updateGeo('MMDB')).thenAnswer((_) async {});
       final container = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-        ],
+        overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
       );
       addTearDown(container.dispose);
       final action = container.read(geoResourceActionProvider.notifier);
 
       await action.updateGeoResource(GeoResource.MMDB);
 
-      verify(() => core.updateGeoData('MMDB')).called(1);
+      verify(() => mocks.api.updateGeo('MMDB')).called(1);
     });
 
     test('propagates a failed manual Core request', () async {
-      final core = _MockCoreHandlerInterface();
+      final mocks = coreMocks();
       when(
-        () => core.updateGeoData('MMDB'),
+        () => mocks.api.updateGeo('MMDB'),
       ).thenThrow(StateError('disconnected'));
       final container = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-        ],
+        overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
       );
       addTearDown(container.dispose);
       final action = container.read(geoResourceActionProvider.notifier);
@@ -266,7 +301,7 @@ void main() {
         action.updateGeoResource(GeoResource.MMDB),
         throwsStateError,
       );
-      verify(() => core.updateGeoData('MMDB')).called(1);
+      verify(() => mocks.api.updateGeo('MMDB')).called(1);
     });
 
     test('updates valid resource URLs and rejects malformed URLs', () {
@@ -290,24 +325,26 @@ void main() {
 
   group('CoreAction', () {
     test('reports a network change to the Core only while connected', () async {
-      final core = _MockCoreHandlerInterface();
-      when(core.reportNetworkChange).thenAnswer((_) async => true);
+      final mocks = coreMocks();
+      when(
+        () => mocks.api.updateNetwork(interfaceChanged: true),
+      ).thenAnswer((_) async {});
       final container = ProviderContainer(
-        overrides: [
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
-        ],
+        overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
       );
       addTearDown(container.dispose);
       final action = container.read(coreActionProvider.notifier);
 
       await action.reportNetworkChange();
-      verifyNever(core.reportNetworkChange);
+      verifyNever(() => mocks.api.updateNetwork(interfaceChanged: true));
 
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
       await action.reportNetworkChange();
-      verify(core.reportNetworkChange).called(1);
+      verify(() => mocks.api.updateNetwork(interfaceChanged: true)).called(1);
 
-      when(core.reportNetworkChange).thenThrow(StateError('disconnected'));
+      when(
+        () => mocks.api.updateNetwork(interfaceChanged: true),
+      ).thenThrow(StateError('disconnected'));
       await expectLater(action.reportNetworkChange(), completes);
     });
 
@@ -335,6 +372,7 @@ void main() {
     test('applies the profile after restarting a stopped core', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -357,8 +395,10 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
+            commonActionProvider.overrideWith(_RaceCommonAction.new),
           ],
         );
         addTearDown(container.dispose);
@@ -381,8 +421,10 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
+            commonActionProvider.overrideWith(_RaceCommonAction.new),
           ],
         );
         addTearDown(container.dispose);
@@ -403,8 +445,10 @@ void main() {
     test('a restart resumes a run a lost Core session ended', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
+          commonActionProvider.overrideWith(_RaceCommonAction.new),
         ],
       );
       addTearDown(container.dispose);
@@ -425,6 +469,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
             commonActionProvider.overrideWith(_RaceCommonAction.new),
@@ -452,6 +497,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
           ],
@@ -479,6 +525,7 @@ void main() {
     test('reapplies the latest request without restarting twice', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -511,6 +558,7 @@ void main() {
     test('surfaces a failed restart to its caller as a rejection', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -578,6 +626,7 @@ void main() {
       () async {
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             coreActionProvider.overrideWith(_TestCoreAction.new),
             setupActionProvider.overrideWith(_TestSetupAction.new),
           ],
@@ -608,6 +657,7 @@ void main() {
     test('restartCore treats a coalesced outcome as applied', () async {
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(_TestSetupAction.new),
         ],
@@ -653,13 +703,14 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 1100));
 
         expect(container.read(runTimeProvider), greaterThan(initialRunTime));
-        expect(commonAction.updateTrafficCount, greaterThanOrEqualTo(2));
+        expect(commonAction.trafficFeeds.last, TrafficFeed.everySecond);
 
         startCompleter.complete(true);
         await startFuture;
 
         expect(action.transitions, [true]);
         await action.setRunning(false);
+        expect(commonAction.trafficFeeds.last, TrafficFeed.off);
       });
 
       test('serializes listener changes while latest start owns UI', () async {
@@ -750,7 +801,9 @@ void main() {
         action.startCompleter = startCompleter;
 
         final firstStart = action.setRunning(true);
-        await Future<void>.delayed(Duration.zero);
+        while (action.transitions.isEmpty) {
+          await Future<void>.delayed(Duration.zero);
+        }
         final stop = action.setRunning(false);
         final latestStart = action.setRunning(true);
 
@@ -823,15 +876,16 @@ void main() {
       'restarts core after newly granting admin during config update',
       () async {
         late _AuthorizationSetupAction setupAction;
-        late _RestartRecordingCoreAction coreAction;
+        late _TestCoreAction coreAction;
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             setupActionProvider.overrideWith(() {
-              setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
+              setupAction = _HandoffSetupAction([AuthorizeCode.success]);
               return setupAction;
             }),
             coreActionProvider.overrideWith(() {
-              coreAction = _RestartRecordingCoreAction();
+              coreAction = _TestCoreAction();
               return coreAction;
             }),
           ],
@@ -846,11 +900,8 @@ void main() {
         await setupAction.updateConfig();
 
         expect(setupAction.authorizationRequestCount, 1);
-        expect(
-          container.read(authorizedTunEnableProvider),
-          TunAuthorizationState.authorized,
-        );
-        expect(coreAction.restartCount, 1);
+        expect(container.read(tunAuthorizationStateProvider), isA<TunGrant>());
+        expect(coreAction.lifecycleRestartCount, 1);
       },
     );
 
@@ -858,16 +909,21 @@ void main() {
       'a config Core rejects on the handoff path reports failure, not success',
       () async {
         late _AuthorizationSetupAction setupAction;
-        late _RestartRecordingCoreAction coreAction;
+        late _TestCoreAction coreAction;
         final container = ProviderContainer(
           overrides: [
+            coreHandlerProvider.overrideWithValue(coreMocks().controller),
             currentProfileProvider.overrideWithValue(null),
             setupActionProvider.overrideWith(() {
               setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
               return setupAction;
             }),
             coreActionProvider.overrideWith(() {
-              coreAction = _RestartRecordingCoreAction()..restartResult = false;
+              coreAction = _TestCoreAction()
+                ..restartResult = const CoreLifecycleResult(
+                  revision: 1,
+                  outcome: CoreLifecycleOutcome.superseded,
+                );
               return coreAction;
             }),
           ],
@@ -881,7 +937,7 @@ void main() {
 
         final succeeded = await setupAction.applyProfile(force: true);
 
-        expect(coreAction.restartCount, 1);
+        expect(coreAction.lifecycleRestartCount, 1);
         expect(succeeded, isFalse);
       },
     );
@@ -891,6 +947,7 @@ void main() {
       late _HandoffSetupAction setupAction;
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           coreActionProvider.overrideWith(_TestCoreAction.new),
           setupActionProvider.overrideWith(() {
             setupAction = _HandoffSetupAction([AuthorizeCode.success]);
@@ -913,16 +970,14 @@ void main() {
       expect(applied, isTrue);
       expect(setupAction.authorizationRequestCount, 1);
       expect(coreAction.lifecycleRestartCount, 1);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.authorized,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunGrant>());
     });
 
     test('reopens authorization and propagates a failed restart', () async {
       late _AuthorizationSetupAction setupAction;
       final container = ProviderContainer(
         overrides: [
+          coreHandlerProvider.overrideWithValue(coreMocks().controller),
           currentProfileProvider.overrideWithValue(null),
           setupActionProvider.overrideWith(() {
             setupAction = _AuthorizationSetupAction([AuthorizeCode.success]);
@@ -943,10 +998,7 @@ void main() {
         throwsA(same(_restartFailure)),
       );
 
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.none,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunUnasked>());
     });
 
     test('asks once while an authorization request is pending', () async {
@@ -964,19 +1016,17 @@ void main() {
       container.read(setupActionProvider);
 
       final first = setupAction.requestAdmin(true);
-      expect(
-        container.read(authorizedTunEnableProvider),
-        TunAuthorizationState.unauthorized,
-      );
+      expect(container.read(tunAuthorizationStateProvider), isA<TunAsking>());
 
-      expect(await setupAction.requestAdmin(true), isTrue);
+      expect(await setupAction.requestAdmin(true), isNull);
       expect(setupAction.authorizationRequestCount, 1);
 
       pending.complete(AuthorizeCode.success);
-      expect(await first, isFalse);
+      expect(await first, isNotNull);
     });
 
-    test('a failed authorization leaves tun and system DNS off', () async {
+    test('a failed authorization leaves system DNS off and the tun setting '
+        'on', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
       loadAppLocalizations(const Locale('en'));
       late _AuthorizationSetupAction setupAction;
@@ -994,14 +1044,14 @@ void main() {
           .update((state) => state.copyWith.tun(enable: true));
       container.read(setupActionProvider);
 
-      expect(await setupAction.requestAdmin(true), isTrue);
+      expect(await setupAction.requestAdmin(true), isNull);
 
-      expect(container.read(patchClashConfigProvider).tun.enable, isFalse);
+      expect(container.read(patchClashConfigProvider).tun.enable, isTrue);
       expect(
         await setupAction.requestAdmin(
           container.read(patchClashConfigProvider).tun.enable,
         ),
-        isTrue,
+        isNull,
       );
       expect(setupAction.authorizationRequestCount, 1);
     });
@@ -1014,6 +1064,7 @@ class _TestCoreAction extends CoreAction {
   Completer<CoreLifecycleResult>? restartCompleter;
   Completer<CoreLifecycleResult>? startCompleter;
   CoreLifecycleResult startResult = _restartResult;
+  CoreLifecycleResult restartResult = _restartResult;
 
   @override
   Future<void> initCore() async {
@@ -1028,7 +1079,7 @@ class _TestCoreAction extends CoreAction {
   @override
   Future<CoreLifecycleResult> restartLifecycle() {
     lifecycleRestartCount++;
-    return restartCompleter?.future ?? Future.value(_restartResult);
+    return restartCompleter?.future ?? Future.value(restartResult);
   }
 }
 
@@ -1041,21 +1092,6 @@ class _ApplyRecordingSetupAction extends SetupAction {
   }
 }
 
-class _MemoryScripts extends Scripts {
-  @override
-  Stream<List<Script>> build() => Stream.value(const []);
-
-  @override
-  void put(Script script) {
-    state = AsyncData([...value.where((item) => item.id != script.id), script]);
-  }
-
-  @override
-  void del(int id) {
-    state = AsyncData([...value.where((item) => item.id != id)]);
-  }
-}
-
 class _TestSetupAction extends SetupAction {
   int setRunningCount = 0;
   int applyProfileCount = 0;
@@ -1064,23 +1100,26 @@ class _TestSetupAction extends SetupAction {
   Completer<void>? firstApplyCompleter;
 
   @override
-  Future<bool> setRunning(bool running, {bool initialize = false}) async {
-    setRunningCount++;
-    return setRunningResult;
-  }
+  Future<bool> setRunning(bool running, {bool initialize = false}) async =>
+      true;
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
+    if (preloadInvoke != null) {
+      setRunningCount++;
+      return setRunningResult ? SetupResult.applied : SetupResult.failed;
+    }
     applyProfileCount++;
     if (applyProfileCount == 1) {
       firstApplyStarted?.complete();
       await firstApplyCompleter?.future;
     }
-    return true;
+    return SetupResult.applied;
   }
 }
 
@@ -1089,20 +1128,9 @@ const _restartResult = CoreLifecycleResult(
   outcome: CoreLifecycleOutcome.applied,
 );
 
-class _RestartRecordingCoreAction extends CoreAction {
-  int restartCount = 0;
-  bool restartResult = true;
-
+class _FailingRestartCoreAction extends _TestCoreAction {
   @override
-  Future<bool> restartCore() async {
-    restartCount++;
-    return restartResult;
-  }
-}
-
-class _FailingRestartCoreAction extends CoreAction {
-  @override
-  Future<bool> restartCore() async {
+  Future<CoreLifecycleResult> restartLifecycle() async {
     throw _restartFailure;
   }
 }
@@ -1127,21 +1155,20 @@ class _AuthorizationSetupAction extends SetupAction {
   }
 }
 
-/// Hands off to a Core restart as `_setupConfig` does once TUN was just
-/// granted.
 class _HandoffSetupAction extends _AuthorizationSetupAction {
   _HandoffSetupAction(super.authorizationResults);
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
-    if (!await requestAdmin(ref.read(patchClashConfigProvider).tun.enable)) {
-      return ref.read(coreActionProvider.notifier).restartCore();
-    }
-    return true;
+    final grant = await requestAdmin(
+      ref.read(patchClashConfigProvider).tun.enable,
+    );
+    return grant == null ? SetupResult.applied : SetupResult.failed;
   }
 }
 
@@ -1158,11 +1185,9 @@ class _RaceSetupAction extends SetupAction {
   }
 
   @override
-  Future<bool> setCoreRunning(bool running) async {
+  Future<void> setListening(bool running) async {
     transitions.add(running);
-    return running
-        ? await startCompleter?.future ?? true
-        : await stopCompleter?.future ?? true;
+    await (running ? startCompleter : stopCompleter)?.future;
   }
 
   @override
@@ -1179,22 +1204,33 @@ class _InitializingSetupAction extends _RaceSetupAction {
   }
 
   @override
-  Future<bool> applyProfile({
+  Future<SetupResult> runSetup({
     bool silence = false,
     bool force = false,
     Future<void> Function()? preloadInvoke,
+    CoreRestart? restart,
   }) async {
     await _initializationCompleter.future;
     await preloadInvoke?.call();
-    return true;
+    return SetupResult.applied;
   }
 }
 
 class _RaceCommonAction extends CommonAction {
-  int updateTrafficCount = 0;
+  final trafficFeeds = <TrafficFeed>[];
 
   @override
-  Future<void> updateTraffic() async {
-    updateTrafficCount++;
+  void setTrafficFeed(TrafficFeed feed) {
+    trafficFeeds.add(feed);
+  }
+}
+
+class _RecordingSetup extends SetupAction {
+  final running = <bool>[];
+
+  @override
+  Future<bool> setRunning(bool running, {bool initialize = false}) async {
+    this.running.add(running);
+    return true;
   }
 }

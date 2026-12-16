@@ -16,6 +16,10 @@ const _forbidden = <String, String>{
       'read providers through a WidgetRef, not the global container',
   r'(?<![\w.])coreController\b':
       'reach Core through coreHandlerProvider, not the global singleton',
+  r'(?<![\w.])coreLib\b':
+      'reach Core through providers (coreHandlerProvider / separateCoreProvider), not the global coreLib',
+  r'''^\s*import\s+['"](?:package:fl_clash/)?(?:\.\./)*plugins/app\.dart['"]''':
+      'reach Android app plugin methods through systemActionProvider, not lib/plugins/app.dart',
 };
 
 bool _isGenerated(String path) {

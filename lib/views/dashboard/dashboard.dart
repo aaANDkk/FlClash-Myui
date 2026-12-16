@@ -12,16 +12,35 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'edit.dart';
+import 'flow.dart';
+import 'grid.dart';
 import 'layout.dart';
+import 'slot_sheet.dart';
+import 'status_settings.dart';
 import 'style.dart';
 import 'widget_registry.dart';
 import 'widgets/widgets.dart';
 
-// Narrower columns leave a pair of service cells too tight for a status, so
-// the grid stacks them in one.
-const _servicePairColumnMin = 180.0;
-
 const _maxColumnWidth = 440.0;
+const _gridColumns = 4;
+const _dimAlpha = 0.55;
+const _dimDuration = Duration(milliseconds: 200);
+
+/// The phone lists the saved cards, a mid-width window flows them into two
+/// columns, and a wide one keeps a fixed grid whose third row is the saved
+/// cells.
+enum _Layout {
+  phone,
+  flow,
+  grid;
+
+  static _Layout of(Size size) {
+    if (!DashboardDensity.of(size).isDesktop) {
+      return phone;
+    }
+    return dashboardColumnsOf(size.width) == _gridColumns ? grid : flow;
+  }
+}
 
 class DashboardView extends ConsumerStatefulWidget {
   const DashboardView({super.key, this.platform});
@@ -34,7 +53,8 @@ class DashboardView extends ConsumerStatefulWidget {
 }
 
 class _DashboardViewState extends ConsumerState<DashboardView> {
-  var _editing = false;
+  /// The layout being edited: turning to another ends the edit.
+  _Layout? _editing;
   final _cardKeys = <DashboardWidget, GlobalKey>{};
   late final ScrollController _controller;
 
@@ -42,9 +62,9 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   void initState() {
     super.initState();
     _controller = sheetScrollController(context);
-    if (system.isDesktop) {
-      unawaited(ref.read(wakelockProvider.notifier).restore());
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ref.read(wakelockProvider.notifier).restore());
+    });
   }
 
   @override
@@ -53,8 +73,8 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     super.dispose();
   }
 
-  void _setEditing(bool editing) {
-    setState(() => _editing = editing);
+  void _edit(_Layout? layout) {
+    setState(() => _editing = layout);
   }
 
   GlobalKey _cardKeyOf(DashboardWidget widget) =>
@@ -67,69 +87,63 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final sideWidth = ref.watch(sideWidthProvider);
     final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(1));
     final size = Size(viewSize.width - sideWidth, viewSize.height) / scale;
-    final editable = !DashboardDensity.of(size).isDesktop;
-    if (!editable) {
-      _editing = false;
+    final layout = _Layout.of(size);
+    if (_editing != layout) {
+      _editing = null;
     }
-    final editing = _editing;
+    final editing = _editing != null;
     final gap = cardSpacingOf(context, ref.watch(viewModeProvider));
     final appLocalizations = context.appLocalizations;
     return Scaffold(
       backgroundColor: DashboardColors.of(context).page,
-      title: editing
-          ? appLocalizations.editDashboard
-          : appLocalizations.dashboard,
-      actions: [
-        if (!editing) const LiveStatusButton(),
-        if (editable && !editing)
-          AppBarActionButton(
-            data: IconButtonData(
-              glyph: AppGlyphs.edit,
-              tooltip: appLocalizations.editDashboard,
-              onPressed: () => _setEditing(true),
-            ),
-          ),
-        if (desktopPlatforms.contains(platform) && !editing)
-          AppBarActionButton(
-            data: IconButtonData(
-              glyph: AppGlyphs.sun,
-              tooltip: appLocalizations.wakelock,
-              isSelected: ref.watch(wakelockProvider),
-              onPressed: () => ref.read(wakelockProvider.notifier).toggle(),
-            ),
-          ),
-      ],
+      title: appLocalizations.dashboard,
+      statusActions: [if (!editing) const LiveStatusButton()],
       confirmationAction: editing
           ? IconButtonData(
               glyph: AppGlyphs.check,
               tooltip: appLocalizations.done,
-              onPressed: () => _setEditing(false),
+              onPressed: () => _edit(null),
             )
           : null,
+      iconActions: [
+        if (!editing)
+          IconButtonData(
+            glyph: AppGlyphs.edit,
+            tooltip: appLocalizations.edit,
+            onPressed: () => _edit(layout),
+          ),
+      ],
       // The providers learn a resize a frame late, too late for the cards.
       body: LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.biggest / scale;
-          final layout = DashboardDensity.of(room);
+          final shown = _Layout.of(room);
           return DashboardDensityScope(
-            density: layout,
+            density: DashboardDensity.of(room),
             scale: scale,
-            child: layout.isDesktop
-                ? _DesktopDashboardSnapshot(
-                    child: _DesktopDashboard(
-                      platform: platform,
-                      columns: dashboardColumnsOf(room.width),
-                      gap: gap,
-                    ),
-                  )
-                : _MobileDashboard(
-                    controller: _controller,
-                    platform: platform,
-                    gap: gap,
-                    editing: editing,
-                    cardKeyOf: _cardKeyOf,
-                    onDone: () => _setEditing(false),
-                  ),
+            child: switch (shown) {
+              _Layout.phone => _MobileDashboard(
+                controller: _controller,
+                platform: platform,
+                gap: gap,
+                editing: _editing == shown,
+                cardKeyOf: _cardKeyOf,
+                onDone: () => _edit(null),
+              ),
+              _Layout.flow => _FlowDashboard(
+                platform: platform,
+                gap: gap,
+                editing: _editing == shown,
+                cardKeyOf: _cardKeyOf,
+                onDone: () => _edit(null),
+              ),
+              _Layout.grid => _DesktopDashboard(
+                platform: platform,
+                gap: gap,
+                editing: _editing == shown,
+                onDone: () => _edit(null),
+              ),
+            },
           );
         },
       ),
@@ -137,111 +151,161 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
   }
 }
 
-/// Freezes the multi-card desktop dashboard into a single GPU texture while a
-/// covering side sheet slides in or out, avoiding per-frame re-rasterization of
-/// shadowed cards and live updates underneath the modal barrier.
-class _DesktopDashboardSnapshot extends StatefulWidget {
-  const _DesktopDashboardSnapshot({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_DesktopDashboardSnapshot> createState() =>
-      _DesktopDashboardSnapshotState();
-}
-
-class _DesktopDashboardSnapshotState extends State<_DesktopDashboardSnapshot> {
-  final _snapshot = SnapshotController();
-  Animation<double>? _cover;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final cover = sheetCoverOf(context);
-    if (identical(cover, _cover)) {
-      return;
-    }
-    _detachCover();
-    _cover = cover
-      ..addListener(_syncSnapshot)
-      ..addStatusListener(_handleStatus);
-    _syncSnapshot();
-  }
-
-  void _detachCover() {
-    _cover?.removeListener(_syncSnapshot);
-    _cover?.removeStatusListener(_handleStatus);
-    _cover = null;
-  }
-
-  void _handleStatus(AnimationStatus status) {
-    _syncSnapshot();
-  }
-
-  void _syncSnapshot() {
-    final cover = _cover;
-    final active =
-        cover != null &&
-        (cover.isAnimating || (cover.value > 0.0 && cover.value < 1.0));
-    if (_snapshot.allowSnapshotting != active) {
-      _snapshot.allowSnapshotting = active;
-    }
-  }
-
-  @override
-  void dispose() {
-    _detachCover();
-    _snapshot.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SnapshotWidget(
-      controller: _snapshot,
-      mode: SnapshotMode.permissive,
-      autoresize: true,
-      child: widget.child,
-    );
-  }
-}
-
-/// Four columns fill the window, the tables taking what the rows above them
-/// leave. A window too short for the tables, and every two column one, gets
-/// the summary cards instead, so no list scrolls inside a page that scrolls.
-class _DesktopDashboard extends StatelessWidget {
-  const _DesktopDashboard({
-    required this.platform,
-    required this.columns,
-    required this.gap,
-  });
-
-  final SupportPlatform platform;
-  final int columns;
-  final double gap;
-
-  @override
-  Widget build(BuildContext context) {
-    final density = DashboardDensityScope.of(context);
-    final compact = density.isCompact;
-    final scale = DashboardDensityScope.scaleOf(context);
-    final base = EdgeInsetsDirectional.fromSTEB(
+EdgeInsetsDirectional _desktopPaddingOf(BuildContext context) =>
+    EdgeInsetsDirectional.fromSTEB(
       16,
       context.contentTopPadding,
       24,
       24 + MediaQuery.paddingOf(context).bottom,
     );
-    final topHeight = (compact ? 176 : 208) * scale;
-    final controlHeight = (compact ? 56 : 64) * scale;
-    final middleHeight = (compact ? 152 : 176) * scale;
+
+class _FlowDashboard extends ConsumerWidget {
+  const _FlowDashboard({
+    required this.platform,
+    required this.gap,
+    required this.editing,
+    required this.cardKeyOf,
+    required this.onDone,
+  });
+
+  final SupportPlatform platform;
+  final double gap;
+  final bool editing;
+  final GlobalKey Function(DashboardWidget widget) cardKeyOf;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(
+      dashboardStateProvider.select((state) => state.dashboardWidgets),
+    );
+    final padding = _desktopPaddingOf(context);
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: padding.subtract(DashboardEditBadge.room),
+      child: DashboardFlow(
+        platform: platform,
+        widgets: [
+          for (final widget in saved)
+            if (widget.platforms.contains(platform)) widget,
+        ],
+        twoColumns: true,
+        gap: gap,
+        editing: editing,
+        revealPadding: EdgeInsets.only(
+          top: padding.top,
+          bottom: padding.bottom,
+        ),
+        cardBuilder: (widget, {required editing}) => RepaintBoundary(
+          key: cardKeyOf(widget),
+          child: widget.gridCard(gap: gap),
+        ),
+        onDone: onDone,
+      ),
+    );
+  }
+}
+
+/// Four columns fill the window, the tables taking what the rows above them
+/// leave; a window too short for the tables gets the summary cards instead,
+/// so no list scrolls inside a page that scrolls. An edit swaps the cards of
+/// the third row and leaves every other card where it is.
+class _DesktopDashboard extends ConsumerWidget {
+  const _DesktopDashboard({
+    required this.platform,
+    required this.gap,
+    required this.editing,
+    required this.onDone,
+  });
+
+  final SupportPlatform platform;
+  final double gap;
+  final bool editing;
+  final VoidCallback onDone;
+
+  /// Of the fixed cards only the status card changes in an edit, so stays lit.
+  Widget _topRow(Widget Function(List<(int, Widget)> cards) row) => row([
+    (2, AbsorbPointer(absorbing: editing, child: const StatusCard())),
+    (
+      2,
+      _Dimmed(
+        dimmed: editing,
+        child: row(const [
+          (1, SpeedCard(direction: TrafficDirection.upload)),
+          (1, SpeedCard(direction: TrafficDirection.download)),
+        ]),
+      ),
+    ),
+  ]);
+
+  List<Widget> _replaceBadges(
+    BuildContext context, {
+    required List<DashboardWidget> slots,
+    required double statusTop,
+    required double top,
+    required double start,
+    required double column,
+  }) {
+    final badgeStart =
+        start + DashboardEditBadge.overhang - DashboardEditBadge.size;
+    Widget slotBadges(int index, DashboardWidget slot) {
+      final paired =
+          slot == DashboardWidget.memoryInfo &&
+          platform != SupportPlatform.Android;
+      final slotStart = badgeStart + (column + gap) * index + column;
+      return PositionedDirectional(
+        top: top - DashboardEditBadge.overhang,
+        start: slotStart - (paired ? DashboardEditBadge.pairedStep : 0),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (paired) const MemorySettingsBadge(),
+            DashboardEditBadge(
+              paired: paired,
+              glyph: AppGlyphs.swap,
+              tooltip: context.appLocalizations.dashboardReplaceCard(
+                slot.label(context),
+              ),
+              onPressed: () => showDashboardSlotSheet(context, slot: index),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return [
+      // A back press leaves the edit, and the cards keep their places in the
+      // tree whether or not one is under way.
+      Positioned(
+        width: 0,
+        height: 0,
+        child: BackLayerScope(onBack: onDone, child: const SizedBox.shrink()),
+      ),
+      PositionedDirectional(
+        top: statusTop - DashboardEditBadge.overhang,
+        start: badgeStart + column * 2 + gap,
+        child: const StatusSettingsBadge(),
+      ),
+      for (final (index, slot) in slots.indexed) slotBadges(index, slot),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final density = DashboardDensityScope.of(context);
+    final scale = DashboardDensityScope.scaleOf(context);
+    final heights = DashboardRowHeights(density, scale);
+    final slots = ref.watch(
+      appSettingProvider.select((state) => state.dashboardSlots),
+    );
+    final base = _desktopPaddingOf(context);
     final tablesHeight = connectionsTableMinHeight(density, scale);
-    final summaryHeight = (compact ? 112 : 120) * scale;
     return LayoutBuilder(
       builder: (context, constraints) {
         final room =
-            constraints.maxWidth - base.horizontal - gap * (columns - 1);
-        final column = math.min(room / columns, _maxColumnWidth * scale);
-        final inset = (room - column * columns) / 2;
+            constraints.maxWidth - base.horizontal - gap * (_gridColumns - 1);
+        final column = math.min(room / _gridColumns, _maxColumnWidth * scale);
+        final inset = (room - column * _gridColumns) / 2;
         final padding = base.copyWith(
           start: base.start + inset,
           end: base.end + inset,
@@ -258,8 +322,10 @@ class _DesktopDashboard extends StatelessWidget {
               ),
           ],
         );
-        Widget sized(double height, Widget child) =>
-            SizedBox(height: height, child: child);
+        Widget fixed(double height, Widget child) => _Dimmed(
+          dimmed: editing,
+          child: SizedBox(height: height, child: child),
+        );
         final switches =
             DashboardWidget.networkTakeover.platforms.contains(platform)
             ? const [
@@ -267,131 +333,118 @@ class _DesktopDashboard extends StatelessWidget {
                 (1, NetworkTakeoverTile(TakeoverSwitch.tun)),
               ]
             : const [(2, VpnTile())];
-        final half = columns ~/ 2;
-        final summaries = row([
-          (half, const ConnectionStatsCard()),
-          (half, const ProxyGroupsSummaryCard()),
+        final summaries = row(const [
+          (2, ConnectionStatsCard()),
+          (2, ProxyGroupsSummaryCard()),
         ]);
-        if (columns == 2) {
-          return SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: padding,
-            child: Column(
-              spacing: gap,
-              children: [
-                sized(
-                  topHeight,
-                  const RepaintBoundary(child: CurrentOutboundCard()),
-                ),
-                sized(
-                  topHeight,
-                  row(const [
-                    (1, SpeedCard(direction: TrafficDirection.upload)),
-                    (1, SpeedCard(direction: TrafficDirection.download)),
-                  ]),
-                ),
-                sized(
-                  controlHeight,
-                  const RepaintBoundary(child: OutboundModeBar()),
-                ),
-                sized(controlHeight, row(switches)),
-                sized(
-                  middleHeight,
-                  row(const [(1, IntranetIpCard()), (1, ProfilesCard())]),
-                ),
-                sized(
-                  middleHeight,
-                  row([
-                    (
-                      1,
-                      ServiceStatusCard(
-                        columns:
-                            column >= _servicePairColumnMin * scale ? 2 : 1,
-                      ),
-                    ),
-                    (1, const MemoryInfo()),
-                  ]),
-                ),
-                sized(summaryHeight, summaries),
-              ],
-            ),
-          );
-        }
-        final rows = [
-          sized(
-            topHeight,
-            row(const [
-              (2, CurrentOutboundCard()),
-              (1, SpeedCard(direction: TrafficDirection.upload)),
-              (1, SpeedCard(direction: TrafficDirection.download)),
-            ]),
-          ),
-          sized(
-            controlHeight,
-            row([(2, const OutboundModeBar()), ...switches]),
-          ),
-          sized(
-            middleHeight,
-            row([
-              (1, const IntranetIpCard()),
-              (1, const ProfilesCard()),
-              (
-                1,
-                ServiceStatusCard(
-                  columns: column >= _servicePairColumnMin * scale ? 2 : 1,
-                ),
-              ),
-              (1, const MemoryInfo()),
-            ]),
-          ),
-        ];
-        final rowsHeight =
-            padding.vertical +
-            topHeight +
-            controlHeight +
-            middleHeight +
-            gap * 3;
+        final cellsTop = padding.top + heights.top + heights.control + gap * 2;
+        final rowsHeight = cellsTop + heights.middle + gap + padding.bottom;
         final tablesFit = constraints.maxHeight >= rowsHeight + tablesHeight;
-        final fills = constraints.maxHeight >= rowsHeight + summaryHeight;
+        final fills = constraints.maxHeight >= rowsHeight + heights.summary;
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: SizedBox(
             height: fills ? constraints.maxHeight : null,
-            child: Padding(
-              padding: padding,
-              child: Column(
-                spacing: gap,
-                children: [
-                  ...rows,
-                  if (tablesFit)
-                    Expanded(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        spacing: gap,
-                        children: const [
-                          Expanded(
-                            flex: 3,
-                            child: RepaintBoundary(
-                              child: ConnectionsTableCard(),
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Padding(
+                  padding: padding,
+                  child: Column(
+                    spacing: gap,
+                    children: [
+                      SizedBox(height: heights.top, child: _topRow(row)),
+                      fixed(
+                        heights.control,
+                        row([(2, const OutboundModeBar()), ...switches]),
+                      ),
+                      SizedBox(
+                        height: heights.middle,
+                        child: AbsorbPointer(
+                          absorbing: editing,
+                          child: row([
+                            for (final slot in slots)
+                              (1, slot.gridCard(gap: gap)),
+                          ]),
+                        ),
+                      ),
+                      if (tablesFit)
+                        Expanded(
+                          child: _Dimmed(
+                            dimmed: editing,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              spacing: gap,
+                              children: const [
+                                Expanded(
+                                  flex: 3,
+                                  child: RepaintBoundary(
+                                    child: ConnectionsTableCard(),
+                                  ),
+                                ),
+                                Expanded(
+                                  flex: 2,
+                                  child: RepaintBoundary(
+                                    child: ProxyGroupsCard(),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Expanded(
-                            flex: 2,
-                            child: RepaintBoundary(child: ProxyGroupsCard()),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (fills)
-                    Expanded(child: summaries)
-                  else
-                    sized(summaryHeight, summaries),
-                ],
-              ),
+                        )
+                      else if (fills)
+                        Expanded(
+                          child: _Dimmed(dimmed: editing, child: summaries),
+                        )
+                      else
+                        fixed(heights.summary, summaries),
+                    ],
+                  ),
+                ),
+                if (editing)
+                  ..._replaceBadges(
+                    context,
+                    slots: slots,
+                    statusTop: padding.top,
+                    top: cellsTop,
+                    start: padding.start,
+                    column: column,
+                  ),
+              ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// Fades its cards toward the page and takes them out of reach. A fill drawn
+/// over them costs no layer, where an [Opacity] would add one over cards
+/// that repaint for as long as they show.
+class _Dimmed extends StatelessWidget {
+  const _Dimmed({required this.dimmed, required this.child});
+
+  final bool dimmed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = DashboardColors.of(context).page;
+    return AbsorbPointer(
+      absorbing: dimmed,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(end: dimmed ? _dimAlpha : 0),
+        duration: context.disableAnimations ? Duration.zero : _dimDuration,
+        builder: (context, alpha, child) => DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: alpha == 0
+              ? const BoxDecoration()
+              : BoxDecoration(color: page.withValues(alpha: alpha)),
+          child: child,
+        ),
+        child: child,
+      ),
     );
   }
 }
@@ -422,45 +475,38 @@ class _MobileDashboard extends ConsumerWidget {
     final bottom = 16 + context.bottomInset;
     return CustomScrollView(
       controller: controller,
-      // A viewport per card lays them all out and holds the scroll end still.
-      scrollCacheExtent: editing
-          ? ScrollCacheExtent.viewport(DashboardWidget.values.length.toDouble())
-          : null,
       slivers: [
         SliverLayoutBuilder(
           builder: (context, constraints) {
             final side = dashboardMobileSideOf(constraints.crossAxisExtent);
-            final widgets = [
-              for (final widget in saved)
-                if (widget.platforms.contains(platform)) widget,
-            ];
-            if (editing) {
-              return DashboardEditor(
-                platform: platform,
-                widgets: widgets,
-                cardKeyOf: cardKeyOf,
-                padding: EdgeInsets.fromLTRB(side, top, side, bottom),
-                gap: gap,
-                onDone: onDone,
-              );
-            }
             return SliverPadding(
-              padding: EdgeInsets.fromLTRB(side, top, side, bottom),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                side,
+                top,
+                side,
+                bottom,
+              ).subtract(DashboardEditBadge.room),
               // A lazy list estimates the cards it has not laid out from the
               // ones it has; cards this uneven move the scroll end as it goes.
               sliver: SliverToBoxAdapter(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  spacing: gap,
-                  children: [
-                    for (final widget in widgets)
-                      _OnScreen(
-                        child: RepaintBoundary(
-                          key: cardKeyOf(widget),
-                          child: widget.card,
-                        ),
-                      ),
+                child: DashboardFlow(
+                  platform: platform,
+                  widgets: [
+                    for (final widget in saved)
+                      if (widget.platforms.contains(platform)) widget,
                   ],
+                  twoColumns: false,
+                  gap: gap,
+                  editing: editing,
+                  revealPadding: EdgeInsets.only(top: top, bottom: bottom),
+                  cardBuilder: (widget, {required editing}) {
+                    final card = RepaintBoundary(
+                      key: cardKeyOf(widget),
+                      child: widget.card,
+                    );
+                    return editing ? card : _OnScreen(child: card);
+                  },
+                  onDone: onDone,
                 ),
               ),
             );

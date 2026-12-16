@@ -116,18 +116,6 @@ class _FontFamilyViewState extends State<FontFamilyView> {
         _DefaultFont() => appLocalizations.defaultText,
         _CustomFontChoice(:final font) => font.name,
       },
-      titleBuilder: (choice, title) => switch (choice) {
-        _DefaultFont() => title,
-        _CustomFontChoice(:final font) => switch (FontManager.familyOf(font)) {
-          final family? => Text(
-            font.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontFamily: family),
-          ),
-          null => title,
-        },
-      },
       selectedOf: (_) {
         final selected = FontManager.selectedFont;
         return selected == null

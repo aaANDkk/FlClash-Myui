@@ -14,6 +14,8 @@ static LINKS: Mutex<Links> = Mutex::new(Links {
     seeded: false,
 });
 
+const MAX_PENDING_LINKS: usize = 32;
+
 fn lock() -> MutexGuard<'static, Links> {
     LINKS
         .lock()
@@ -46,6 +48,9 @@ pub fn listen(sink: StreamSink<String, SseCodec>) {
 )]
 pub(super) fn push(link: String) {
     let mut links = lock();
+    if links.pending.len() >= MAX_PENDING_LINKS {
+        return;
+    }
     let undelivered = match &links.sink {
         Some(sink) => deliver(sink, vec![link]),
         None => vec![link],

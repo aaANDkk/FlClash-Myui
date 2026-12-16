@@ -8,7 +8,7 @@ import 'sources.dart';
 const _typography = 'package:prism_ui/typography.dart';
 
 // The code editor sizes its text from the editor font-size setting.
-const _editorSizes = ['lib/pages/editor.dart', 'lib/features/editor/'];
+const _editorSizes = ['lib/pages/editor_view.dart', 'lib/features/editor/'];
 
 final _textTheme = RegExp(r'\btextTheme\b');
 final _fontSize = RegExp(r'\bfontSize:');

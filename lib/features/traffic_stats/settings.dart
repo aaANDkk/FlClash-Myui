@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'client.dart';
 import 'store.dart';
-import 'widgets.dart';
 
 class TrafficStatsSettingsView extends ConsumerWidget {
   const TrafficStatsSettingsView({super.key, this.onCleared});
@@ -35,74 +34,72 @@ class TrafficStatsSettingsView extends ConsumerWidget {
         const TrafficStatsSettings();
     final notifier = ref.read(trafficStatsStoreProvider.notifier);
 
-    return TrafficStatsScope(
-      child: Scaffold(
-        title: l.trafficStatsSettings,
-        body: Builder(
-          builder: (context) => ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
-              top: context.sectionsTopPadding,
-              bottom: 20 + context.bottomInset,
-            ),
-            children: [
-              generateSection(
-                items: [
-                  ListItem.toggle(
-                    title: Text(l.trafficStatsEnable),
-                    value: settings.enable,
-                    onChanged: (value) => notifier.updateSettings(
-                      (s) => s.copyWith(enable: value),
-                    ),
-                  ),
-                ],
-              ),
-              generateSection(
-                title: l.general,
-                items: [
-                  ListItem.toggle(
-                    title: Text(l.trafficStatsDetail),
-                    subtitle: Text(l.trafficStatsDetailDesc),
-                    value: settings.detail,
-                    onChanged: (value) => notifier.updateSettings(
-                      (s) => s.copyWith(detail: value),
-                    ),
-                  ),
-                  ListItem.toggle(
-                    title: Text(l.trafficStatsSiteIcon),
-                    subtitle: Text(l.trafficStatsSiteIconDesc),
-                    value: settings.siteIcon,
-                    onChanged: (value) => notifier.updateSettings(
-                      (s) => s.copyWith(siteIcon: value),
-                    ),
-                  ),
-                  ListItem<int>.options(
-                    title: Text(l.trafficStatsRetention),
-                    options: trafficStatsRetentionOptions,
-                    value: settings.retentionMonths,
-                    textBuilder: l.trafficStatsMonths,
-                    onChanged: (value) => notifier.updateSettings(
-                      (s) => s.copyWith(retentionMonths: value),
-                    ),
-                  ),
-                ],
-              ),
-              generateSection(
-                title: l.action,
-                items: [
-                  ListItem(
-                    leading: GlyphIcon(AppGlyphs.delete, color: cs.error),
-                    title: Text(
-                      l.clearData,
-                      style: AppTextStyle.body
-                          .of(context)
-                          .copyWith(color: cs.error),
-                    ),
-                    onTap: () => _confirmClear(context, ref),
-                  ),
-                ],
-              ),
-            ],
+    return Scaffold(
+      title: l.trafficStatsSettings,
+      body: Builder(
+        builder: (context) => ListView(
+          padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
+            top: context.sectionsTopPadding,
+            bottom: 20 + context.bottomInset,
           ),
+          children: [
+            generateSection(
+              items: [
+                ListItem.toggle(
+                  title: Text(l.trafficStatsEnable),
+                  value: settings.enable,
+                  onChanged: (value) => notifier.updateSettings(
+                    (s) => s.copyWith(enable: value),
+                  ),
+                ),
+              ],
+            ),
+            generateSection(
+              title: l.general,
+              items: [
+                ListItem.toggle(
+                  title: Text(l.trafficStatsDetail),
+                  subtitle: Text(l.trafficStatsDetailDesc),
+                  value: settings.detail,
+                  onChanged: (value) => notifier.updateSettings(
+                    (s) => s.copyWith(detail: value),
+                  ),
+                ),
+                ListItem.toggle(
+                  title: Text(l.trafficStatsSiteIcon),
+                  subtitle: Text(l.trafficStatsSiteIconDesc),
+                  value: settings.siteIcon,
+                  onChanged: (value) => notifier.updateSettings(
+                    (s) => s.copyWith(siteIcon: value),
+                  ),
+                ),
+                ListItem<int>.options(
+                  title: Text(l.trafficStatsRetention),
+                  options: trafficStatsRetentionOptions,
+                  value: settings.retentionMonths,
+                  textBuilder: l.trafficStatsMonths,
+                  onChanged: (value) => notifier.updateSettings(
+                    (s) => s.copyWith(retentionMonths: value),
+                  ),
+                ),
+              ],
+            ),
+            generateSection(
+              title: l.action,
+              items: [
+                ListItem(
+                  leading: GlyphIcon(AppGlyphs.delete, color: cs.error),
+                  title: Text(
+                    l.clearData,
+                    style: AppTextStyle.body
+                        .of(context)
+                        .copyWith(color: cs.error),
+                  ),
+                  onTap: () => _confirmClear(context, ref),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

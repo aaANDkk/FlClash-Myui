@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fl_clash/core/error_message.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -11,6 +12,31 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'common/common.dart';
 import 'enum/enum.dart';
 import 'models/models.dart';
+
+typedef AppliedInputs = (SetupState, ConfigInputs, SetupParams);
+
+sealed class AppliedConfig {
+  const AppliedConfig();
+}
+
+final class AppliedUnknown extends AppliedConfig {
+  const AppliedUnknown();
+}
+
+/// The Core refused the config, or runs the empty one a failed build left.
+final class AppliedFallback extends AppliedConfig {
+  const AppliedFallback();
+}
+
+final class AppliedRunning extends AppliedConfig {
+  const AppliedRunning(this.md5, [this.built, this.via]);
+
+  final String md5;
+  final String? via;
+
+  /// Absent for a run taken over by its saved md5.
+  final ({ConfigCounts counts, AppliedInputs inputs})? built;
+}
 
 class GlobalState {
   static GlobalState? _instance;
@@ -29,12 +55,15 @@ class GlobalState {
     return isDebug || appEnv == 'dev';
   }
 
-  String? lastConfigMd5;
-  final configCountsNotifier = ValueNotifier<ConfigCounts?>(null);
-  ConfigCounts? get lastConfigCounts => configCountsNotifier.value;
-  set lastConfigCounts(ConfigCounts? value) {
-    configCountsNotifier.value = value;
+  AppliedConfig _appliedConfig = const AppliedUnknown();
+  AppliedConfig get appliedConfig => _appliedConfig;
+  set appliedConfig(AppliedConfig value) {
+    _appliedConfig = value;
+    configCountsNotifier.value = lastConfigCounts;
   }
+
+  final configCountsNotifier = ValueNotifier<ConfigCounts?>(null);
+  ConfigCounts? _fallbackConfigCounts;
   bool isAttach = false;
 
   GlobalState._internal();
@@ -42,6 +71,28 @@ class GlobalState {
   factory GlobalState() {
     _instance ??= GlobalState._internal();
     return _instance!;
+  }
+
+  String? get lastConfigMd5 => switch (_appliedConfig) {
+    AppliedRunning(:final md5) => md5,
+    _ => null,
+  };
+
+  ConfigCounts? get lastConfigCounts => switch (_appliedConfig) {
+    AppliedRunning(:final built) => built?.counts ?? _fallbackConfigCounts,
+    AppliedFallback() => configCountsOf(const {}),
+    AppliedUnknown() => _fallbackConfigCounts,
+  };
+
+  set lastConfigCounts(ConfigCounts? value) {
+    _fallbackConfigCounts = value;
+    configCountsNotifier.value = lastConfigCounts;
+  }
+
+  void addLog(Log log) {
+    if (isAttach) {
+      container.read(logsProvider.notifier).add(log);
+    }
   }
 
   String get ua => container
@@ -75,7 +126,6 @@ class GlobalState {
   Future<void> batchRun<T>(
     List<T> items,
     Future<void> Function(T item) task, {
-    required String Function(T item) label,
     required int concurrency,
     required LoadingTag? tag,
   }) async {
@@ -87,15 +137,17 @@ class GlobalState {
           pool.run(() async {
             try {
               await task(item);
-            } catch (e, s) {
+            } catch (e) {
+              final label = '#${index + 1}';
+              final message = userFacingErrorMessage(
+                e,
+                currentAppLocalizations,
+              );
               commonPrint.log(
-                '${label(item)} ===> ${compactError(e)}, $s',
+                '$label ===> $message',
                 logLevel: LogLevel.warning,
               );
-              failures[index] = UpdatingMessage(
-                label: label(item),
-                message: userFacingErrorMessage(e, currentAppLocalizations),
-              );
+              failures[index] = UpdatingMessage(label: label, message: message);
             }
           }),
       ]),

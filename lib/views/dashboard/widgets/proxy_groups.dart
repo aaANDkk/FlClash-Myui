@@ -212,6 +212,12 @@ class _GroupsEmpty extends ConsumerWidget {
   }
 }
 
+/// Null until init ends: the groups are not known yet, which is not the same as
+/// there being none.
+List<Group>? _knownGroups(WidgetRef ref) => ref.watch(initProvider)
+    ? ref.watch(visibleGroupsStateProvider).value
+    : null;
+
 class ProxyGroupsCard extends ConsumerWidget {
   const ProxyGroupsCard({super.key});
 
@@ -223,7 +229,7 @@ class ProxyGroupsCard extends ConsumerWidget {
     }
     final compact = density.isCompact;
     final scale = DashboardDensityScope.scaleOf(context);
-    final groups = ref.watch(visibleGroupsStateProvider).value;
+    final known = _knownGroups(ref);
     final padding = dashboardCardPadding(density);
     final tileHeight = (compact ? 52 : 60) * scale;
     final tileGap = compact ? 6.0 : 8.0;
@@ -233,7 +239,7 @@ class ProxyGroupsCard extends ConsumerWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final tiles = _GroupTiles(
-            groups: groups,
+            groups: known,
             columns: _GroupTiles.columnsFor(
               constraints.maxWidth,
               scale: scale,
@@ -247,8 +253,8 @@ class ProxyGroupsCard extends ConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _GroupsHeader(groups: groups, count: true),
-              if (groups.isEmpty)
+              _GroupsHeader(groups: known ?? const [], count: true),
+              if (known != null && known.isEmpty)
                 const Expanded(child: _GroupsEmpty(fit: true))
               else ...[
                 SizedBox(
@@ -444,7 +450,7 @@ class _GroupTiles extends StatelessWidget {
     required this.bottom,
   });
 
-  final List<Group> groups;
+  final List<Group>? groups;
   final int columns;
   final double height;
   final double gap;
@@ -452,6 +458,7 @@ class _GroupTiles extends StatelessWidget {
   final double bottom;
 
   static const _minTileWidth = 172.0;
+  static const _placeholderRows = 2;
 
   static int columnsFor(
     double width, {
@@ -463,7 +470,9 @@ class _GroupTiles extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final rows = (groups.length / columns).ceil();
+        final groups = this.groups;
+        final count = groups?.length ?? columns * _placeholderRows;
+        final rows = (count / columns).ceil();
         final overflows =
             rows * height + (rows - 1) * gap + bottom > constraints.maxHeight;
         final grid = GridView.builder(
@@ -474,13 +483,15 @@ class _GroupTiles extends StatelessWidget {
             crossAxisSpacing: gap,
             mainAxisExtent: height,
           ),
-          itemCount: groups.length,
-          itemBuilder: (context, index) => _GroupTile(
-            group: groups[index],
-            iconSize: iconSize,
-            onTap: () =>
-                showProxiesSheet(context, groupName: groups[index].name),
-          ),
+          itemCount: count,
+          itemBuilder: (context, index) => groups == null
+              ? _GroupTileSkeleton(iconSize: iconSize)
+              : _GroupTile(
+                  group: groups[index],
+                  iconSize: iconSize,
+                  onTap: () =>
+                      showProxiesSheet(context, groupName: groups[index].name),
+                ),
         );
         return overflows ? DashboardFadeOut(child: grid) : grid;
       },
@@ -535,6 +546,57 @@ class _GroupTile extends StatelessWidget {
   }
 }
 
+class _GroupTileSkeleton extends StatelessWidget {
+  const _GroupTileSkeleton({required this.iconSize});
+
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    return DashboardBlock(
+      radius: DashboardCorner.block,
+      padding: const EdgeInsetsDirectional.fromSTEB(_blockInset, 0, 14, 0),
+      child: Row(
+        spacing: 12,
+        children: [
+          SkeletonPill(width: iconSize, height: iconSize),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonText(width: 88, style: DashboardText.rowTitle(context)),
+                SkeletonText(width: 56, style: DashboardText.label(context)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GroupsFigureSkeleton extends StatelessWidget {
+  const _GroupsFigureSkeleton({required this.metrics});
+
+  final _FigureMetrics metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    return DashboardCappedRow(
+      start: Align(
+        alignment: AlignmentDirectional.centerStart,
+        heightFactor: 1,
+        child: SkeletonText(
+          width: metrics.style.size * 1.5,
+          style: DashboardText.figure(context, metrics.style),
+        ),
+      ),
+      end: SkeletonPill(width: metrics.icon * 2, height: metrics.icon),
+    );
+  }
+}
+
 /// The group count, for the phone and a desktop page too short for tiles.
 class ProxyGroupsSummaryCard extends ConsumerWidget {
   const ProxyGroupsSummaryCard({super.key});
@@ -542,12 +604,14 @@ class ProxyGroupsSummaryCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
-    final groups = ref.watch(visibleGroupsStateProvider).value;
+    final known = _knownGroups(ref);
+    final groups = known ?? const <Group>[];
+    final isEmpty = known != null && known.isEmpty;
     final density = DashboardDensityScope.of(context);
-    final figure = _GroupsFigure(
-      groups: groups,
-      metrics: _figureMetricsOf(density),
-    );
+    final metrics = _figureMetricsOf(density);
+    final figure = known == null
+        ? _GroupsFigureSkeleton(metrics: metrics)
+        : _GroupsFigure(groups: known, metrics: metrics);
     if (density.isDesktop) {
       return DashboardCard(
         semanticLabel: appLocalizations.proxyGroup,
@@ -556,7 +620,7 @@ class ProxyGroupsSummaryCard extends ConsumerWidget {
           children: [
             _GroupsHeader(groups: groups),
             const Spacer(),
-            if (groups.isEmpty) const _GroupsEmptySummary() else figure,
+            if (isEmpty) const _GroupsEmptySummary() else figure,
           ],
         ),
       );
@@ -570,7 +634,7 @@ class ProxyGroupsSummaryCard extends ConsumerWidget {
         children: [
           _GroupsHeader(groups: groups),
           const SizedBox(height: 12),
-          if (groups.isEmpty)
+          if (isEmpty)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: _GroupsEmpty(),

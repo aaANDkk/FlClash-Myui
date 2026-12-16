@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/route_scope.dart';
 
@@ -19,32 +20,68 @@ NavigatorState sheetNavigatorOf(BuildContext context) {
   return navigator;
 }
 
-final _covers = Expando<ProxyAnimation>();
+/// The route of the page [context] is on and, for a page in a sheet, the
+/// routes of the sheets carrying it.
+Iterable<ModalRoute<Object?>> routesCarrying(BuildContext context) sync* {
+  var route = routeOf(context);
+  while (route != null) {
+    yield route;
+    final navigator = route.navigator;
+    if (navigator == null ||
+        !navigator.mounted ||
+        navigator.widget is! SheetPagesNavigator) {
+      return;
+    }
+    route = routeOf(navigator.context);
+  }
+}
 
-ProxyAnimation _coverOf(Route<dynamic> route) =>
-    _covers[route] ??= ProxyAnimation(kAlwaysDismissedAnimation);
+/// Runs to 1 as a sheet covers a route.
+class SheetCover extends ProxyAnimation {
+  SheetCover._() : super(kAlwaysDismissedAnimation);
 
-/// Runs to 1 as a sheet covers [route].
-Animation<double> sheetCoverOfRoute(Route<dynamic> route) => _coverOf(route);
+  final _betweenDetents = ValueNotifier(false);
+
+  /// Whether the sheet is dragged or settling between its detents, which its
+  /// presentation animation does not show.
+  ValueListenable<bool> get betweenDetents => _betweenDetents;
+
+  bool get isMoving => status.isAnimating || _betweenDetents.value;
+
+  /// The scrim lets a touch reach the page only while the sheet leaves, and
+  /// the page then has to show what the touch does. Glass would sample the
+  /// snapshot.
+  bool snapshotsPage({required bool glass, required bool touched}) =>
+      !glass && !touched && isMoving;
+}
+
+final _covers = Expando<SheetCover>();
+final _noCover = SheetCover._();
+
+SheetCover sheetCoverOfRoute(Route<dynamic> route) =>
+    _covers[route] ??= SheetCover._();
 
 /// Hands the route below the sheet's entrance, for it to step back behind.
 mixin SheetCoverRouteMixin<T> on TransitionRoute<T> {
-  ProxyAnimation? _covered;
+  SheetCover? _covered;
 
   @override
   void didChangePrevious(Route<dynamic>? previousRoute) {
     super.didChangePrevious(previousRoute);
     _uncover();
     if (previousRoute != null) {
-      _covered = _coverOf(previousRoute)..parent = animation;
+      _covered = sheetCoverOfRoute(previousRoute)..parent = animation;
     }
   }
+
+  set coverMoves(bool value) => _covered?._betweenDetents.value = value;
 
   void _uncover() {
     final covered = _covered;
     if (covered != null && covered.parent == animation) {
       covered.parent = kAlwaysDismissedAnimation;
     }
+    covered?._betweenDetents.value = false;
     _covered = null;
   }
 
@@ -56,14 +93,7 @@ mixin SheetCoverRouteMixin<T> on TransitionRoute<T> {
 }
 
 /// Runs to 1 as a sheet covers the page or sheet that [context] is on.
-Animation<double> sheetCoverOf(BuildContext context) {
-  var route = routeOf(context);
-  while (route != null) {
-    final navigator = route.navigator;
-    if (navigator == null || navigator.widget is! SheetPagesNavigator) {
-      return _coverOf(route);
-    }
-    route = routeOf(navigator.context);
-  }
-  return kAlwaysDismissedAnimation;
+SheetCover sheetCoverOf(BuildContext context) {
+  final route = routesCarrying(context).lastOrNull;
+  return route == null ? _noCover : sheetCoverOfRoute(route);
 }

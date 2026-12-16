@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/common/mitm_module.dart';
 import 'package:fl_clash/common/mitm_network.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/l10n/l10n.dart';
@@ -64,7 +63,7 @@ Future<bool> answerMitmModule(WidgetRef ref, MitmModule module) async {
     mitmModuleContentProvider(module.id).future,
     (_, _) {},
   );
-  MitmModuleContent? read;
+  MitmModuleDetails? read;
   try {
     read = await content.read();
   } catch (_) {
@@ -72,15 +71,15 @@ Future<bool> answerMitmModule(WidgetRef ref, MitmModule module) async {
   } finally {
     content.close();
   }
-  final asksConsent = read?.asksConsent ?? true;
-  if (!module.copyWith(asksConsent: asksConsent).asksBeforeTurningOn) {
-    await action.recordConsent(module.id, asksConsent: asksConsent);
-    return true;
+  final scripts = read?.read.declaredScripts.isNotEmpty ?? module.scripts > 0;
+  final asksConsent = read?.read.asksConsent ?? true;
+  if (!asksConsent && !scripts) {
+    return await action.turnOnWithoutPrompt(module) != null;
   }
   final changes = read?.network.changes ?? const <MitmNetworkChange>[];
-  final unverified = read?.skipVerifyHostname ?? const <String>[];
-  final sources = read?.clientSourceAddress ?? const <String>[];
-  final scripts = module.scripts > 0;
+  final unverified =
+      read?.hostsOf(MitmList.skipVerifyHostname) ?? const <String>[];
+  final sources = read?.clientSources ?? const <String>[];
   final appLocalizations = currentAppLocalizations;
   String line(MitmNetworkChange change) {
     final title = mitmNetworkChangeTitle(appLocalizations, change);
@@ -125,12 +124,7 @@ Future<bool> answerMitmModule(WidgetRef ref, MitmModule module) async {
   if (agreed == null) {
     return false;
   }
-  await action.recordConsent(
-    module.id,
-    asksConsent: asksConsent,
-    agreed: agreed,
-  );
-  return true;
+  return action.recordConsent(module, agreed: agreed);
 }
 
 Future<void> offerMitmModule(WidgetRef ref, MitmModule? module) async {
@@ -162,6 +156,7 @@ Future<void> openMitmModuleEditor(
       final saved = module == null
           ? await action.create(text)
           : await action.edit(module, text);
+      if (saved == null) return null;
       for (final MapEntry(key: name, value: bytes) in attachments.entries) {
         await action.attach(saved, name, bytes);
       }
@@ -173,7 +168,9 @@ Future<void> openMitmModuleEditor(
     if (context.mounted) {
       Navigator.of(context).pop();
     }
-    await offerMitmModule(ref, saved);
+    if (ref.context.mounted) {
+      await offerMitmModule(ref, saved);
+    }
   }
 
   if (!context.mounted) {

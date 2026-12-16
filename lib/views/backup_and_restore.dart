@@ -442,6 +442,7 @@ class _WebDAVFormState extends ConsumerState<WebDAVForm> {
                 keyboardType: TextInputType.url,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,
+                enableIMEPersonalizedLearning: false,
                 inputFormatters: TextInputLimits.limit(TextInputLimits.uri),
                 onChanged: _handleChanged,
               ),
@@ -454,6 +455,7 @@ class _WebDAVFormState extends ConsumerState<WebDAVForm> {
                 hintText: appLocalizations.required,
                 textInputAction: TextInputAction.next,
                 autocorrect: false,
+                enableIMEPersonalizedLearning: false,
                 inputFormatters: TextInputLimits.limit(
                   TextInputLimits.userName,
                 ),

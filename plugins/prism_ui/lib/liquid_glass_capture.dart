@@ -17,11 +17,6 @@ const double _atlasStep = 32;
 // one painted there does not raise it a level.
 const double _levelReach = 2.5;
 const double _heldFrostShare = 0.9;
-// Offsets into a pane's mapping, in the order of the shader's uniforms.
-const _hazeSample = 10;
-const _hazeShare = 18;
-const _veilColor = 19;
-const _noHaze = <double>[0, 0, 1, 1, 0, 0, 0, 0];
 
 typedef LiquidGlassCapture = ({
   int snapshots,
@@ -39,6 +34,22 @@ typedef LiquidGlassCapture = ({
   panes,
 });
 
+/// What tests count and switch in the glass.
+@visibleForTesting
+abstract final class LiquidGlassDebug {
+  static LiquidGlassCapture? lastCapture;
+  static int captures = 0;
+
+  /// How many panes hold a capture, under a host or not.
+  static int heldCaptures = 0;
+  static int atlasRecorders = 0;
+  static int lookRecomputes = 0;
+  static int mappingExpansions = 0;
+  static int contrastBakes = 0;
+  static bool? carryBandsOverride;
+  static bool? skipRimOverride;
+}
+
 /// Draws the panes below from one capture of what lies behind them, taken as
 /// the frame is composited, in place of each pane reading the backdrop
 /// (.agents/architecture.md). Only one may enclose a pane.
@@ -51,22 +62,6 @@ class LiquidGlassHost extends StatelessWidget {
 
   final bool enabled;
   final Widget child;
-
-  @visibleForTesting
-  static LiquidGlassCapture? debugLastCapture;
-
-  @visibleForTesting
-  static int debugCaptures = 0;
-
-  @visibleForTesting
-  static bool? debugCarryBandsOverride;
-
-  @visibleForTesting
-  static bool? debugSkipRimOverride;
-
-  /// How many panes hold a capture, under a host or not.
-  @visibleForTesting
-  static int get debugHeldCaptures => _LiquidGlassLayer._capturesHeld;
 
   @override
   Widget build(BuildContext context) {
@@ -388,6 +383,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
   Rect bounds = Rect.zero;
 
   final _atlases = <({ui.Image image, List<_Band> bands})>[];
+  final _contrasts = <({ui.Image image, List<Object?> key})?>[];
 
   // A pane that leaves the tree but lives on, as under a route that covers it,
   // would hold the atlas it last drew from until it painted again.
@@ -420,6 +416,10 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       atlas.image.dispose();
     }
     _atlases.clear();
+    for (final contrast in _contrasts) {
+      contrast?.image.dispose();
+    }
+    _contrasts.clear();
     super.dispose();
   }
 
@@ -476,17 +476,34 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         snapshots++;
         keptBands += kept;
       }
+      final contrastImage = _bakeContrast(level, atlas, members);
+      var contrastIndex = 0;
       for (final entry in members) {
         entry.atlas = atlas;
-        _publish(entry, atlas);
+        Offset? contrastUv;
+        if (contrastImage != null &&
+            entry.pane.program != null &&
+            entry.style.contrast != 0) {
+          contrastUv = Offset((contrastIndex + 0.5) / contrastImage.width, 0.5);
+          contrastIndex++;
+        }
+        _publish(
+          entry,
+          atlas,
+          contrastImage: contrastUv != null ? contrastImage : null,
+          contrastUv: contrastUv,
+        );
       }
     }
     while (_atlases.length > levels) {
       _atlases.removeLast().image.dispose();
     }
+    while (_contrasts.length > levels) {
+      _contrasts.removeLast()?.image.dispose();
+    }
     assert(() {
-      LiquidGlassHost.debugCaptures++;
-      LiquidGlassHost.debugLastCapture = (
+      LiquidGlassDebug.captures++;
+      LiquidGlassDebug.lastCapture = (
         snapshots: snapshots,
         keptBands: keptBands,
         panes: [
@@ -658,7 +675,7 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     }
     double step(double extent) => (extent / _atlasStep).ceil() * _atlasStep;
     final bands = <_Band>[];
-    final pictures = <ui.Picture>[];
+    final bandEntries = <List<_Behind>>[];
     var top = 0.0;
     for (final entries in classes.values) {
       var bottom = 0.0;
@@ -671,33 +688,16 @@ class _LiquidGlassHostLayer extends ContainerLayer {
       final rect = Rect.fromLTWH(0, top, step(width), step(bottom));
       final sigma = entries.first.blurSigma;
       final drawn = <Object?>[sigma, rect.size];
-      final recorder = ui.PictureRecorder();
-      // Impeller scales a wide blur to what its layer covers (architecture.md).
-      final canvas = Canvas(recorder)
-        ..drawRect(
-          Offset.zero & rect.size,
-          Paint()
-            ..color = Colors.transparent
-            ..blendMode = BlendMode.src,
-        );
       for (final entry in entries) {
         final place = entry.place.shift(-rect.topLeft);
         drawn
           ..add(place)
           ..add(entry.slot)
           ..addAll(entry.rootToHost.storage);
-        canvas
-          ..save()
-          ..clipRect(place)
-          ..translate(place.left, place.top)
-          ..scale(entry.texelsPerDp)
-          ..translate(-entry.slot.left, -entry.slot.top)
-          ..transform(entry.rootToHost.storage);
-        entry.veil = _Replay(canvas, drawn, entry).run();
-        canvas.restore();
+        entry.veil = _Replay(null, drawn, entry).run();
       }
       bands.add((rect: rect, sigma: sigma, drawn: drawn));
-      pictures.add(recorder.endRecording());
+      bandEntries.add(entries);
       top = rect.bottom;
     }
     final size = Size(
@@ -715,21 +715,21 @@ class _LiquidGlassHostLayer extends ContainerLayer {
               band.$2.rect == last[band.$1].rect &&
               listEquals(band.$2.drawn, last[band.$1].drawn),
         )) {
-      for (final picture in pictures) {
-        picture.dispose();
-      }
       return (atlas: previous.image, taken: false, kept: 0);
     }
     // Skia keeps what an image was drawn from for as long as the image lives,
     // so a capture copied from the last would hold every one before it.
     final carry =
-        LiquidGlassHost.debugCarryBandsOverride ??
+        (kDebugMode ? LiquidGlassDebug.carryBandsOverride : null) ??
         ui.ImageFilter.isShaderFilterSupported;
     final recorder = ui.PictureRecorder();
+    assert(() {
+      LiquidGlassDebug.atlasRecorders++;
+      return true;
+    }());
     final canvas = Canvas(recorder);
     var kept = 0;
     for (final (index, band) in bands.indexed) {
-      final picture = pictures[index];
       final old = carry
           ? last.where((old) => listEquals(old.drawn, band.drawn)).firstOrNull
           : null;
@@ -744,6 +744,31 @@ class _LiquidGlassHostLayer extends ContainerLayer {
         );
         kept++;
       } else {
+        final bandRecorder = ui.PictureRecorder();
+        assert(() {
+          LiquidGlassDebug.atlasRecorders++;
+          return true;
+        }());
+        final bandCanvas = Canvas(bandRecorder)
+          ..drawRect(
+            Offset.zero & band.rect.size,
+            Paint()
+              ..color = Colors.transparent
+              ..blendMode = BlendMode.src,
+          );
+        for (final entry in bandEntries[index]) {
+          final place = entry.place.shift(-band.rect.topLeft);
+          bandCanvas
+            ..save()
+            ..clipRect(place)
+            ..translate(place.left, place.top)
+            ..scale(entry.texelsPerDp)
+            ..translate(-entry.slot.left, -entry.slot.top)
+            ..transform(entry.rootToHost.storage);
+          _Replay(bandCanvas, null, entry).run();
+          bandCanvas.restore();
+        }
+        final picture = bandRecorder.endRecording();
         final sigma = band.sigma;
         canvas
           ..save()
@@ -770,8 +795,8 @@ class _LiquidGlassHostLayer extends ContainerLayer {
           canvas.restore();
         }
         canvas.restore();
+        picture.dispose();
       }
-      picture.dispose();
     }
     final picture = recorder.endRecording();
     final image = picture.toImageSync(size.width.toInt(), size.height.toInt());
@@ -785,30 +810,112 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     return (atlas: image, taken: true, kept: kept);
   }
 
-  void _publish(_Behind entry, ui.Image atlas) {
-    final pane = entry.pane;
+  ui.Image? _bakeContrast(int level, ui.Image atlas, List<_Behind> members) {
+    while (_contrasts.length <= level) {
+      _contrasts.add(null);
+    }
+    final targets = <_Behind>[
+      for (final entry in members)
+        if (entry.pane.program != null && entry.style.contrast != 0) entry,
+    ];
+    final existing = _contrasts[level];
+    if (targets.isEmpty) {
+      existing?.image.dispose();
+      _contrasts[level] = null;
+      return null;
+    }
+    final key = <Object?>[atlas];
+    for (final entry in targets) {
+      final haze = entry.haze;
+      key
+        ..add(entry.pane.rect.size)
+        ..add(entry.style.blur)
+        ..add(haze == null ? null : (_sampling(haze), entry.style.haze))
+        ..add(_sampling(entry));
+    }
+    if (existing != null && listEquals(existing.key, key)) {
+      return existing.image;
+    }
+    assert(() {
+      LiquidGlassDebug.contrastBakes++;
+      return true;
+    }());
+    final shader = targets.first.pane.program!.fragmentShader();
+    shader
+      ..setImageSampler(0, atlas, filterQuality: FilterQuality.low)
+      ..setImageSampler(1, atlas, filterQuality: FilterQuality.none);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    for (final (index, entry) in targets.indexed) {
+      // A negative width has the shader average what lies behind the pane.
+      final uniforms = _uniformsToShape(
+        atlas,
+        Offset.zero,
+        _mappingOf(entry, dpPerPixel: 1),
+        Size(-entry.pane.rect.width, entry.pane.rect.height),
+        entry.style,
+      );
+      for (final (slot, value) in uniforms.indexed) {
+        shader.setFloat(slot, value);
+      }
+      canvas.drawRect(
+        Rect.fromLTWH(index.toDouble(), 0, 1, 1),
+        Paint()
+          ..shader = shader
+          ..blendMode = BlendMode.src,
+      );
+    }
+    final picture = recorder.endRecording();
+    shader.dispose();
+    final image = picture.toImageSync(targets.length, 1);
+    picture.dispose();
+    existing?.image.dispose();
+    _contrasts[level] = (image: image, key: key);
+    return image;
+  }
+
+  void _publish(
+    _Behind entry,
+    ui.Image atlas, {
+    ui.Image? contrastImage,
+    Offset? contrastUv,
+  }) {
     final storage = entry.toHost.storage;
-    final haze = entry.haze;
-    pane._captureFrom(
+    entry.pane._captureFrom(
       _pass,
       atlas,
-      [
-        ..._sampling(entry),
-        1 / (devicePixelRatio * math.max(storage[0].abs(), storage[5].abs())),
-        entry.heldFrost,
-        ...haze == null ? _noHaze : _sampling(haze),
-        if (haze == null) 0 else entry.style.haze,
-        entry.veil.r,
-        entry.veil.g,
-        entry.veil.b,
-        entry.veil.a,
-      ],
+      _mappingOf(
+        entry,
+        dpPerPixel:
+            1 /
+            (devicePixelRatio * math.max(storage[0].abs(), storage[5].abs())),
+        veil: entry.veil,
+      ),
       identical(entry.root, this) ? BlendMode.srcOver : BlendMode.src,
       entry.style,
+      contrastImage: contrastImage,
+      contrastUv: contrastUv,
     );
   }
 
-  List<double> _sampling(_Behind slot) {
+  _Mapping _mappingOf(
+    _Behind entry, {
+    required double dpPerPixel,
+    Color veil = Colors.transparent,
+  }) {
+    final haze = entry.haze;
+    return (
+      sample: _sampling(entry),
+      dpPerPixel: dpPerPixel,
+      heldFrost: entry.heldFrost,
+      haze: haze == null
+          ? null
+          : (sample: _sampling(haze), share: entry.style.haze),
+      veil: veil,
+    );
+  }
+
+  _Sample _sampling(_Behind slot) {
     final pane = slot.pane;
     final storage = slot.toHost.storage;
     final place = slot.place;
@@ -821,18 +928,81 @@ class _LiquidGlassHostLayer extends ContainerLayer {
     final originY =
         place.top +
         (storage[5] * pane.rect.top + storage[13] - slot.slot.top) * scale;
-    return [
-      -originX / texelsPerPaneX,
-      -originY / texelsPerPaneY,
-      1 / texelsPerPaneX,
-      1 / texelsPerPaneY,
-      place.left + 0.5,
-      place.top + 0.5,
-      place.right - 0.5,
-      place.bottom - 0.5,
-    ];
+    return (
+      origin: Offset(-originX / texelsPerPaneX, -originY / texelsPerPaneY),
+      step: Offset(1 / texelsPerPaneX, 1 / texelsPerPaneY),
+      centers: place.deflate(0.5),
+    );
   }
 }
+
+/// An atlas slot as its pane reads it, uSample and uClamp in the shader.
+typedef _Sample = ({Offset origin, Offset step, Rect centers});
+
+const _Sample _noSample = (
+  origin: Offset.zero,
+  step: Offset(1, 1),
+  centers: Rect.zero,
+);
+
+/// Where a pane lies in a capture: uSample to uVeil in liquid_glass.frag.
+typedef _Mapping = ({
+  _Sample sample,
+  double dpPerPixel,
+  double heldFrost,
+  ({_Sample sample, double share})? haze,
+  Color veil,
+});
+
+List<double> _mappingUniforms(_Mapping mapping) {
+  assert(() {
+    LiquidGlassDebug.mappingExpansions++;
+    return true;
+  }());
+  List<double> slot(_Sample sample) => [
+    sample.origin.dx,
+    sample.origin.dy,
+    sample.step.dx,
+    sample.step.dy,
+    sample.centers.left,
+    sample.centers.top,
+    sample.centers.right,
+    sample.centers.bottom,
+  ];
+  final (:sample, :dpPerPixel, :heldFrost, :haze, :veil) = mapping;
+  return [
+    ...slot(sample),
+    dpPerPixel,
+    heldFrost,
+    ...slot(haze?.sample ?? _noSample),
+    haze?.share ?? 0,
+    veil.r,
+    veil.g,
+    veil.b,
+    veil.a,
+  ];
+}
+
+/// The shader's uniforms through uShape.
+List<double> _uniformsToShape(
+  ui.Image atlas,
+  Offset frame,
+  _Mapping mapping,
+  Size pane,
+  LiquidGlassStyle style,
+) => [
+  atlas.width.toDouble(),
+  atlas.height.toDouble(),
+  frame.dx,
+  frame.dy,
+  1,
+  1,
+  ..._mappingUniforms(mapping),
+  pane.width,
+  pane.height,
+  style.bevel,
+  style.blur,
+];
 
 typedef _Placement = ({
   Rect slot,
@@ -951,8 +1121,8 @@ bool _drawsOffscreen(Layer layer) {
 class _Replay {
   _Replay(this.canvas, this.drawn, this.entry) : _toHost = [entry.rootToHost];
 
-  final Canvas canvas;
-  final List<Object?> drawn;
+  final Canvas? canvas;
+  final List<Object?>? drawn;
   final _Behind entry;
   final List<Matrix4> _toHost;
 
@@ -1045,20 +1215,22 @@ class _Replay {
     // What the canvas has applied so far lay over the veil too, and neither
     // tints nor cuts it.
     if (_veil case final veil?) {
-      canvas.drawPaint(Paint()..color = veil);
-      drawn.add(veil);
+      canvas?.drawPaint(Paint()..color = veil);
+      drawn?.add(veil);
       _veil = null;
     }
     while (_saves.length < _entered.length) {
       _saves.add(_apply(_entered[_saves.length]));
     }
-    final shift = _wholeTexelShift();
-    canvas
-      ..save()
-      ..translate(shift.dx, shift.dy)
-      ..drawPicture(picture)
-      ..restore();
-    drawn.add(picture);
+    if (canvas case final c?) {
+      final shift = _wholeTexelShift();
+      c
+        ..save()
+        ..translate(shift.dx, shift.dy)
+        ..drawPicture(picture)
+        ..restore();
+    }
+    drawn?.add(picture);
   }
 
   Offset _wholeTexelShift() {
@@ -1079,19 +1251,20 @@ class _Replay {
 
   int _apply((ContainerLayer, Matrix4?, bool) entered) {
     final (layer, geometry, root) = entered;
+    final c = canvas;
     var saves = 0;
     if (geometry != null) {
-      canvas
-        ..save()
+      c
+        ?..save()
         ..transform(geometry.storage);
-      drawn.addAll(geometry.storage);
+      drawn?.addAll(geometry.storage);
       saves++;
     }
     final effect = root ? null : _effectOf(layer);
     if (effect case (final paint, final key)?) {
-      canvas.saveLayer(null, paint);
+      c?.saveLayer(null, paint);
       drawn
-        ..add(layer.runtimeType)
+        ?..add(layer.runtimeType)
         ..add(key);
       saves++;
     }
@@ -1119,12 +1292,13 @@ class _Replay {
   };
 
   bool _clip(ContainerLayer layer) {
+    final c = canvas;
     final Object clip;
     switch (layer) {
       case ClipRectLayer(:final clipRect?, :final clipBehavior)
           when clipBehavior != Clip.none:
-        canvas
-          ..save()
+        c
+          ?..save()
           ..clipRect(clipRect, doAntiAlias: clipBehavior != Clip.hardEdge);
         clip = clipRect;
       case ClipRSuperellipseLayer(
@@ -1132,8 +1306,8 @@ class _Replay {
             :final clipBehavior,
           )
           when clipBehavior != Clip.none:
-        canvas
-          ..save()
+        c
+          ?..save()
           ..clipRSuperellipse(
             clipRSuperellipse,
             doAntiAlias: clipBehavior != Clip.hardEdge,
@@ -1141,8 +1315,8 @@ class _Replay {
         clip = clipRSuperellipse;
       case ClipPathLayer(:final clipPath?, :final clipBehavior)
           when clipBehavior != Clip.none:
-        canvas
-          ..save()
+        c
+          ?..save()
           ..clipPath(clipPath, doAntiAlias: clipBehavior != Clip.hardEdge);
         clip = clipPath;
       default:
@@ -1152,12 +1326,12 @@ class _Replay {
         if (bounds == null) {
           return false;
         }
-        canvas
-          ..save()
+        c
+          ?..save()
           ..clipRect(bounds);
         clip = bounds;
     }
-    drawn.add(clip);
+    drawn?.add(clip);
     return true;
   }
 
@@ -1166,14 +1340,15 @@ class _Replay {
     if (_saves.length <= _entered.length) {
       return;
     }
+    final c = canvas;
     final saves = _saves.removeLast();
     if (layer case ShaderMaskLayer(
       :final shader?,
       :final maskRect?,
       :final blendMode?,
     ) when !root) {
-      canvas
-        ..translate(maskRect.left, maskRect.top)
+      c
+        ?..translate(maskRect.left, maskRect.top)
         ..drawRect(
           Offset.zero & maskRect.size,
           Paint()
@@ -1181,12 +1356,14 @@ class _Replay {
             ..blendMode = blendMode,
         );
       drawn
-        ..add(maskRect)
+        ?..add(maskRect)
         ..add(blendMode);
     }
-    for (var index = 0; index < saves; index++) {
-      canvas.restore();
+    if (c != null) {
+      for (var index = 0; index < saves; index++) {
+        c.restore();
+      }
     }
-    drawn.add(saves);
+    drawn?.add(saves);
   }
 }

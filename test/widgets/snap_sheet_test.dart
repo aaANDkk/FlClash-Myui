@@ -964,7 +964,7 @@ void main() {
         SurfaceLevel.block.colorOf(sheet),
         SurfaceLevel.inset.colorOf(page),
       );
-      final theme = ThemeData(colorScheme: page, elevatedColorScheme: sheet);
+      final theme = ThemeData(colorScheme: page);
       await tester.pumpWidget(
         TestApp(
           wrapInProviderScope: true,
@@ -1006,4 +1006,93 @@ void main() {
 
     await close(tester);
   });
+
+  testWidgets(
+    'dismiss drag below shortest detent skips viewport relayout, barrier rebuilds and footer repaints',
+    (tester) async {
+      final footerKey = GlobalKey();
+      await openSheet(
+        tester,
+        builder: (context, controller) => FloatingHeaderBody(
+          backgroundColor: const Color(0xFFFFFFFF),
+          header: const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SheetDragHandle(),
+              SizedBox(height: 40, child: Center(child: Text('title'))),
+            ],
+          ),
+          body: ListView.builder(
+            controller: controller,
+            itemCount: 30,
+            itemBuilder: (_, index) =>
+                SizedBox(height: 40, child: Text('row $index')),
+          ),
+          footer: SizedBox(
+            key: footerKey,
+            height: 48,
+            child: const ColoredBox(color: Color(0xFF336699)),
+          ),
+        ),
+      );
+
+      final viewportRender = tester.renderObject(
+        find.ancestor(
+          of: find.byType(FloatingHeaderBody),
+          matching: find.byWidgetPredicate(
+            (widget) => widget.runtimeType.toString() == '_SheetViewport',
+          ),
+        ),
+      );
+      final footerRender = footerKey.currentContext!.findRenderObject()!;
+      final startTop = sheetTop(tester);
+      var viewportRelayouts = 0;
+      var barrierRebuilds = 0;
+      var footerRepaints = 0;
+      final prevRebuild = debugOnRebuildDirtyWidget;
+      final prevPaint = debugOnProfilePaint;
+      debugOnRebuildDirtyWidget = (element, _) {
+        if (element.widget is ModalBarrier) {
+          barrierRebuilds++;
+        }
+      };
+      debugOnProfilePaint = (renderObject) {
+        if (identical(renderObject, footerRender)) {
+          footerRepaints++;
+        }
+      };
+      addTearDown(() {
+        debugOnRebuildDirtyWidget = prevRebuild;
+        debugOnProfilePaint = prevPaint;
+      });
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(SheetDragHandle)),
+      );
+      await gesture.moveBy(const Offset(0, 20));
+      await gesture.moveBy(const Offset(0, 10));
+      final firstTickNeedsLayout = viewportRender.debugNeedsLayout;
+      await tester.pump(const Duration(milliseconds: 16));
+      viewportRelayouts = 0;
+      barrierRebuilds = 0;
+      footerRepaints = 0;
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(0, 15));
+        if (viewportRender.debugNeedsLayout) {
+          viewportRelayouts++;
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+
+      expect(firstTickNeedsLayout, isTrue);
+      expect(sheetTop(tester), greaterThan(startTop + 100));
+      expect(viewportRelayouts, 0);
+      expect(barrierRebuilds, 0);
+      expect(footerRepaints, 0);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await close(tester);
+    },
+  );
 }

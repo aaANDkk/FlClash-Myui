@@ -101,6 +101,8 @@ class _EntryDialogState<T> extends State<EntryDialog<T>> {
             ? null
             : TextInputLimits.limit(widget.valueMaxLength!),
         keyboardType: TextInputType.text,
+        autocorrect: false,
+        enableIMEPersonalizedLearning: false,
         controller: _valueController,
         decoration: InputDecoration(hintText: valueField.label),
         onFieldSubmitted: (_) {

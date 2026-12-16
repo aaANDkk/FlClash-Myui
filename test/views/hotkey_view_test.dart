@@ -4,6 +4,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/views/dashboard/widgets/outbound_mode.dart';
 import 'package:fl_clash/views/hotkey.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -11,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/common_button.dart';
 
+import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/host_scaffold.dart';
 
@@ -124,6 +126,15 @@ TextButton _button(WidgetTester tester, String label) {
 
 void main() {
   group('HotKeyView', () {
+    testWidgets('draws each mode action with the glyph the dashboard gives '
+        'that mode', (tester) async {
+      await _pumpView(tester, _containerFor(tester));
+
+      for (final mode in Mode.values) {
+        expect(find.byGlyph(outboundModeGlyphOf(mode)), findsOneWidget);
+      }
+    });
+
     testWidgets('lists every action, bound or not', (tester) async {
       final container = _containerFor(
         tester,

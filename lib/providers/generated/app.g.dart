@@ -90,6 +90,55 @@ final class PackageIconSourceProvider
 
 String _$packageIconSourceHash() => r'382b2ece75e0827f4f89f37861cc228cb7f5936c';
 
+/// The `user:password` this app's own requests present to the Core's proxy
+/// listeners; the Core never intercepts a request that carries it.
+
+@ProviderFor(hostCredential)
+final hostCredentialProvider = HostCredentialProvider._();
+
+/// The `user:password` this app's own requests present to the Core's proxy
+/// listeners; the Core never intercepts a request that carries it.
+
+final class HostCredentialProvider
+    extends $FunctionalProvider<String, String, String>
+    with $Provider<String> {
+  /// The `user:password` this app's own requests present to the Core's proxy
+  /// listeners; the Core never intercepts a request that carries it.
+  HostCredentialProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'hostCredentialProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$hostCredentialHash();
+
+  @$internal
+  @override
+  $ProviderElement<String> $createElement($ProviderPointer pointer) =>
+      $ProviderElement(pointer);
+
+  @override
+  String create(Ref ref) {
+    return hostCredential(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(String value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<String>(value),
+    );
+  }
+}
+
+String _$hostCredentialHash() => r'0d794c42d6a603928abcdbe2bb6ca5faba9bde78';
+
 /// Android: su is there and granted FlClash's last request.
 
 @ProviderFor(rootAccess)
@@ -128,52 +177,62 @@ final class RootAccessProvider
 
 String _$rootAccessHash() => r'59f43852dbede9ebe3301b885d63cd0a3961126d';
 
-@ProviderFor(AuthorizedTunEnable)
-final authorizedTunEnableProvider = AuthorizedTunEnableProvider._();
+/// Written by `SetupAction` alone. Never saved, so the next launch tries TUN
+/// again.
 
-final class AuthorizedTunEnableProvider
-    extends $NotifierProvider<AuthorizedTunEnable, TunAuthorizationState> {
-  AuthorizedTunEnableProvider._()
+@ProviderFor(TunAuthorizationState)
+final tunAuthorizationStateProvider = TunAuthorizationStateProvider._();
+
+/// Written by `SetupAction` alone. Never saved, so the next launch tries TUN
+/// again.
+final class TunAuthorizationStateProvider
+    extends $NotifierProvider<TunAuthorizationState, TunAuthorization> {
+  /// Written by `SetupAction` alone. Never saved, so the next launch tries TUN
+  /// again.
+  TunAuthorizationStateProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'authorizedTunEnableProvider',
+        name: r'tunAuthorizationStateProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$authorizedTunEnableHash();
+  String debugGetCreateSourceHash() => _$tunAuthorizationStateHash();
 
   @$internal
   @override
-  AuthorizedTunEnable create() => AuthorizedTunEnable();
+  TunAuthorizationState create() => TunAuthorizationState();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(TunAuthorizationState value) {
+  Override overrideWithValue(TunAuthorization value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<TunAuthorizationState>(value),
+      providerOverride: $SyncValueProvider<TunAuthorization>(value),
     );
   }
 }
 
-String _$authorizedTunEnableHash() =>
-    r'75958aeb341f93a4573209f7bae5057936d9700a';
+String _$tunAuthorizationStateHash() =>
+    r'ff3ed1bc7edf1320ab1bafa56dcc5ef0469bdf08';
 
-abstract class _$AuthorizedTunEnable extends $Notifier<TunAuthorizationState> {
-  TunAuthorizationState build();
+/// Written by `SetupAction` alone. Never saved, so the next launch tries TUN
+/// again.
+
+abstract class _$TunAuthorizationState extends $Notifier<TunAuthorization> {
+  TunAuthorization build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<TunAuthorizationState, TunAuthorizationState>;
+    final ref = this.ref as $Ref<TunAuthorization, TunAuthorization>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<TunAuthorizationState, TunAuthorizationState>,
-              TunAuthorizationState,
+              AnyNotifier<TunAuthorization, TunAuthorization>,
+              TunAuthorization,
               Object?,
               Object?
             >;
@@ -181,52 +240,57 @@ abstract class _$AuthorizedTunEnable extends $Notifier<TunAuthorizationState> {
   }
 }
 
-@ProviderFor(UpdateDownloadState)
-final updateDownloadStateProvider = UpdateDownloadStateProvider._();
+/// Written by `UpdateAction` alone.
 
-final class UpdateDownloadStateProvider
-    extends $NotifierProvider<UpdateDownloadState, UpdateDownload?> {
-  UpdateDownloadStateProvider._()
+@ProviderFor(AppUpdateState)
+final appUpdateStateProvider = AppUpdateStateProvider._();
+
+/// Written by `UpdateAction` alone.
+final class AppUpdateStateProvider
+    extends $NotifierProvider<AppUpdateState, UpdateState> {
+  /// Written by `UpdateAction` alone.
+  AppUpdateStateProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'updateDownloadStateProvider',
+        name: r'appUpdateStateProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$updateDownloadStateHash();
+  String debugGetCreateSourceHash() => _$appUpdateStateHash();
 
   @$internal
   @override
-  UpdateDownloadState create() => UpdateDownloadState();
+  AppUpdateState create() => AppUpdateState();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(UpdateDownload? value) {
+  Override overrideWithValue(UpdateState value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<UpdateDownload?>(value),
+      providerOverride: $SyncValueProvider<UpdateState>(value),
     );
   }
 }
 
-String _$updateDownloadStateHash() =>
-    r'31a28cbffa1d4a3c35a478262ef61c10271048c9';
+String _$appUpdateStateHash() => r'9164a2f0c1bbdd16ac310de5d3521180f0a27345';
 
-abstract class _$UpdateDownloadState extends $Notifier<UpdateDownload?> {
-  UpdateDownload? build();
+/// Written by `UpdateAction` alone.
+
+abstract class _$AppUpdateState extends $Notifier<UpdateState> {
+  UpdateState build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<UpdateDownload?, UpdateDownload?>;
+    final ref = this.ref as $Ref<UpdateState, UpdateState>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<UpdateDownload?, UpdateDownload?>,
-              UpdateDownload?,
+              AnyNotifier<UpdateState, UpdateState>,
+              UpdateState,
               Object?,
               Object?
             >;
@@ -289,13 +353,223 @@ abstract class _$CoreCapabilitiesState extends $Notifier<CoreCapabilities> {
 
 /// The warnings of the config the Core last set up; they end with the Core.
 
+@ProviderFor(ConfigWarningsState)
+final configWarningsStateProvider = ConfigWarningsStateProvider._();
+
+/// The warnings of the config the Core last set up; they end with the Core.
+final class ConfigWarningsStateProvider
+    extends $NotifierProvider<ConfigWarningsState, List<ConfigWarning>> {
+  /// The warnings of the config the Core last set up; they end with the Core.
+  ConfigWarningsStateProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'configWarningsStateProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$configWarningsStateHash();
+
+  @$internal
+  @override
+  ConfigWarningsState create() => ConfigWarningsState();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<ConfigWarning> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<ConfigWarning>>(value),
+    );
+  }
+}
+
+String _$configWarningsStateHash() =>
+    r'c954a8794505785fafe8fc172442513f612fef30';
+
+/// The warnings of the config the Core last set up; they end with the Core.
+
+abstract class _$ConfigWarningsState extends $Notifier<List<ConfigWarning>> {
+  List<ConfigWarning> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<List<ConfigWarning>, List<ConfigWarning>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<List<ConfigWarning>, List<ConfigWarning>>,
+              List<ConfigWarning>,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+@ProviderFor(liveConfigWarnings)
+final liveConfigWarningsProvider = LiveConfigWarningsProvider._();
+
+final class LiveConfigWarningsProvider
+    extends
+        $FunctionalProvider<
+          List<ConfigWarning>,
+          List<ConfigWarning>,
+          List<ConfigWarning>
+        >
+    with $Provider<List<ConfigWarning>> {
+  LiveConfigWarningsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'liveConfigWarningsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$liveConfigWarningsHash();
+
+  @$internal
+  @override
+  $ProviderElement<List<ConfigWarning>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  List<ConfigWarning> create(Ref ref) {
+    return liveConfigWarnings(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<ConfigWarning> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<ConfigWarning>>(value),
+    );
+  }
+}
+
+String _$liveConfigWarningsHash() =>
+    r'52d85dcf6ac9acfb85a7c0b6df2e1259ced88a65';
+
+@ProviderFor(liveConfigWarningGroups)
+final liveConfigWarningGroupsProvider = LiveConfigWarningGroupsProvider._();
+
+final class LiveConfigWarningGroupsProvider
+    extends
+        $FunctionalProvider<
+          List<List<ConfigWarning>>,
+          List<List<ConfigWarning>>,
+          List<List<ConfigWarning>>
+        >
+    with $Provider<List<List<ConfigWarning>>> {
+  LiveConfigWarningGroupsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'liveConfigWarningGroupsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$liveConfigWarningGroupsHash();
+
+  @$internal
+  @override
+  $ProviderElement<List<List<ConfigWarning>>> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  List<List<ConfigWarning>> create(Ref ref) {
+    return liveConfigWarningGroups(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<List<ConfigWarning>> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<List<ConfigWarning>>>(value),
+    );
+  }
+}
+
+String _$liveConfigWarningGroupsHash() =>
+    r'd894e0431159c18090bd8edd330a8cd4b51ad844';
+
+/// What the last config built to be applied left out of its subscription.
+
+@ProviderFor(IgnoredInbounds)
+final ignoredInboundsProvider = IgnoredInboundsProvider._();
+
+/// What the last config built to be applied left out of its subscription.
+final class IgnoredInboundsProvider
+    extends $NotifierProvider<IgnoredInbounds, IgnoredInboundsNotice?> {
+  /// What the last config built to be applied left out of its subscription.
+  IgnoredInboundsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'ignoredInboundsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$ignoredInboundsHash();
+
+  @$internal
+  @override
+  IgnoredInbounds create() => IgnoredInbounds();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(IgnoredInboundsNotice? value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<IgnoredInboundsNotice?>(value),
+    );
+  }
+}
+
+String _$ignoredInboundsHash() => r'75ed0f0f08fd0516aca2c0bd2ad78e7908e9e686';
+
+/// What the last config built to be applied left out of its subscription.
+
+abstract class _$IgnoredInbounds extends $Notifier<IgnoredInboundsNotice?> {
+  IgnoredInboundsNotice? build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref =
+        this.ref as $Ref<IgnoredInboundsNotice?, IgnoredInboundsNotice?>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<IgnoredInboundsNotice?, IgnoredInboundsNotice?>,
+              IgnoredInboundsNotice?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
 @ProviderFor(CoreStopReason)
 final coreStopReasonProvider = CoreStopReasonProvider._();
 
-/// The warnings of the config the Core last set up; they end with the Core.
 final class CoreStopReasonProvider
     extends $NotifierProvider<CoreStopReason, String?> {
-  /// The warnings of the config the Core last set up; they end with the Core.
   CoreStopReasonProvider._()
     : super(
         from: null,
@@ -325,8 +599,6 @@ final class CoreStopReasonProvider
 
 String _$coreStopReasonHash() => r'ba8ddb362ef3e025c5f052a68e896a0e728f9458';
 
-/// The warnings of the config the Core last set up; they end with the Core.
-
 abstract class _$CoreStopReason extends $Notifier<String?> {
   String? build();
   @$mustCallSuper
@@ -338,6 +610,58 @@ abstract class _$CoreStopReason extends $Notifier<String?> {
             as $ClassProviderElement<
               AnyNotifier<String?, String?>,
               String?,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+@ProviderFor(ServiceFaults)
+final serviceFaultsProvider = ServiceFaultsProvider._();
+
+final class ServiceFaultsProvider
+    extends $NotifierProvider<ServiceFaults, List<ServiceFault>> {
+  ServiceFaultsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'serviceFaultsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$serviceFaultsHash();
+
+  @$internal
+  @override
+  ServiceFaults create() => ServiceFaults();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(List<ServiceFault> value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<List<ServiceFault>>(value),
+    );
+  }
+}
+
+String _$serviceFaultsHash() => r'f3bfde60557832a2b90a9143918291aec143e210';
+
+abstract class _$ServiceFaults extends $Notifier<List<ServiceFault>> {
+  List<ServiceFault> build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<List<ServiceFault>, List<ServiceFault>>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<List<ServiceFault>, List<ServiceFault>>,
+              List<ServiceFault>,
               Object?,
               Object?
             >;
@@ -428,7 +752,7 @@ final class RequestsProvider
   }
 }
 
-String _$requestsHash() => r'f212f4034a9e68265ef76296f78e0063b9a49c16';
+String _$requestsHash() => r'19edaedf2e0dbf433cf8f0aec8bc742488ccec71';
 
 abstract class _$Requests extends $Notifier<ConnectionLog> {
   ConnectionLog build();
@@ -480,7 +804,7 @@ final class DnsQueriesProvider
   }
 }
 
-String _$dnsQueriesHash() => r'b6073d067db4fd19cc5724c5b79ecff2b0909796';
+String _$dnsQueriesHash() => r'c8f5c67d9ffa9a1016726209da8ebbea4f4f1f70';
 
 abstract class _$DnsQueries extends $Notifier<FixedList<DnsQuery>> {
   FixedList<DnsQuery> build();
@@ -547,7 +871,7 @@ final class ActiveRulesProvider
   }
 }
 
-String _$activeRulesHash() => r'10d9b0ae5309d15ace7d97dea4630cb94e2de101';
+String _$activeRulesHash() => r'7ba36fee8b7aeb4507e63f09b39f97dd60743e5a';
 
 @ProviderFor(DnsQueryCount)
 final dnsQueryCountProvider = DnsQueryCountProvider._();
@@ -684,7 +1008,7 @@ final class ProvidersProvider
   }
 }
 
-String _$providersHash() => r'51d9bc898e1af8a7179c1c53145705b57d9a5996';
+String _$providersHash() => r'00e690026a1334858b52e5404c10aaaa69a1591e';
 
 abstract class _$Providers extends $Notifier<List<ExternalProvider>> {
   List<ExternalProvider> build();
@@ -1067,61 +1391,52 @@ abstract class _$RunTime extends $Notifier<int?> {
   }
 }
 
-/// What the running Android service was started with: it builds the tunnel
-/// once, so a later change waits for a restart.
+@ProviderFor(AndroidServiceView)
+final androidServiceViewProvider = AndroidServiceViewProvider._();
 
-@ProviderFor(RunningVpnOptions)
-final runningVpnOptionsProvider = RunningVpnOptionsProvider._();
-
-/// What the running Android service was started with: it builds the tunnel
-/// once, so a later change waits for a restart.
-final class RunningVpnOptionsProvider
-    extends $NotifierProvider<RunningVpnOptions, VpnOptions?> {
-  /// What the running Android service was started with: it builds the tunnel
-  /// once, so a later change waits for a restart.
-  RunningVpnOptionsProvider._()
+final class AndroidServiceViewProvider
+    extends $NotifierProvider<AndroidServiceView, ServiceView> {
+  AndroidServiceViewProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'runningVpnOptionsProvider',
+        name: r'androidServiceViewProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$runningVpnOptionsHash();
+  String debugGetCreateSourceHash() => _$androidServiceViewHash();
 
   @$internal
   @override
-  RunningVpnOptions create() => RunningVpnOptions();
+  AndroidServiceView create() => AndroidServiceView();
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(VpnOptions? value) {
+  Override overrideWithValue(ServiceView value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<VpnOptions?>(value),
+      providerOverride: $SyncValueProvider<ServiceView>(value),
     );
   }
 }
 
-String _$runningVpnOptionsHash() => r'9025007c52157af09895d6e0b3ab3c1f0fa801ca';
+String _$androidServiceViewHash() =>
+    r'3a86ede9a6c4de52f354ec948b2d95e7f646d613';
 
-/// What the running Android service was started with: it builds the tunnel
-/// once, so a later change waits for a restart.
-
-abstract class _$RunningVpnOptions extends $Notifier<VpnOptions?> {
-  VpnOptions? build();
+abstract class _$AndroidServiceView extends $Notifier<ServiceView> {
+  ServiceView build();
   @$mustCallSuper
   @override
   WhenComplete runBuild() {
-    final ref = this.ref as $Ref<VpnOptions?, VpnOptions?>;
+    final ref = this.ref as $Ref<ServiceView, ServiceView>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<VpnOptions?, VpnOptions?>,
-              VpnOptions?,
+              AnyNotifier<ServiceView, ServiceView>,
+              ServiceView,
               Object?,
               Object?
             >;
@@ -1814,7 +2129,7 @@ final class DelayDataSourceProvider
   }
 }
 
-String _$delayDataSourceHash() => r'0d0fb2faccb3ce4539ce683b1a2bc4dcb8c8f3c0';
+String _$delayDataSourceHash() => r'20978faefa914af4ddfdbf5811d188aa3c90d7bd';
 
 abstract class _$DelayDataSource extends $Notifier<DelayMap> {
   DelayMap build();
@@ -1866,7 +2181,7 @@ final class PendingDelayTestsProvider
   }
 }
 
-String _$pendingDelayTestsHash() => r'e1e306c07e3ee017fe87ffd2f93884418b6caa03';
+String _$pendingDelayTestsHash() => r'9ff9f7f77eef1a9c0700a63f9d27839097b7441c';
 
 abstract class _$PendingDelayTests
     extends $Notifier<Map<String, DelayTestPhase>> {
@@ -2149,6 +2464,68 @@ abstract class _$CoreStatus extends $Notifier<CoreStatus> {
             as $ClassProviderElement<
               AnyNotifier<CoreStatus, CoreStatus>,
               CoreStatus,
+              Object?,
+              Object?
+            >;
+    return element.handleCreate(ref, build);
+  }
+}
+
+/// How many Core sessions have ended; each session numbers its connections
+/// and requests from one again.
+
+@ProviderFor(EndedCoreSessions)
+final endedCoreSessionsProvider = EndedCoreSessionsProvider._();
+
+/// How many Core sessions have ended; each session numbers its connections
+/// and requests from one again.
+final class EndedCoreSessionsProvider
+    extends $NotifierProvider<EndedCoreSessions, int> {
+  /// How many Core sessions have ended; each session numbers its connections
+  /// and requests from one again.
+  EndedCoreSessionsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'endedCoreSessionsProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$endedCoreSessionsHash();
+
+  @$internal
+  @override
+  EndedCoreSessions create() => EndedCoreSessions();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(int value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<int>(value),
+    );
+  }
+}
+
+String _$endedCoreSessionsHash() => r'9ed0ed2637ff67eb6bd048482c2dc6b4c91256f7';
+
+/// How many Core sessions have ended; each session numbers its connections
+/// and requests from one again.
+
+abstract class _$EndedCoreSessions extends $Notifier<int> {
+  int build();
+  @$mustCallSuper
+  @override
+  WhenComplete runBuild() {
+    final ref = this.ref as $Ref<int, int>;
+    final element =
+        ref.element
+            as $ClassProviderElement<
+              AnyNotifier<int, int>,
+              int,
               Object?,
               Object?
             >;
@@ -2461,7 +2838,7 @@ final class UpdatingKeysProvider
   }
 }
 
-String _$updatingKeysHash() => r'db5de1510c55c26685ac3055f199535e7eba42c3';
+String _$updatingKeysHash() => r'769efeeb19d477dfa51023964b286edac195c2ec';
 
 abstract class _$UpdatingKeys extends $Notifier<Set<String>> {
   Set<String> build();

@@ -6,6 +6,7 @@ import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
+import 'package:fl_clash/views/profiles/custom/member_picker.dart';
 import 'package:fl_clash/views/profiles/custom/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
@@ -36,16 +37,16 @@ class _TestProfileRules extends ProfileRules {
   Stream<List<Rule>> build(int profileId) => Stream.value(rules);
 }
 
+const _cn = ClashProvider(
+  id: 1,
+  label: 'cn',
+  url: 'https://example.com/cn.yaml',
+  behavior: RuleProviderBehavior.domain,
+);
+
 class _TestClashProviders extends ClashProviders {
   @override
-  Stream<List<ClashProvider>> build() => Stream.value(const [
-    ClashProvider(
-      id: 1,
-      label: 'cn',
-      url: 'https://example.com/cn.yaml',
-      behavior: RuleProviderBehavior.domain,
-    ),
-  ]);
+  Stream<List<ClashProvider>> build() => Stream.value(const [_cn]);
 }
 
 class _TestCustomProxies extends CustomProxies {
@@ -154,6 +155,52 @@ void main() {
     expect(find.byType(InfoMessageButton), findsNWidgets(2));
   });
 
+  testWidgets('builds only the providers in view', (tester) async {
+    await pumpView(
+      tester,
+      rules: [
+        for (var i = 0; i < 60; i++)
+          Rule.parse('RULE-SET,set-$i,DIRECT', id: i + 1),
+      ],
+    );
+
+    expect(find.text('set-0'), findsOneWidget);
+    expect(find.text('set-59', skipOffstage: false), findsNothing);
+  });
+
+  testWidgets('a rule set scrolled back to shows when its file changed at '
+      'once', (tester) async {
+    final cached = await tester.runAsync(() async {
+      return File(await _cn.path).create(recursive: true);
+    });
+    addTearDown(() => cached?.deleteSync());
+    await pumpView(
+      tester,
+      rules: [
+        Rule.parse('RULE-SET,cn,DIRECT', id: 1),
+        for (var i = 1; i < 60; i++)
+          Rule.parse('RULE-SET,set-$i,DIRECT', id: i + 1),
+      ],
+    );
+    for (var step = 0; step < 5; step++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    expect(find.byType(LastUpdateTimeText), findsOneWidget);
+    final scrollable = find.byType(Scrollable).first;
+
+    await tester.drag(scrollable, const Offset(0, -3000));
+    await tester.pump();
+    expect(find.text('cn'), findsNothing);
+    await tester.drag(scrollable, const Offset(0, 3000));
+    await tester.pump();
+
+    expect(find.text('cn'), findsOneWidget);
+    expect(find.byType(LastUpdateTimeText), findsOneWidget);
+  });
+
   testWidgets('marks no provider missing until the profile data loads', (
     tester,
   ) async {
@@ -259,6 +306,20 @@ void main() {
     }
     await tester.pageBack();
     await tester.pumpAndSettle();
+    for (final (title, partOfName) in [
+      (l.expectedStatus, false),
+      (l.additionalPrefix, true),
+      (l.additionalSuffix, true),
+    ]) {
+      final input = tester.widget<EditableText>(
+        find.descendant(
+          of: find.widgetWithText(FormRow, title),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(input.autocorrect, partOfName, reason: title);
+      expect(input.enableIMEPersonalizedLearning, partOfName, reason: title);
+    }
     await tester.tap(find.widgetWithText(TextButton, l.save));
     await tester.pumpAndSettle();
 
@@ -339,11 +400,7 @@ void main() {
       ),
     );
     final l = currentAppLocalizations;
-    final picker = find.byWidgetPredicate(
-      (widget) =>
-          widget.runtimeType.toString() ==
-          '_MemberPicker<ProxyProviderOptions>',
-    );
+    final picker = find.byType(MemberPicker<ProxyProviderOptions>);
 
     await tester.tap(find.byTooltip(l.edit));
     await tester.pumpAndSettle();

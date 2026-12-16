@@ -9,4 +9,10 @@ class FlClashApplication : Application() {
         super.attachBaseContext(base)
         GlobalState.init(this)
     }
+
+    override fun onCreate() {
+        super.onCreate()
+        // Upstream UsageCollector/UsageDatabase is replaced by our Concord
+        // traffic_stats store, so skip the 60s background JNI wakeup loop.
+    }
 }

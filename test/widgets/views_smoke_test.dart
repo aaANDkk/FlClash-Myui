@@ -50,7 +50,7 @@ void main() {
     'proxies': const ProxiesView(),
     'profiles': const ProfilesView(),
     'requests': const RequestsView(),
-    'dns queries': const RequestsView(segment: RequestsSegment.dns),
+    'dns queries': const RequestsView(entry: RequestsEntry.dns),
     'resources': const ResourcesView(),
     'logs': const LogsView(),
     'tools': const ToolsView(),
@@ -164,7 +164,7 @@ void main() {
   testWidgets('tools opens the logs without rebuilding for each log', (
     tester,
   ) async {
-    const window = Size(1400, 1000);
+    const window = Size(390, 844);
     tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);

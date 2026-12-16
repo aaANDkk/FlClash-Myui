@@ -127,13 +127,16 @@ void main() {
     },
   );
 
-  DAVTransport partialTransport(String contentRange) {
+  DAVTransport partialTransport(
+    String contentRange, [
+    List<String> repeated = const [],
+  ]) {
     final adapter = _ScriptedAdapter(
       (options) => ResponseBody.fromBytes(
         [1, 2, 3, 4],
         206,
         headers: {
-          'content-range': [contentRange],
+          'content-range': [contentRange, ...repeated],
         },
       ),
     );
@@ -155,6 +158,46 @@ void main() {
     final bytes = await partialTransport('Bytes 0-3/4').get('backup.zip');
 
     expect(bytes, [1, 2, 3, 4]);
+  });
+
+  test('a 206 with conflicting Content-Range lines fails', () async {
+    await expectLater(
+      partialTransport('bytes 0-3/4', ['bytes 0-1/4']).get('backup.zip'),
+      throwsA(isA<DAVException>()),
+    );
+  });
+
+  test('a redirect with a repeated Location is not followed', () async {
+    final adapter = _ScriptedAdapter((options) {
+      if (options.uri.path == '/base/backup.zip') {
+        return ResponseBody.fromString(
+          '',
+          307,
+          headers: {
+            'location': [
+              'http://origin.example/first',
+              'http://origin.example/second',
+            ],
+          },
+        );
+      }
+      return ResponseBody.fromString('', 204);
+    });
+    final transport = DAVTransport(
+      uri: 'http://origin.example/base',
+      user: 'user',
+      password: 'pass',
+      dio: _dioWith(adapter),
+    );
+
+    await expectLater(
+      transport.put('backup.zip', [1, 2, 3, 4]),
+      throwsA(
+        isA<DAVException>().having((e) => e.statusCode, 'statusCode', 307),
+      ),
+    );
+
+    expect(adapter.requests, hasLength(1));
   });
 
   test('a 206 that covers only part of the object fails', () async {

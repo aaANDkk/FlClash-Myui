@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/api/core_api.dart';
+import 'package:fl_clash/core/api/mapping.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:prism_ui/prism_ui.dart';
@@ -16,12 +18,21 @@ T roundTrip<T>(
   return fromJson(decoded);
 }
 
+ConfigPatch _patchOf(
+  PatchClashConfig config, [
+  CoreOptions options = const CoreOptions(testUrl: ''),
+]) => configPatchOf(
+  config,
+  authentication: const [],
+  hostCredential: 'host:secret',
+  options: options,
+);
+
 void main() {
   group('GeoResource JSON', () {
     test('exposes mihomo raw config keys', () {
       expect(GeoResource.MMDB.configKey, 'mmdb');
       expect(GeoResource.ASN.configKey, 'asn');
-      expect(GeoResource.GEOIP.configKey, 'geoip');
       expect(GeoResource.GEOSITE.configKey, 'geosite');
     });
 
@@ -30,7 +41,6 @@ void main() {
         'geox-url': {
           'mmdb': 'https://example.com/mmdb',
           'asn': 'https://example.com/asn.mmdb',
-          'geoip': 'https://example.com/geoip.dat',
           'geosite': 'https://example.com/geosite.dat',
         },
       });
@@ -38,23 +48,30 @@ void main() {
       expect(config.geoXUrl, {
         GeoResource.MMDB: 'https://example.com/mmdb',
         GeoResource.ASN: 'https://example.com/asn.mmdb',
-        GeoResource.GEOIP: 'https://example.com/geoip.dat',
         GeoResource.GEOSITE: 'https://example.com/geosite.dat',
       });
     });
 
     test('parses hyphenated GeoResource keys from config JSON', () {
       final config = PatchClashConfig.fromJson({
-        'geox-url': {
-          'geo-ip': 'https://example.com/legacy-geoip.dat',
-          'geo-site': 'https://example.com/legacy-geosite.dat',
-        },
+        'geox-url': {'geo-site': 'https://example.com/legacy-geosite.dat'},
       });
 
       expect(config.geoXUrl, {
-        GeoResource.GEOIP: 'https://example.com/legacy-geoip.dat',
         GeoResource.GEOSITE: 'https://example.com/legacy-geosite.dat',
       });
+    });
+
+    test('drops the GeoIP.dat urls saved configs still hold', () {
+      final config = PatchClashConfig.fromJson({
+        'geox-url': {
+          'geoip': 'https://example.com/geoip.dat',
+          'geo-ip': 'https://example.com/legacy-geoip.dat',
+          'mmdb': 'https://example.com/mmdb',
+        },
+      });
+
+      expect(config.geoXUrl, {GeoResource.MMDB: 'https://example.com/mmdb'});
     });
 
     test('GeoXUrl defaults use GeoResource keys', () {
@@ -63,10 +80,10 @@ void main() {
 
     test('PatchClashConfig serializes geoXUrl map with lowercase keys', () {
       final json = const PatchClashConfig(
-        geoXUrl: {GeoResource.GEOIP: 'https://example.com/geoip.dat'},
+        geoXUrl: {GeoResource.GEOSITE: 'https://example.com/geosite.dat'},
       ).toJson();
 
-      expect(json['geox-url'], {'geoip': 'https://example.com/geoip.dat'});
+      expect(json['geox-url'], {'geosite': 'https://example.com/geosite.dat'});
     });
 
     test('converts geoXUrl map to raw config map', () {
@@ -89,42 +106,67 @@ void main() {
       expect(config.geoXUrl, {GeoResource.MMDB: 'https://example.com/mmdb'});
     });
 
-    test('toUpdateParams sends geoXUrl to the Core under geox-url', () {
-      final params =
-          const PatchClashConfig(
-            geoXUrl: {
-              GeoResource.MMDB: 'https://example.com/geoip.metadb',
-              GeoResource.GEOSITE: 'https://example.com/geosite.dat',
-            },
-          ).toUpdateParams(
-            authentication: const [],
-            options: const CoreOptions(testUrl: ''),
-          );
-
-      final json = jsonDecode(jsonEncode(params)) as Map<String, Object?>;
-      expect(json['geox-url'], {
+    test('configPatchOf sends geoXUrl to the Core under geoxUrl', () {
+      final json = _patchOf(
+        const PatchClashConfig(
+          geoXUrl: {
+            GeoResource.MMDB: 'https://example.com/geoip.metadb',
+            GeoResource.GEOSITE: 'https://example.com/geosite.dat',
+          },
+        ),
+      ).toJson();
+      expect(json['geoxUrl'], {
         'mmdb': 'https://example.com/geoip.metadb',
         'geosite': 'https://example.com/geosite.dat',
       });
     });
 
-    test('toUpdateParams sends the Core options under options', () {
-      final params = const PatchClashConfig().toUpdateParams(
-        authentication: const [],
-        options: const CoreOptions(
+    test('configPatchOf lets other sites reach the controller unless the '
+        'user turns it off, and sends the refusal too', () {
+      expect(
+        _patchOf(const PatchClashConfig()).toJson()['externalControllerCors'],
+        {
+          'allowOrigins': ['*'],
+          'allowPrivateNetwork': true,
+        },
+      );
+      expect(
+        _patchOf(
+          const PatchClashConfig(externalControllerCors: false),
+        ).toJson()['externalControllerCors'],
+        {'allowOrigins': <String>[], 'allowPrivateNetwork': false},
+      );
+    });
+
+    test('configPatchOf keeps the controller closed without a secret', () {
+      String? controllerOf(String secret) =>
+          _patchOf(
+                PatchClashConfig(
+                  externalController: ExternalControllerStatus.open,
+                  secret: secret,
+                ),
+              ).toJson()['externalController']
+              as String?;
+
+      expect(controllerOf(''), ExternalControllerStatus.close.value);
+      expect(controllerOf('token'), ExternalControllerStatus.open.value);
+    });
+
+    test('configPatchOf sends the Core options under options', () {
+      final json = _patchOf(
+        const PatchClashConfig(),
+        const CoreOptions(
           testUrl: 'http://t',
           skipCertVerify: true,
           delayTestTimeout: 5000,
           mitmCapture: true,
         ),
-      );
-
-      final json = jsonDecode(jsonEncode(params)) as Map<String, Object?>;
+      ).toJson();
       expect(json['options'], {
-        'test-url': 'http://t',
-        'skip-cert-verify': true,
-        'delay-test-timeout': 5000,
-        'mitm-capture': true,
+        'testUrl': 'http://t',
+        'skipCertVerify': true,
+        'delayTestTimeout': 5000,
+        'mitmCapture': true,
       });
       expect(json, isNot(contains('mitm')));
     });
@@ -172,6 +214,26 @@ void main() {
       ]);
     });
 
+    test('the usage of today is a card of its own, added only by hand', () {
+      for (final defaults in [
+        defaultDashboardWidgets,
+        androidDefaultDashboardWidgets,
+      ]) {
+        expect(defaults, isNot(contains(DashboardWidget.usageToday)));
+      }
+      final restored = AppSettingProps.fromJson({
+        'dashboardWidgets': ['currentOutbound', 'usageToday'],
+      });
+      expect(restored.dashboardWidgets, [
+        DashboardWidget.currentOutbound,
+        DashboardWidget.usageToday,
+      ]);
+      expect(restored.toJson()['dashboardWidgets'], [
+        'currentOutbound',
+        'usageToday',
+      ]);
+    });
+
     test('the traffic usage card folds into the network speed one', () {
       final restored = AppSettingProps.fromJson({
         'dashboardWidgets': ['currentOutbound', 'trafficUsage', 'profiles'],
@@ -204,6 +266,104 @@ void main() {
         ],
       });
       expect(restored.dashboardWidgets, defaultDashboardWidgets);
+    });
+
+    test('the cells of the wide grid are always four different cards a cell '
+        'can hold', () {
+      expect(
+        AppSettingProps.fromJson({}).dashboardSlots,
+        defaultDashboardSlots,
+      );
+      final restored = AppSettingProps.fromJson({
+        'dashboardSlots': [
+          'usageToday',
+          'usageToday',
+          'proxyGroups',
+          'nonsense',
+          'memoryInfo',
+        ],
+      });
+      expect(restored.dashboardSlots, [
+        DashboardWidget.usageToday,
+        DashboardWidget.memoryInfo,
+        DashboardWidget.intranetIp,
+        DashboardWidget.profiles,
+      ]);
+      expect(
+        roundTrip(restored.toJson, AppSettingProps.fromJson).dashboardSlots,
+        restored.dashboardSlots,
+      );
+    });
+
+    test(
+      'the desktop memory card defaults to breakdown and remembers trend',
+      () {
+        expect(AppSettingProps.fromJson({}).memoryTrend, isFalse);
+        final saved = roundTrip(
+          const AppSettingProps(memoryTrend: true).toJson,
+          AppSettingProps.fromJson,
+        );
+        expect(saved.memoryTrend, isTrue);
+      },
+    );
+
+    test('the status card keeps its style and its exit address choice, and a '
+        'style this version does not know falls back to the default one', () {
+      final defaults = AppSettingProps.fromJson({});
+      expect(defaults.statusCardStyle, StatusCardStyle.bloom);
+      expect(defaults.statusCardExitAddress, isTrue);
+      final restored = roundTrip(
+        const AppSettingProps(
+          statusCardStyle: StatusCardStyle.classic,
+          statusCardExitAddress: false,
+        ).toJson,
+        AppSettingProps.fromJson,
+      );
+      expect(restored.statusCardStyle, StatusCardStyle.classic);
+      expect(restored.statusCardExitAddress, isFalse);
+      final salvaged = AppSettingProps.safeFromJson({
+        'statusCardStyle': 'nonsense',
+        'hideIp': true,
+      });
+      expect(salvaged.statusCardStyle, StatusCardStyle.bloom);
+      expect(salvaged.hideIp, isTrue);
+    });
+
+    test('the requests page keeps what was picked on it, and an older config '
+        'opens it as before', () {
+      expect(
+        AppSettingProps.fromJson({}).requestsView,
+        const RequestsViewProps(),
+      );
+      const view = RequestsViewProps(
+        segment: RequestsSegment.dns,
+        filters: {
+          RequestsSegment.connections: RecordFilterProps(
+            status: 'active',
+            order: ConnectionOrder.speed,
+            conditions: [
+              ConditionProps(
+                field: 'host',
+                value: 'ads',
+                excludes: true,
+                match: ConditionMatch.equals,
+              ),
+            ],
+            facets: [FacetProps(kind: RecordFacetKind.app, value: 'curl')],
+          ),
+        },
+      );
+      final restored = roundTrip(
+        const AppSettingProps(requestsView: view).toJson,
+        AppSettingProps.fromJson,
+      );
+      expect(restored.requestsView, view);
+      final salvaged = AppSettingProps.safeFromJson({
+        'requestsView': {'segment': 'nonsense'},
+        'hideIp': true,
+      });
+      expect(salvaged.requestsView.segment, RequestsSegment.connections);
+      expect(salvaged.hideIp, isTrue);
     });
 
     test('an old dashboard emptied of cards keeps only the current '
@@ -506,39 +666,20 @@ void main() {
         expect(trusted, isNot(contains('decrypt-untrusted')));
       });
 
-      test('bounds what decryption holds with the keys the Core reads', () {
-        final limits =
-            defaultMitm.coreJson(const MitmRules())['limits']
-                as Map<String, Object?>;
-
-        expect(limits['max-body-size'], 4 << 20);
+      test('leaves every limit to the Core until the user picks one', () {
         expect(
-          {
-            'max-body-size',
-            'body-buffer',
-            'certificate-cache',
-            'max-sessions',
-            'script-concurrency',
-            'script-memory',
-            'capture-entries',
-            'capture-bytes',
-          }.containsAll(limits.keys),
-          isTrue,
+          defaultMitm.coreJson(const MitmRules()),
+          isNot(contains('limits')),
         );
       });
 
-      test('the capture limit reaches the Core among the limits', () {
+      test('sends the capture limit the user picked, and no other', () {
         final json = const Mitm(
           captureEntries: 5000,
         ).coreJson(const MitmRules());
 
         expect(json, isNot(contains('capture-entries')));
-        expect((json['limits'] as Map)['capture-entries'], 5000);
-        expect(
-          (defaultMitm.coreJson(const MitmRules())['limits']
-              as Map)['capture-entries'],
-          2000,
-        );
+        expect(json['limits'], {'capture-entries': 5000});
       });
 
       test('decrypts with any CA for the LAN', () {
@@ -595,6 +736,50 @@ void main() {
     });
   });
 
+  group('Tailscale default hostname', () {
+    const enabled = Tailscale(enable: true);
+
+    Future<Object?> sentFor(
+      List<String> names, [
+      Tailscale base = enabled,
+    ]) async {
+      final tailscale = await base.withDefaultHostname(
+        () async => defaultTailscaleHostname(names),
+      );
+      return tailscale.coreJson()['hostname'];
+    }
+
+    test('sanitizes the device name as tailscale does', () async {
+      expect(
+        await sentFor(["John's Mi_11.Pro", 'M2011K2C']),
+        'johns-mi-11-pro',
+      );
+      expect(await sentFor(['(Pixel 8) ']), 'pixel-8');
+      expect(await sentFor(['我的 Xiaomi 11']), 'xiaomi-11');
+      expect(await sentFor(['${'a' * 62} b']), 'a' * 62);
+      expect(await sentFor(['b' * 80]), 'b' * 63);
+    });
+
+    test('takes the model when the device name leaves no letter', () async {
+      expect(await sentFor(['我的手机', 'M2011K2C']), 'm2011k2c');
+      expect(await sentFor(['小米11', 'M2011K2C']), 'm2011k2c');
+      expect(await sentFor(['', 'Pixel 8']), 'pixel-8');
+      expect(await sentFor(['手机', '']), isNull);
+      expect(await sentFor([]), isNull);
+    });
+
+    test('keeps the name the user entered', () async {
+      const named = Tailscale(enable: true, hostname: 'My_Laptop');
+      expect(await sentFor(['Pixel 8'], named), 'My_Laptop');
+    });
+
+    test('asks for no name while off', () async {
+      Future<String> unexpected() => throw StateError('asked');
+      const off = Tailscale();
+      expect(await off.withDefaultHostname(unexpected), off);
+    });
+  });
+
   group('PatchClashConfig JSON round-trip', () {
     test('defaults match Clash patch defaults', () {
       const config = PatchClashConfig();
@@ -603,7 +788,6 @@ void main() {
       expect(config.allowLan, false);
       expect(config.mode, Mode.rule);
       expect(config.externalController, ExternalControllerStatus.close);
-      expect(config.geodataLoader, GeodataLoader.memconservative);
       expect(config.interfaceNameMode, InterfaceNameMode.clear);
       expect(config.interfaceName, '');
       expect(config.geoAutoUpdate, isTrue);
@@ -624,22 +808,6 @@ void main() {
       },
     );
 
-    test(
-      'live update params default geo auto-update on and preserve false',
-      () {
-        final params = const PatchClashConfig().toUpdateParams(
-          authentication: const [],
-          options: const CoreOptions(testUrl: ''),
-        );
-        final json = jsonDecode(jsonEncode(params)) as Map<String, Object?>;
-        expect(json.remove('geo-auto-update'), isTrue);
-        expect(UpdateParams.fromJson(json).geoAutoUpdate, isTrue);
-        expect(UpdateParams.fromJson(json).geoUpdateInterval, 24);
-        json['geo-auto-update'] = false;
-        expect(UpdateParams.fromJson(json).geoAutoUpdate, isFalse);
-      },
-    );
-
     test('custom values survive round-trip', () {
       const config = PatchClashConfig(
         mixedPort: 7890,
@@ -647,7 +815,6 @@ void main() {
         mode: Mode.rule,
         logLevel: LogLevel.debug,
         externalController: ExternalControllerStatus.open,
-        geodataLoader: GeodataLoader.memconservative,
         interfaceNameMode: InterfaceNameMode.custom,
         interfaceName: 'eth0',
       );
@@ -662,7 +829,6 @@ void main() {
       expect(restored.mode, Mode.rule);
       expect(restored.logLevel, LogLevel.debug);
       expect(restored.externalController, ExternalControllerStatus.open);
-      expect(restored.geodataLoader, GeodataLoader.memconservative);
       expect(restored.interfaceNameMode, InterfaceNameMode.custom);
       expect(restored.interfaceName, 'eth0');
     });
@@ -771,16 +937,11 @@ void main() {
       },
     );
 
-    test('reaches the Core through the update params', () {
-      final params = open
-          .copyWith(secret: 'abc')
-          .toUpdateParams(
-            authentication: const [],
-            options: const CoreOptions(testUrl: ''),
-          );
+    test('reaches the Core through the config patch', () {
+      final patch = _patchOf(open.copyWith(secret: 'abc'));
 
-      expect(params.secret, 'abc');
-      expect(params.toJson()['secret'], 'abc');
+      expect(patch.host?.secret, 'abc');
+      expect(patch.toJson()['secret'], 'abc');
     });
   });
 
@@ -802,7 +963,6 @@ void main() {
         GeneralOverrideKey.unifiedDelay,
         GeneralOverrideKey.tcpConcurrent,
         GeneralOverrideKey.ipv6,
-        GeneralOverrideKey.geodataLoader,
       });
       expect(config.tcpConcurrent, false);
       expect(config.ipv6, false);
@@ -818,22 +978,36 @@ void main() {
       expect(config.generalOverrideKeys, {GeneralOverrideKey.unifiedDelay});
     });
 
-    test('only picked keys reach the Core live', () {
-      final json = defaultClashConfig
-          .copyWith(
-            ipv6: true,
-            tcpConcurrent: false,
-            generalOverrideKeys: {GeneralOverrideKey.ipv6},
-          )
-          .toUpdateParams(
-            authentication: const [],
-            options: const CoreOptions(testUrl: ''),
-          )
-          .toJson();
+    test('the Go core settings a saved config carries are dropped', () {
+      final config = PatchClashConfig.fromJson({
+        ...savedBefore({'geodata-loader': 'standard'}),
+        'general-override-keys': ['geodata-loader', 'ipv6'],
+        'tun': {'enable': true, 'stack': 'gvisor', 'mtu': 1400},
+        'tun-override': {'gso': true, 'mtu': 1400},
+        'tun-override-keys': ['gso', 'mtu'],
+      });
 
-      expect(json['ipv6'], true);
-      expect(json['tcp-concurrent'], isNull);
-      expect(json['unified-delay'], isNull);
+      expect(config.generalOverrideKeys, {GeneralOverrideKey.ipv6});
+      expect(config.tunOverrideKeys, {TunOverrideKey.mtu});
+      expect(config.tun.enable, isTrue);
+      expect(config.tunOverride.mtu, 1400);
+      expect(config.toJson(), isNot(contains('geodata-loader')));
+      expect(config.tun.toJson(), isNot(contains('stack')));
+      expect(config.tunOverride.toJson(), isNot(contains('gso')));
+    });
+
+    test('only picked keys reach the Core live', () {
+      final patch = _patchOf(
+        defaultClashConfig.copyWith(
+          ipv6: true,
+          tcpConcurrent: false,
+          generalOverrideKeys: {GeneralOverrideKey.ipv6},
+        ),
+      ).toJson();
+
+      expect(patch['ipv6'], true);
+      expect(patch['tcpConcurrent'], isNull);
+      expect(patch['unifiedDelay'], isNull);
     });
 
     test('picking a key reloads the profile', () {
@@ -846,14 +1020,9 @@ void main() {
   });
 
   group('PatchClashConfig.setupOnly', () {
-    UpdateParams liveParams(PatchClashConfig config) => config.toUpdateParams(
-      authentication: const [],
-      options: const CoreOptions(testUrl: ''),
-    );
-
     test('drops every field the update params patch live', () {
       final live = defaultClashConfig.copyWith(
-        tun: const Tun(enable: true, stack: TunStack.gvisor, mtu: 1500),
+        tun: const Tun(enable: true, mtu: 1500),
         mixedPort: 8899,
         allowLan: true,
         findProcessMode: FindProcessMode.always,
@@ -863,6 +1032,7 @@ void main() {
         tcpConcurrent: false,
         externalController: ExternalControllerStatus.open,
         secret: 'secret',
+        externalControllerCors: false,
         unifiedDelay: false,
         geoAutoUpdate: false,
         geoUpdateInterval: 6,
@@ -871,9 +1041,16 @@ void main() {
       );
 
       final defaults = defaultClashConfig.toJson();
-      final liveKeys = liveParams(
-        defaultClashConfig,
-      ).toJson().keys.where(defaults.containsKey);
+      final liveKeys = _patchOf(defaultClashConfig)
+          .toJson()
+          .keys
+          .map(
+            (key) => key.replaceAllMapped(
+              RegExp('[A-Z]'),
+              (match) => '-${match[0]!.toLowerCase()}',
+            ),
+          )
+          .where(defaults.containsKey);
       expect(liveKeys, isNotEmpty);
       for (final key in liveKeys) {
         expect(live.toJson()[key], isNot(defaults[key]), reason: key);
@@ -892,12 +1069,13 @@ void main() {
         defaultClashConfig.copyWith(globalUa: 'ua'),
         defaultClashConfig.copyWith(hosts: const {'a.test': '1.1.1.1'}),
         defaultClashConfig.copyWith(dns: defaultDns.copyWith(ipv6: true)),
-        defaultClashConfig.copyWith(tunOverrideKeys: {TunOverrideKey.gso}),
-        defaultClashConfig.copyWith(geodataLoader: GeodataLoader.standard),
+        defaultClashConfig.copyWith(
+          tunOverrideKeys: {TunOverrideKey.strictRoute},
+        ),
       ];
 
       for (final config in setupOnlyChanges) {
-        expect(liveParams(config), liveParams(defaultClashConfig));
+        expect(_patchOf(config), _patchOf(defaultClashConfig));
         expect(config.setupOnly, isNot(defaultClashConfig.setupOnly));
       }
     });
@@ -1077,6 +1255,16 @@ void main() {
         rejectList: ['app3', 'app4'],
       );
       expect(props.currentList, ['app3', 'app4']);
+    });
+  });
+
+  group('VpnProps', () {
+    test('a save from a build with root mode still loads its VPN settings', () {
+      final config = Config.fromJson({
+        'vpnProps': {'rootTun': true, 'dnsHijacking': true, 'ipv6': true},
+      });
+
+      expect(config.vpnProps, const VpnProps(dnsHijacking: true, ipv6: true));
     });
   });
 
@@ -1274,7 +1462,6 @@ void main() {
       expect(config.patchClashConfig.mixedPort, 7891);
       expect(config.patchClashConfig.mode, Mode.rule);
       expect(config.patchClashConfig.tun.enable, true);
-      expect(config.patchClashConfig.tun.stack, TunStack.mips);
       expect(config.hotKeyActions, [
         const HotKeyAction(action: HotAction.mode, key: 1),
       ]);
@@ -1412,6 +1599,18 @@ void main() {
 
       expect(balanced['strategy'], 'round-robin');
       expect(balanced.containsKey('tolerance'), isFalse);
+    });
+
+    test('emits policy-priority only on a smart group and reads it back', () {
+      final weighted = group.copyWith(policyPriority: 'HK:1.5;US:0.8');
+      final smart = weighted.copyWith(type: GroupType.Smart);
+
+      expect(weighted.definition.containsKey('policy-priority'), isFalse);
+      expect(
+        smart.definition,
+        containsPair('policy-priority', 'HK:1.5;US:0.8'),
+      );
+      expect(smart.withDefinitionYaml(smart.definitionYaml), smart);
     });
 
     test('emits the options mihomo reads for one type only on that type', () {

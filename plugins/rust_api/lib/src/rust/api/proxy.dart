@@ -6,6 +6,9 @@
 import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`
+
+/// False on Linux, where the app runs the `plan_*` commands instead.
 Future<bool> startSystemProxy({
   required int port,
   required List<String> bypassDomain,
@@ -18,3 +21,40 @@ Future<bool> startSystemProxy({
 
 Future<bool> stopSystemProxy() =>
     RustLib.instance.api.crateApiProxyStopSystemProxy();
+
+Future<List<ProxyCommand>?> planStartSystemProxy({
+  required int port,
+  required List<String> bypassDomain,
+  String? pacScript,
+}) => RustLib.instance.api.crateApiProxyPlanStartSystemProxy(
+  port: port,
+  bypassDomain: bypassDomain,
+  pacScript: pacScript,
+);
+
+Future<List<ProxyCommand>?> planStopSystemProxy() =>
+    RustLib.instance.api.crateApiProxyPlanStopSystemProxy();
+
+class ProxyCommand {
+  final String program;
+  final List<String> args;
+  final bool optional;
+
+  const ProxyCommand({
+    required this.program,
+    required this.args,
+    required this.optional,
+  });
+
+  @override
+  int get hashCode => program.hashCode ^ args.hashCode ^ optional.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ProxyCommand &&
+          runtimeType == other.runtimeType &&
+          program == other.program &&
+          args == other.args &&
+          optional == other.optional;
+}

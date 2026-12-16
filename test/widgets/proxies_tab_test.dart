@@ -1,9 +1,15 @@
+import 'dart:async';
 import 'dart:math';
+import 'dart:ui' as ui;
 
+import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
+import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/state.dart';
 import 'package:fl_clash/state.dart';
@@ -17,7 +23,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
+import '../helpers/core_mocks.dart';
 import '../helpers/glyph_finders.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_profiles.dart';
@@ -37,11 +45,14 @@ class _TabStateNotifier extends Notifier<ProxiesTabState> {
 void main() {
   late ProviderContainer globalContainer;
   late ProviderSubscription<Profile?> currentProfileSubscription;
+  late CoreMocks mocks;
 
   setUp(() {
+    mocks = coreMocks();
     final profile = Profile.normal().copyWith(currentGroupName: 'B');
     globalContainer = ProviderContainer(
       overrides: [
+        coreHandlerProvider.overrideWithValue(mocks.controller),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
         profilesProvider.overrideWith(() => TestProfiles([profile])),
         currentGroupsStateProvider.overrideWithValue(
@@ -270,6 +281,83 @@ void main() {
       tester.getRect(find.text('B-41', findRichText: true).first).top,
       firstRowTop,
     );
+  });
+
+  testWidgets('each result of a large delay test rebuilds only its own node', (
+    tester,
+  ) async {
+    final answers = <Completer<DelayResult>>[];
+    final names = <String>[];
+    when(
+      () => mocks.api.testDelay(
+        any(),
+        url: any(named: 'url'),
+        timeout: any(named: 'timeout'),
+        abort: any(named: 'abort'),
+      ),
+    ).thenAnswer((invocation) {
+      names.add(invocation.positionalArguments.single as String);
+      answers.add(Completer<DelayResult>());
+      return answers.last.future;
+    });
+    final group = Group(
+      type: GroupType.Selector,
+      name: 'B',
+      all: [for (var i = 0; i < 240; i++) Proxy(name: 'B-$i', type: 'ss')],
+    );
+    globalContainer.read(groupsProvider.notifier).value = [group];
+    globalContainer
+        .read(_tabStateProvider.notifier)
+        .set(_tabState([_group('A'), group]));
+    await pumpTabView(tester);
+    await tester.pumpAndSettle();
+    final built = tester
+        .widgetList(find.byType(ProxyCard, skipOffstage: false))
+        .length;
+    expect(built, inExclusiveRange(0, group.all.length));
+    int changed(int index) =>
+        (index < built ? 1 : 0) +
+        (index + maxConcurrentDelayTests < built ? 1 : 0);
+
+    final rebuilt = <String, int>{};
+    debugOnRebuildDirtyWidget = (element, _) {
+      final type = '${element.widget.runtimeType}';
+      rebuilt[type] = (rebuilt[type] ?? 0) + 1;
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    final run = globalContainer
+        .read(proxiesActionProvider.notifier)
+        .delayTest(group.all);
+    await tester.pump();
+    await tester.pump();
+    expect(rebuilt['_DelayText'], built);
+
+    for (var index = 0; index < group.all.length; index++) {
+      rebuilt.clear();
+      answers[index].complete(
+        DelayResult(
+          name: names[index],
+          url: defaultTestUrl,
+          value: 1000 + index,
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.text('${1000 + index} ms', skipOffstage: false),
+        index < built ? findsOneWidget : findsNothing,
+      );
+      expect(rebuilt['_DelayText'] ?? 0, changed(index), reason: '$index');
+      if (index < group.all.length - 1) {
+        expect(rebuilt['ProxyCard'], isNull, reason: '$index');
+        expect(rebuilt['ProxyGroupView'], isNull, reason: '$index');
+        expect(rebuilt['ProxiesTabView'], isNull, reason: '$index');
+      }
+    }
+    await run;
+    debugOnRebuildDirtyWidget = null;
+    await tester.pumpAndSettle();
   });
 
   testWidgets('cards rest where the grid clips them, clear of the tabs', (
@@ -693,6 +781,138 @@ void main() {
     expect(isTabSelected(tester, 'B'), isTrue);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'GroupTabs fades its overflow edge without ShaderMask or tab rebuilds on scroll',
+    (tester) async {
+      globalContainer
+          .read(_tabStateProvider.notifier)
+          .set(
+            _tabState([
+              for (var i = 0; i < 30; i++) _group('Overflow Group Name $i'),
+            ], current: 'Overflow Group Name 0'),
+          );
+      await pumpTabView(tester);
+      await tester.pump();
+      await tester.pump();
+
+      expect(
+        find.descendant(
+          of: find.byType(GroupTabs),
+          matching: find.byType(ShaderMask),
+        ),
+        findsNothing,
+      );
+
+      var shaderMaskLayers = 0;
+      void walkLayers(Layer? layer) {
+        if (layer == null) return;
+        if (layer is ShaderMaskLayer) shaderMaskLayers++;
+        if (layer is ContainerLayer) {
+          for (
+            var child = layer.firstChild;
+            child != null;
+            child = child.nextSibling
+          ) {
+            walkLayers(child);
+          }
+        }
+      }
+
+      walkLayers(tester.binding.renderViews.first.debugLayer);
+      expect(shaderMaskLayers, 0);
+
+      final list = find.descendant(
+        of: find.byType(GroupTabs),
+        matching: find.byType(ListView),
+      );
+      final listRect = tester.getRect(list);
+      final cards = find.descendant(of: list, matching: find.byType(Card));
+      Rect? clippedCard;
+      for (final element in cards.evaluate()) {
+        final box = element.renderObject! as RenderBox;
+        final rect = box.localToGlobal(Offset.zero) & box.size;
+        if (rect.left < listRect.right - 2 && rect.right > listRect.right) {
+          clippedCard = rect;
+          break;
+        }
+      }
+      expect(clippedCard, isNotNull);
+
+      final bg = Theme.of(
+        tester.element(find.byType(GroupTabs)),
+      ).scaffoldBackgroundColor;
+      final dpr = tester.view.devicePixelRatio;
+      final (edgeRgb, interiorRgb) = (await tester.runAsync(() async {
+        final image = await captureImage(tester.element(find.byType(TestApp)));
+        try {
+          final data = await image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          (int, int, int) sample(Offset logical) {
+            final px = (logical.dx * dpr).floor().clamp(0, image.width - 1);
+            final py = (logical.dy * dpr).floor().clamp(0, image.height - 1);
+            final i = (py * image.width + px) * 4;
+            return (
+              data!.getUint8(i),
+              data.getUint8(i + 1),
+              data.getUint8(i + 2),
+            );
+          }
+
+          return (
+            sample(Offset(listRect.right - 0.5, clippedCard!.top + 4)),
+            sample(Offset(clippedCard.left + 8, clippedCard.top + 4)),
+          );
+        } finally {
+          image.dispose();
+        }
+      }))!;
+
+      int channelDiff((int, int, int) rgb, Color c) => max(
+        (rgb.$1 - (c.r * 255).round()).abs(),
+        max(
+          (rgb.$2 - (c.g * 255).round()).abs(),
+          (rgb.$3 - (c.b * 255).round()).abs(),
+        ),
+      );
+      expect(channelDiff(interiorRgb, bg), greaterThan(8));
+      expect(channelDiff(edgeRgb, bg), lessThanOrEqualTo(3));
+
+      var fadeWrapperRebuilds = 0;
+      final groupTabsElement = tester.element(find.byType(GroupTabs));
+      final previous = debugOnRebuildDirtyWidget;
+      debugOnRebuildDirtyWidget = (element, _) {
+        var isInsideGroupTabs = false;
+        element.visitAncestorElements((ancestor) {
+          if (ancestor == groupTabsElement) {
+            isInsideGroupTabs = true;
+            return false;
+          }
+          return true;
+        });
+        if (isInsideGroupTabs &&
+            (element.widget is ValueListenableBuilder ||
+                element.widget is CustomPaint ||
+                element.widget is ShaderMask)) {
+          fadeWrapperRebuilds++;
+        }
+      };
+      addTearDown(() => debugOnRebuildDirtyWidget = previous);
+
+      final scrollable = tester.state<ScrollableState>(
+        find.descendant(of: list, matching: find.byType(Scrollable)),
+      );
+      final maxExtent = scrollable.position.maxScrollExtent;
+      expect(maxExtent, greaterThan(48));
+      scrollable.position.jumpTo(maxExtent - 12);
+      await tester.pump();
+      scrollable.position.jumpTo(maxExtent);
+      await tester.pump();
+
+      expect(fadeWrapperRebuilds, 0);
+    },
+  );
 }
 
 Finder tabOf(String name) =>

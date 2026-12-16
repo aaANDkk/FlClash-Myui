@@ -163,7 +163,7 @@ final class ScriptsProvider
   Scripts create() => Scripts();
 }
 
-String _$scriptsHash() => r'f88f4a2c9960c884fbc2317f754f0f968340ade2';
+String _$scriptsHash() => r'9d7a8aae00175274ee7986dc6f3f3894ab4932cf';
 
 abstract class _$Scripts extends $StreamNotifier<List<Script>> {
   Stream<List<Script>> build();
@@ -207,7 +207,7 @@ final class MitmModulesProvider
   MitmModules create() => MitmModules();
 }
 
-String _$mitmModulesHash() => r'f7ff19a7e8b913c8987f0176eadc80222882e633';
+String _$mitmModulesHash() => r'c10046dafac38d8fa738344c7de75ef57078892b';
 
 abstract class _$MitmModules extends $StreamNotifier<List<MitmModule>> {
   Stream<List<MitmModule>> build();
@@ -297,7 +297,7 @@ final class IconSetsProvider
   IconSets create() => IconSets();
 }
 
-String _$iconSetsHash() => r'2d300cde4859724941c4481041fa8b623c4d8e01';
+String _$iconSetsHash() => r'203af0cb27f51963b6318fa997965be52dd98f39';
 
 abstract class _$IconSets extends $StreamNotifier<List<IconSet>> {
   Stream<List<IconSet>> build();

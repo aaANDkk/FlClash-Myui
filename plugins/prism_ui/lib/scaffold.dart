@@ -113,18 +113,22 @@ class PrismScaffold extends StatelessWidget {
             mainAxisSize: hugsContent ? MainAxisSize.min : MainAxisSize.max,
             children: [
               if (hasHeader)
-                Padding(
-                  padding: EdgeInsets.only(top: overlap),
-                  child: header,
+                RepaintBoundary(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: overlap),
+                    child: header,
+                  ),
                 ),
               Flexible(
                 fit: hugsContent ? FlexFit.loose : FlexFit.tight,
-                child: MediaQuery.removePadding(
-                  context: context,
-                  removeTop: hasHeader,
-                  child: FloatingBarScope(
-                    inset: hasHeader ? 0 : overlap,
-                    child: body,
+                child: RepaintBoundary(
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeTop: hasHeader,
+                    child: FloatingBarScope(
+                      inset: hasHeader ? 0 : overlap,
+                      child: body,
+                    ),
                   ),
                 ),
               ),
@@ -161,7 +165,9 @@ class PrismScaffold extends StatelessWidget {
                     if (!footHidden)
                       Align(
                         alignment: Alignment.bottomCenter,
-                        child: BarItemPresence.foot(child: foot),
+                        child: RepaintBoundary(
+                          child: BarItemPresence.foot(child: foot),
+                        ),
                       ),
                   ],
                 ),

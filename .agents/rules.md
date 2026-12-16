@@ -26,6 +26,10 @@ throw stays catchable as an `Exception` and carries a stack trace. Assert on it
 with `isA<MessageException>().having((e) => e.message, 'message', ...)`, not on a
 raw string.
 
+A size or padding never follows the platform implicitly, so `prism_ui` has no theme-level density: when a control
+should differ on desktop, write that on the control itself, as a named value per platform. The one theme-level platform
+default left is `tapTargetSize`, which sets a tap target's extent and nothing drawn.
+
 ### Corner Radius
 
 Rounded corners are superellipses (continuous corners) everywhere, never circular arcs; when a component offers
@@ -73,10 +77,20 @@ clear of the button on either side.
 On Android, Flutter maps `enableSuggestions: false` to the visible-password input type, not only to "no suggestions"
 (`TextInputPlugin.inputTypeFromTextInputType` in the engine). Input methods then treat the field as a password: no
 clipboard panel, no Chinese layouts, and on some systems a secure keyboard. With the app's clipboard permission denied,
-that leaves no way to paste a link at all. Only the secret fields, `SecretTextFormField` and `FormRowSecretTextField`,
-ask for a password keyboard; a link, key, rule or regex field that should not be corrected sets `autocorrect: false`
-alone. `test/lint/text_field_suggestions_test.dart` fails on `enableSuggestions: false` or
-`TextInputType.visiblePassword` anywhere else in `lib/`.
+that leaves no way to paste a link at all. Only the secret fields ask for a password keyboard: `SecretTextFormField`,
+`FormRowSecretTextField`, and the private key editor (`ProxyPemView`), where no input method may suggest or learn key
+material. On Android that editor gets the visible-password keyboard, so its bar has a paste button of its own.
+
+A rule, regex or filter field that should not be corrected sets `autocorrect: false` alone. A field that takes a link, a
+credential or a value that can carry one, such as a header or a module argument, also sets
+`enableIMEPersonalizedLearning: false`. Text overrides, test settings, a User-Agent, an interface name and the editor's
+replace box set both too. A name keeps the keyboard's help. In the node editor everything typed but the node's name sets
+both, whether it is a row, a list entry, a key and value or a certificate. `EntryDialog` always sets both. An
+`InputDialog` sets both when given `keyboardType: TextInputType.url`, so a prompt for such a value passes it, link or
+not: it is also the keyboard a dialog gets by default, so nothing looks different.
+
+`test/lint/text_field_suggestions_test.dart` fails on `TextInputType.visiblePassword`, or on `enableSuggestions:` given
+anything but a literal `true`, anywhere else in `lib/`.
 
 ### Text Selection Menu
 
@@ -103,6 +117,10 @@ tool plugins` runs before `flutter analyze`.
 These directories are excluded from analysis:
 
 - `build/**`
+- `core/**`
+- `services/**`
+- `dist/**`
+- `concord/**`
 - `lib/l10n/**`
 - `lib/**/generated/**`
 - `plugins/**`
@@ -142,13 +160,17 @@ judgment, and it lives in the rules below and in review. Whether comments are to
 diffs under 20 added lines so small edits are never caught. The number is calibrated on this repository's own history:
 healthy changes sit at or under 3.6%, while the core fix that prompted the gate ran 22.4%.
 
-It is a ceiling on frequency, not a target to fill. Do not read `core/`'s inherited mihomo density as a quota either —
-it is forked upstream code, not a house style.
+It is a ceiling on frequency, not a target to fill.
 
 Three gates run the same script, and they do not have equal force. The `PostToolUse` hooks in `.claude/settings.json`
 and `.codex/config.toml` run after the tool and hand offending lines back as feedback; neither can undo the completed
 write. The `comment-density` pre-commit hook fails the commit, and it is the only hard gate that covers every tool.
 Behavior is pinned by `tool/hooks/comment_density_test.sh`, which CI runs through `tool/hooks/test.sh`.
+
+Run by hand, give it paths (`tool/hooks/comment_density.sh lib/a.dart test/b.dart`; exit 0 means pass): with no
+arguments it runs as a hook and reads the tool payload from stdin, so it waits forever on a terminal. Only a single line
+holding `Copyright`, `SPDX-` or `Licensed under` is exempt; the rest of a license text written with `//` counts toward
+the density, so a vendored header goes in a `/* ... */` block whose body lines carry no `//` or `*` prefix.
 
 When a change genuinely warrants more, raise the ceiling for that run rather than working around it:
 `COMMENT_DENSITY_MAX=20 git commit`, or `SKIP=comment-density git commit` to step past it entirely.
@@ -165,8 +187,8 @@ how important it feels.
   that.
 - **A fact that is true only at one call site, and is not visible from that call site, is the one thing a comment does
   better than a test or a document.** Its value is being in the reader's line of sight at the moment of the edit.
-  `lib/common/constant.dart` carries one: the delay-test concurrency cap is bound to `delayTestConcurrency` in
-  `core/delay.go`, and whoever changes that number must see the constraint on the same screen. This is the case a
+  `lib/common/constant.dart` carries one: the delay-test concurrency cap is bound to the Core's own cap, and
+  whoever changes that number must see the constraint on the same screen. This is the case a
   comment is for; the bar is that no test and no `.agents/` entry could hold the fact instead.
 
 Both failure directions are real. Moving a local constraint into `.agents/` hides it from the person editing the line;
@@ -174,115 +196,42 @@ leaving a repo-wide policy as a comment reaches only the reader of that one file
 
 ## Core API Safety
 
-- `core/Clash.Meta` is a fork of mihomo, and changes to it are budgeted for features, not repairs. Fixing a bug there is
-  low priority even when the bug is real and the fix is small: every patch is one more thing to carry across an upstream
-  rebase. Solve it on the FlClash side of the boundary and note the mihomo behaviour you are working around. Reach into
-  the submodule only for a feature that has nowhere else to live, or when the problem is one the FlClash patches
-  themselves introduced — and say which of the two it is in the commit message.
 - Do not expose direct filesystem deletion APIs through Core or helper IPC; use
   a scope-specific cleanup API instead.
-- The desktop IPC socket in `plugins/rust_api` admits a Unix peer only when its effective uid is the app's own or root:
-  the socket lives in `/tmp`, and the Core connects as root whenever it runs setuid for TUN or under the Linux Helper.
-  A launch mode that runs the Core as any other user has to widen `admit` in `ipc/access.rs`, and Windows
+- The desktop IPC socket in `plugins/rust_api` lives in a `0700` directory of the app user (`/run/user/<uid>` or `/tmp` on Linux, `$XDG_RUNTIME_DIR` or the
+  system temp directory on macOS, subdirectory `FlClash`, 128-bit random file name) and admits a Unix peer only when its
+  effective uid is the app's own or root: the Core connects as root whenever it runs setuid for TUN or under the Linux
+  Helper. A launch mode that runs the Core as any other user has to widen `admit` in `ipc/access.rs`, and Windows
   keeps its identity check on the Dart side, which compares the named-pipe peer PID with the Core it launched.
-- Keep the shared `CoreMethodCall`/`CoreMethodResponse` JSON envelope structurally identical across Dart, Go, the
-  gomobile binding, and desktop IPC. Do not double-encode `arguments`, `result`, or event batches. A response whose
-  `file` is set was spilled to disk; a transport resolves it with `resolveSpilledResponse` before reading `result`.
-- `core/message.go` carries three event queues, and the split is load-bearing: state (loaded, geo-update,
-  route-changed), priority (every other event), and bulk (log, request, DNS). Priority and bulk evict their own oldest
-  entry under backpressure, except DNS, which enters the bulk queue through `enqueueState` so a lookup burst cannot push
-  out the request events the connection list is built from; state uses `enqueueState`, which never evicts, because a dropped `geoUpdate{updating:false}` leaves `isUpdatingProvider` stuck at true in the UI until
-  `UpdatingAction` sweeps it as stale minutes later. Do not merge the tiers or give state eviction semantics. `enqueueState` drops silently on a full
-  queue and must stay that way: reaching it means the host stopped reading, which `logDeliveryError` already reports,
-  and reporting it from the message layer feeds the same batcher.
-- Every method of the callback interfaces in `core/mobile` (`TunHandler`, `ResultHandler`) returns an `error`. gobind
-  clears a Java exception and hands it to Go only for a method that declares one; otherwise the exception stays pending
-  and the next JNI call on that thread aborts the process, so a throw in `protect`/`resolveUid`/`resolvePackage`/
-  `onResult` would crash unrelated code. `core/mobile` turns the error into the answer the system gives when it will not
-  help: `false`, `-1`, or an empty package name.
-- `TunHandler`'s hooks in `core/lib.go` check `callbacks` under `th.mu` before every call. `clear` drops the callbacks
-  while connections may still be resolving, and a call through the nil interface panics on a mihomo goroutine, outside
-  every recovery.
-- The Android bridge resolves an owner in two steps — `ResolveUid` then `ResolvePackage` — because mihomo fills
-  `metadata.Uid` from a procfs lookup that Android Q closed off. Collapsing them back into one call that returns only a
-  package name is what left every connection reporting uid 0, so `UID` rules matched nothing.
-- The desktop delivery path in `core/server.go` must not report failures through `logError`. A log event is published to
-  the log subscriber, batched, and handed back to `send`, so a send failure reported that way feeds itself; use
-  `logDeliveryError`, which writes to stderr and latches until a frame gets through or the next connection is installed.
-  A write that fails without putting a byte on the wire — host backpressure hitting `ipcWriteTimeout`, or a payload above
-  `maxIPCFrameSize` — drops that one frame and keeps the connection: the stream is still framed correctly, and tearing it
-  down here ends the read loop, and with it the Core process. A half-written frame whose write merely timed out is
-  resumed for as long as the stall lasts: Windows Modern Standby suspends the app while the Helper's Core keeps running,
-  so the host can stop draining for hours and still come back, and go-winio reports the expiry as its own `ErrTimeout`
-  rather than `os.ErrDeadlineExceeded`, which is why `send` checks `Timeout()`. The wait has no cap on purpose, and
-  `send` holds `writeMu` throughout, so every other frame — method responses and the single batcher goroutine behind
-  the event queues — waits behind the stalled one. Memory is bounded by the queues; what gives is delivery: the state
-  queue fills and `enqueueState` starts dropping, which is the case the `UpdatingAction` sweep above exists for. Nothing
-  on the Dart side restarts the Core over a stall: `CoreRpcClient` times each pending request out on its own and hands
-  the caller `null` (a `no_response` exception for message methods), and the sweep clears core-scope updating state
-  minutes later. Only a half-written frame that fails outright desynchronizes the stream, and that is the one case
-  `send` closes on.
-- Core method handlers are plain functions that return their answer, registered in the `methodHandlers` table in
-  `core/method.go` through the adapter matching their shape. `dispatchMethodCall` already runs every call on its own
-  goroutine and `handleMethodCall` turns a panic into an `internal_error` answer, so a handler blocks for as long as its
-  work takes and never spawns a goroutine just to answer. Work that outlives the answer goes through `safeGo`, which
-  recovers; a bare `go` puts a panic outside every recovery and kills the process, which on Android is the whole
-  application. The exported Android entry points in `core/lib.go` do not reach `handleMethodCall`, so each one carries
-  its own recovery.
-- A handler fails by returning an `error`: a `*MethodError` travels as it is and anything else under `core_error`. The
-  exception is `withMessage`, for the methods whose result the host reads as a message that is empty on success
-  (`_invokeMessage` in `lib/core/interface.dart`): there a plain error becomes that message and only a `*MethodError`
-  fails the call. Moving a method between the two changes what Dart receives.
-- `dialer.DefaultSocketHook` and `process.DefaultPackageNameResolver` are installed exactly once, by `installHooks` in
-  `core/lib.go`, and never cleared. mihomo checks `DefaultSocketHook` for nil once and dereferences it again when the
-  socket is created (`component/dialer/socket_hook.go`), so clearing it while a dial is in flight calls a nil func
-  value. Stopping the TUN swaps `activeTunHandler` instead.
-- `tunnel.AllProxies()` returns a shared, cached map — never modify it. The cache is invalidated by
-  `invalidateAllProxies` on `tunnel.UpdateProxies` and validated against each provider's `Version()`, so a rebuild
-  costs one read per provider rather than one per proxy. Anything else added to `tunnel/patch.go` that derives from the
-  proxy set needs both signals: the external controller can reload the config through `hub/route/configs.go` without
-  going through FlClash's `applyConfig`, so a hook on the FlClash side alone would miss a profile switch.
-- Core state that mirrors mihomo state goes stale at the next `applyConfig`, which replaces every proxy, provider and
-  rule. Read the tunnel instead of caching a snapshot of it: `lookupExternalProvider` kept one that was rebuilt only
-  when the host asked for the provider list, and the host asks after a successful setup and not after a failed one, so
-  an update ran against a provider the tunnel no longer held — downloading, writing to disk and reporting success
-  against nothing.
-- Selection writes take `selectMu`, not `configMu`. mihomo's `Selector.Set` has no lock of its own, so the writes need
-  mutual exclusion against each other and against `patchSelectGroup` — but not against a whole config apply, which is
-  what `configMu` made a proxy switch wait for, provider downloads included. `patchSelectGroup` takes `selectMu` under
-  `configMu`, fixing the order as `configMu` → `selectMu`.
-- Queueing for the delay-test semaphore and probing the node each get the full timeout in `handleTestDelay`. With one
-  shared deadline, a node that waited behind a saturated semaphore reached `URLTest` with almost nothing left, so a bulk
-  test of a large subscription reported whatever sat at the back of the queue as unreachable.
-- A delay test that the Core does not answer is a fault of the Core or the channel, never a verdict on the proxy:
-  `handleTestDelay` returns within its two timeouts on every path. `testDelay` therefore throws instead of answering a
-  `-1` delay, and `ProxiesAction` leaves the last measurement in place and abandons the rest of the run. Writing a
-  timeout there is what made a reachable node read as unreachable whenever the host deadline beat the Core's.
-- Delay-test progress lives in `pendingDelayTestsProvider`, not as a sentinel value in `DelayDataSource`. A delay of 0
-  used to mean "testing", which let a result and the state of a test overwrite each other and left cards spinning
-  forever when the Core restarted. The run owns its keys and releases them in a `finally`, so nothing depends on a
-  reply arriving; core status leaving `connected` cancels every run in flight.
-- Some constants in `lib/common/constant.dart` mirror the Core and move with it. `delayTimedOutValue` is the `-1` that
-  `core/delay.go` reports for a delay test that ran out of time; any other negative value failed outright.
-  `downloadTimeoutDuration` matches mihomo's `resource.DefaultHttpTimeout`, which bounds the Core's provider downloads
-  end to end. `shareLinkSchemes` are the schemes mihomo's `ConvertsV2Ray` reads, less http(s), which is a subscription.
-- Anything on the mihomo side that is reached from both a user-triggered core method and mihomo's own background
-  scheduler needs its in-flight guard on the FlClash side. `updater.UpdateMMDB` and its siblings have none — only the
-  batch `UpdateGeoDatabases` does — and two concurrent runs close the mmap'd database twice, so `handleUpdateGeoData`
-  claims per resource and `updater.GeoUpdateHook` releases.
-- A failed `applyConfig` rolls the tunnel back to the default config, and that rollback is the whole recovery:
-  `handleSetupConfig` returns the error and stops there. Do not add a teardown on top of it — stopping the listeners
-  takes the app offline over a profile the user can still switch away from, and the error already reaches the host,
-  which is what surfaces the failure (`MessageException` on the Flutter side, the config-error toast on Android). Keep
-  an empty `config.yaml` out of the failure path — it is how the app says "no profile selected", and `loadConfig`
-  resolves it to the defaults.
-- Package `init` in the Android library runs while the `.so` is being loaded, so a panic there takes the application
-  down before it can report anything. `platform/limit.go` arms an fd-pressure probe and degrades to never blocking when
-  it cannot; keep that shape for anything else `init` sets up that correctness does not depend on.
-- No file in `core/` uses cgo: the only C in the Android library is the glue gobind generates during `gomobile bind`.
-  Android-only files take `//go:build android` and desktop-only ones `!android`, so `GOOS=android CGO_ENABLED=0 go vet`
-  checks the Android side without an NDK. Keep it that way; cgo in `core/` puts the NDK back in front of that vet and of
-  `go build ./...` on every developer machine.
+- Both ends then prove they hold the session token before `core.hello`, in the transport and not in the RPC layer. The
+  token is the launch's `sessionId`; the Core reads it from one line of standard input and it never goes into argv, the
+  environment, a log line or an error message. The Dart side is `IpcHandshake` (`lib/core/desktop/ipc_auth.dart`), the
+  Rust side `concord_ipc::{initiate, respond}`; changing either changes the wire format both must pin, and
+  `helperProtocolVersion` moves with it.
+- `FfiFrameChannel` carries Dart's frames on Android: in by `concord_send`, out by `Dart_PostCObject` onto a
+  `ReceivePort`. Never `NativeCallable.listener` for it, whose callback is undefined behavior once its
+  isolate is gone while the VPN service lives on. A receiver that reports its host gone ends the session and with it every
+  subscription it held; do not keep a session alive for a host that cannot answer. The service and the app reach the Core
+  without a Flutter engine through `Core.kt`'s typed calls, and those must not block the Core's own threads.
+- Delay-test progress lives in `pendingDelayTestsProvider`, never as a sentinel value in `DelayDataSource`, so a result
+  and the state of a test cannot overwrite each other and no card spins on after the Core restarts. A test owns its
+  key until its `delay.test` call settles, which the call's guard bounds, so nothing depends on a reply arriving; core
+  status leaving `connected` cancels every test queued or in flight.
+- Every delay test goes through the one window `ProxiesAction` holds, `maxConcurrentDelayTests` wide across groups,
+  test URLs and requests; only a tap on a single node starts beside it. A node already queued or in flight under the
+  same URL is awaited, not sent again. Cancelling aborts the calls in flight, which sends `$/cancel`, so the Core drops
+  their probes and no reply to them lands; a `delay` event the Core had already sent still can. A Core that cannot be
+  reached cancels the whole window, but a call past its guard drops only its own node, since a health-check timeout the
+  config declares may outlast the guard.
+- Whether a key FlClash sends takes effect is what `concord -t` reports through `tool/check_sent_config.dart` and what
+  `test/core/sent_config_golden_test.dart` pins, never what a search for the key name suggests.
+
+### Core Constants
+
+Some constants in `lib/common/constant.dart` mirror the Core and move with it. `delayTimedOutValue` is the `-1` the Core
+reports for a delay test that ran out of time; any other negative value failed outright. `downloadTimeoutDuration` bounds
+the Core's provider downloads end to end. `shareLinkSchemes` are the schemes share links are read from, less http(s),
+which is a subscription.
 
 ## Lifecycle Rules
 
@@ -303,23 +252,24 @@ leaving a repo-wide policy as a comment reaches only the reader of that one file
   managers, or ad hoc exit callbacks. Acquire and release it through a `CoreProcessLease`.
 - `CoreController.close()` and platform `close()` implementations are terminal and idempotent. Application shutdown must
   stay centralized in `SystemAction`/`SystemExitCoordinator`.
-- Android start/stop MethodChannel calls are optimistic UI commands. Keep latest-wins arbitration in native
-  `ServiceState`; do not add a Flutter completion callback that creates a second lifecycle owner. What flows back is
-  the revision-stamped `stopped` report, which Flutter mirrors with `setRunning(false)` and never answers with a
-  decision of its own.
+- Android service intent belongs to `ServiceStateMachine`. The switch animation can anticipate its next value.
+  Only the current service observation sets intent, actual run time and options in Flutter. A `stopped` report
+  goes to `SetupAction.resetTrafficOnServiceStop` for statistics alone. Explicit stops reach the host immediately
+  even while a policy or take receipt is pending. Keep platform dispatch in `_DesktopRun` and `_AndroidRun`.
 - Android `RunState` is derived in `ServiceStateMachine.publish`; do not assign it from a transition step, and do not
-  add a second "is it running" field beside `ServiceController.runtime`. Every divergence between the tile and the
+  add a second "is it running" field beside `ServiceStateMachine.runtime`. Every divergence between the tile and the
   service so far came from a copy that one path forgot to update.
 - Android service callbacks are not automatically user intent. Route explicit Quick Settings, Always-on VPN, and revoke
   actions through `ServiceState` and keep `ServiceController` as the sole binding/run-time owner.
 - Every `BroadcastReceiver.goAsync()` path must finish its `PendingResult` exactly once. A watchdog may release the
   broadcast lease, but must not cancel, reverse, or otherwise redefine the service operation.
 - Anything that probes through the outbound route is a `RoutedProbe` judged against `routeTrackerProvider` (Route
-  Consistency in `.agents/architecture.md`); the Core stamps every answer with its counters and hits and checks the
-  hits again on a move, so do not add a change signal, a trigger counter, or a `coreStatusProvider` watch of your
+  Consistency in `.agents/architecture.md`); the Core stamps every answer with its counters and a move asks again,
+  so do not add a change signal, a trigger counter, or a `coreStatusProvider` watch of your
   own.
-- Presentation smoothing such as `LiveStatusButton`'s starting hold must remain local display state. It must not delay or
-  overwrite `coreStatusProvider`, and a real failure must bypass/cancel the hold immediately.
+- Presentation smoothing such as `heldCoreStatusProvider`'s starting hold (`HeldCoreStatus`, 1,500 ms) must stay a
+  display-only layer over `coreStatusProvider`. It must not delay or overwrite `coreStatusProvider`, and a real failure
+  must bypass/cancel the hold immediately.
 - Safe mode (`SAFE_MODE` define, see the safe mode section of `.agents/architecture.md`) is consulted by each host
   integration at its owner, never by rewriting the user's settings. `safeModeBuild` is for handles created before the
   container exists; everything else reads `safeModeProvider` so a test can override it.
@@ -348,12 +298,16 @@ leaving a repo-wide policy as a comment reaches only the reader of that one file
   `WifiSsidPlugin`.
 - No SSID implementation may answer `getSsid` on the platform thread. Android resolves through a network callback with
   a timeout. The desktop reads come from rust_api's `wifi` module through async bridge calls, which run on the
-  flutter_rust_bridge runtime and do the blocking part (CoreWLAN, `WlanQueryInterface`, `nmcli`) in
+  flutter_rust_bridge runtime and do the blocking part (CoreWLAN, `WlanQueryInterface`) in
   `spawn_blocking`. On macOS only the location work hops to the main queue: the `CLLocationManager`, its delegate and
   the pending requests live there, and the SSID read waits for that answer before it asks CoreWLAN, which reaches
   `wifid` over XPC, so a wedged daemon would freeze the window.
-- Android's `system` nameserver resolves only through the DNS `NetworkObserver` reports; mihomo builds it with no
-  fallback, so with no list every lookup through it fails at once. The Core tests delays and updates providers with no
+- rust_api starts no child process on Linux. While a `dart:io` child is alive the Dart VM reaps every child of the app
+  with `wait()`, so the library's own `waitpid` gets `ECHILD`. A command the library needs is planned in Rust and run
+  from Dart with `Process.run`, as `_LinuxSystemProxy` in `lib/common/proxy.dart` runs `plan_start_system_proxy`.
+- Android's `system` nameserver resolves only through the DNS `NetworkObserver` reports; the Core's `system` client
+  (`SystemServers` in `concord/crates/dns/src/system.rs`) falls back only to `default-nameserver`, so with no list
+  every other lookup through it fails at once. The Core tests delays and updates providers with no
   service running, so the observer lives for the process from the first `init` or native `quickSetup` and never sends
   an empty list on a service stop.
 - The delayed DNS re-check `NetworkObserver.onLosing` posts is deliberately left un-deduplicated. The runnable
@@ -396,7 +350,8 @@ through its push. Check a UI change against these before moving anything to an i
   with `drawRSuperellipse` (`.agents/surfaces.md`); a blur repeated per tile is a `MaskFilter.blur` on the shape, not an
   `ImageFilter.blur` layer; `Opacity` over a subtree, a translucent glyph, and an `SvgPicture` with a `colorFilter` each
   cost a layer. A page that scales as a whole is drawn from a `SnapshotWidget` while it scales,
-  since Impeller rasterizes text again at every step of a scale.
+  since Impeller rasterizes text again at every step of a scale. A page coming back into view from under a sheet or a
+  zoom keeps that snapshot until a touch reaches it, and is drawn live from there so the touch shows.
 - Keep transitions clear. Page Arrival in `.agents/architecture.md` is binding: a push never waits for a load, as a
   page waiting on its data slides in with a spinner and mounts its content once the route settles
   (`NullStatusSwitcher`), a feed holds its refreshes while its route moves, and the editor mounts once its route
@@ -413,15 +368,16 @@ through its push. Check a UI change against these before moving anything to an i
   with `scheduleTask(..., Priority.idle)`: while a ticker runs, the scheduler posts that task again on every turn of
   the event loop and spins the UI isolate.
 - Stop what nobody sees. Polls and tickers follow Background Work in `.agents/architecture.md`.
-- Decide on measurements taken at the largest data the app expects, with the `ui-performance` skill. Rebuild, repaint,
-  query and capture counts are deterministic and can be pinned in a widget test, as
-  `test/widgets/scaffold_repaint_test.dart` and `test/widgets/route_transition_repaint_test.dart` do; `flutter test`
-  timings are JIT and only rank variants against each other, so a case near the budget is settled on a 120 Hz phone:
-  missed vsyncs from `atrace`, release builds of the base and the change installed in turn, and frame times from a
-  profile build to find the cause. A missed vsync before the page moves counts against the one allowed at the start,
-  and any after it fails the bar. Accessibility services, which many users run, make every frame that changes a
-  route spend 5 to 7 ms on semantics; measure with the phone as it is used. A change that leaves missed vsyncs within
-  noise is reverted, however sound its reasoning. No gate checks this section.
+- Decide from the code and from counts taken at the largest data the app expects, with the `ui-performance` skill.
+  Rows built or laid out in a frame, rebuilds, repaints, queries, captures, frames requested while nothing changes, and
+  whether a stepwise update converges are deterministic: pin the ones that matter in a test committed under `test/`, as
+  `test/widgets/scaffold_repaint_test.dart` and `test/widgets/route_transition_repaint_test.dart` do, and show the test
+  fails with the fix reverted. A change that builds only what is on screen, does bounded work per frame and settles
+  is accepted on that evidence; `flutter test` timings are JIT and only rank variants against each other. Measure on
+  a 120 Hz Android phone only where counts cannot show the cost: a new shader, offscreen pass or `saveLayer`, glass,
+  a platform view, an engine-level path, or a screen whose counts are right that users still report dropping frames.
+  Accessibility services, which many users run, make every frame that changes a route spend 5 to 7 ms on semantics,
+  so a phone run keeps them as the user has them. No gate checks this section.
 
 ### UI Isolate Work
 
@@ -431,7 +387,7 @@ as it needs anywhere else, so this part is about where work runs, not how much o
 - Work that grows with the user's data (profiles, rules, proxies, groups, dialers, icons, connections) and can take
   more than about 8 ms on the largest data the app expects runs in an isolate, through `compute` or `Isolate.run`.
   Thousands of rules or proxies and hundreds of groups are in that range. `makeRealProfileTask` in
-  `lib/common/task.dart` and the backup tasks in `lib/common/backup.dart` are the existing shape.
+  `lib/common/task.dart` and the backup tasks in `lib/database/backup.dart` are the existing shape.
 - Make the algorithm linear or cached first. Work superlinear in that data, such as a walk of the whole graph per
   item, a scan of every group per group, or a list copy per inserted element, is a defect on any isolate; moving it
   only hides the cost until the data outgrows the move.
@@ -449,23 +405,15 @@ as it needs anywhere else, so this part is about where work runs, not how much o
   before adding a Dart port or a pub package that wraps native code of its own: the library already ships on every
   platform. A Dart version that meets its budget at the largest data stays in Dart, since a bridge call and a crate
   have a cost of their own, and `flutter test` needs the Rust library built to reach it. Data the Core produces and
-  already transforms, such as decompressing a captured body, stays in Go.
+  already transforms, such as decompressing a captured body, stays in the Core.
 - An editor document stays in the Rust rope. Open a file for `EditorPage` with `openEditorFile` rather than reading it
   into a string, and read an edited one through `EditorContent`; a profile can be tens of megabytes.
 
 ## Testing Rules
 
-The `core/` directory is excluded from automated coverage accounting. Do not add coverage instrumentation or coverage
-collection for code under `core/`. CI still runs `CGO_ENABLED=0 go test .` and `go vet .` to compile/check the Go wrapper,
-plus a `GOOS=android` vet that covers the `android` files the first two exclude; verify cross-language
-protocol behavior through shared Dart contract tests under `test/core/` and native platform build checks.
-
-A Go test in `core/` that reaches `sendMessage` — directly, or through `handleStartLog` or `updater.GeoUpdateHook` —
-leaves events in the process-wide batcher, which flushes them up to `messageBatchInterval` later into whichever
-connection `captureFrames` has installed by then. Either keep the event out of the batcher or end the test with
-`settleMessageBatcher`. That batcher runs for the whole test binary and reads `conn` under `connMu`, so install a test
-connection with `swapConn`; a bare assignment races every event it happens to be delivering, and `go test -race` catches
-it in an unrelated test.
+The Concord workspace is checked by the CI `rust-core` job (see `.agents/commands.md`);
+verify cross-language protocol behavior through the contract test `test/core/api/contract_test.dart` against
+`concord/schema/api.json` and native platform build checks.
 
 Register fallback values for freezed params used with `any()` matchers.
 
@@ -477,16 +425,17 @@ adding a top-level directory under `lib/` means adding its floor in the same cha
 the coverage the directory actually has; the point is to stop a slide, not to backfill tests before the directory can
 land.
 
-Prefer `coreHandlerProvider.overrideWithValue(CoreController.scoped(fake))` over `CoreController.test(fake)` in new and
-touched tests. `CoreController.test` claims the process-wide singleton, which makes a global read and a provider read
-resolve to the same fake, so it cannot fail on a call site that still reaches for the global. A test that does claim
-the singleton calls `CoreController.resetInstance()` in `tearDown`. It also only reaches the global `coreController`
-when nothing has read it yet: that is a top-level `final`, bound to whichever instance existed at the first read, which
-in a shared isolate is another file's.
+Inject a fake `CoreController` in tests with `coreHandlerProvider.overrideWithValue(CoreController.scoped(fake))`.
+`CoreController.scoped` never claims the process-wide singleton, so each `ProviderContainer` stays isolated in a shared
+isolate and any call site that still reaches the global `coreController` fails instead of silently reading another
+test's fake.
 
-MITM sources, tests and fixtures name only reserved hosts (`a.test`, `example.com`) and neutral samples written for the
-test, never a published third-party module or a real app's ad or tracking endpoint; `test/lint/mitm_fixtures_test.dart`
-enforces it, and a real host the product itself needs goes in `test/lint/mitm_fixture_hosts.txt` with its reason.
+No tracked file carries a published third-party module, not even with its author header removed, no tracked file or
+commit message names such a module's author or channel or links a module or script file beyond the official references
+in `tool/hooks/mitm_links.txt`, and MITM sources, tests and fixtures name only reserved hosts (`a.test`, `example.com`,
+or one `test/lint/mitm_fixture_hosts.txt` lists with its reason) and neutral samples written for the test, never a real
+app's ad or tracking endpoint; `test/lint/mitm_fixtures_test.dart` and the commit-msg hook check the names, links and
+hosts.
 
 ### Shared Test Isolate
 
@@ -510,13 +459,16 @@ A test that only passes in a fresh isolate is leaning on a global it did not set
 its write failures only because `currentAppLocalizations` threw before anything had loaded them. The script reruns such
 a file alone so it cannot fail the run, and lists it; fix it where it reads the global.
 
-Construct the Android lib handler with `CoreLib.scoped(fakeService)`. The `service` global is gated on `Platform.isAndroid`
-and is therefore null on every test host, so a `CoreLib()` built from it silently takes the null-service fallback on every
-path. `CoreLib.scoped` binds an explicit `Service` instead; reset the singleton with `CoreLib.resetInstance()` in `tearDown`.
+Android Core tests construct an independent instance with `CoreLib.scoped(fakeService)`.
 
 `RustLib.initMock` replaces the Rust bridge for the whole isolate, so follow it with `addTearDown(RustLib.dispose)`. A
 mock left behind makes the next `initEditorNative` throw that the bridge is initialized twice, and hands every later
 `EditorView` the mock's null `RopeBridge`.
+
+The test binding installs the `flutter/assets` handler once per isolate. `setMockMessageHandler` on that channel, with a
+handler or with null, takes the assets from every later file, and a widget waiting for one animates until
+`pumpAndSettle` times out. Intercept it with the messenger's `allMessagesHandler` and set that back to null in
+`addTearDown`.
 
 Three globals in `lib/common` reach real host state and carry a `@visibleForTesting` seam to stand in front of it:
 `AutoLaunch.entry`, `listNetworkInterfaces` and `LinkManager.uriLinkStream`. Replace the entry in particular — every
@@ -665,7 +617,8 @@ Subjects follow Conventional Commits and are enforced by the `commit-msg` hook i
 Write what the change does, not that something changed: `perf(views): stop redoing per-frame work in build`, not
 `Optimize more details`.
 
-Install the hooks once with `pre-commit install --hook-type pre-commit --hook-type commit-msg`. CI analyzes every pushed branch, so no hook runs on push.
+Install the hooks once with `pre-commit install --hook-type pre-commit --hook-type commit-msg`. No hook runs on push.
+CI analyzes every pushed branch only in the public repository; on the private `origin` its jobs are started by hand.
 
 ### Fixup Commits
 
@@ -710,7 +663,7 @@ introduced it, or `git show <tag>:<path>` for the file as the release had it. A 
 two releases gets no migration; a development install holding it may lose that setting or fall back to its default.
 
 A release that resets or rewrites settings, instead of reading their old shape, adds a step to `_upgrades` in
-`lib/common/migration.dart` under the next `upgradeVersion`. A step takes and returns the `Config`, runs once on an
+`lib/database/migration.dart` under the next `upgradeVersion`. A step takes and returns the `Config`, runs once on an
 install that already had settings, and never on a new one. Leave `currentVersion` for changes to the stored format:
 backups carry it, and an older app refuses a backup stamped newer than its own, so bumping it for a reset would strand
 backups between devices on different releases.
@@ -720,16 +673,6 @@ while `schemaVersion` at the last release tag is below its number; a schema chan
 `schemaVersion` and the step's condition together so a development install runs the step again, instead of adding a
 step of its own. Every operation in it checks the shape it finds, a missing table or column or a column under its old
 name, so it can run again on a database that went through part of it. Its tests start from the released shape.
-
-## rsFeature
-
-`rsFeature` (`lib/common/constant.dart`) keeps off what only the rs line's Concord core serves, such as MITM. The rs
-line does not turn it on: `tool/strip_rs_feature.dart` removes every check, so a check takes one of three forms,
-`if (rsFeature) element` in a collection, `rsFeature && x`, or `if (rsFeature) { ... }` with no else. Anything else,
-a negation or an else branch included, fails `test/lint/rs_feature_forms_test.dart`. Only a feature dev does not have
-otherwise goes behind it; code that replaces something dev already has stays on the rs line. A test that needs the
-feature on runs inside `if (rsFeature) { ... }`. `make strip-check`, which CI runs, strips a scratch copy and analyzes
-it.
 
 ## Generated Code
 
@@ -749,10 +692,10 @@ Flutter's `gen-l10n` writes `lib/l10n/` from `arb/` with the options in `l10n.ya
 `appLocalizationsDelegate` loads through `loadAppLocalizations`, which records the locale `currentAppLocalizations`
 reads; the generated `AppLocalizations.delegate` would leave it behind.
 
-The project has no design library: `material_ui`, `cupertino_ui` and the SDK's
-`material.dart` and `cupertino.dart` are banned by the same test, and the lock file holds
-neither package. Widgets come from `package:flutter/widgets.dart` and components, the
-`ThemeData` and the `ColorScheme` from `prism_ui`.
+The project has no design library: `test/lint/design_package_test.dart` bans importing `material_ui`,
+`cupertino_ui` and the SDK's `material.dart` and `cupertino.dart`; the two packages are in the lock file only as
+transitive dependencies. Widgets come from `package:flutter/widgets.dart` and components, the `ThemeData` and the
+`ColorScheme` from `prism_ui`.
 
 Strings live in `arb/intl_{en,zh,ja,ru,fr,es,ko}.arb` — flat JSON. Add a key to all seven, then regenerate with
 `flutter gen-l10n`. A key missing from a locale is generated with its English text and reported as untranslated, so add

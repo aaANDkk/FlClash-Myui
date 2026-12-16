@@ -54,6 +54,35 @@ class MitmModulesDao extends DatabaseAccessor<Database>
     );
   }
 
+  Selectable<MitmModule> get(int id) => mitmModules.readable(
+    (row) => row.toMitmModule(),
+    where: (t) => t.id.equals(id),
+  );
+
+  Future<void> change(MitmModule module, String? moveTo) =>
+      (mitmModules.update()..where((t) => t.id.equals(module.id))).write(
+        module.toCompanion().copyWith(
+          url: Value.absentIfNull(moveTo),
+          order: const Value.absent(),
+        ),
+      );
+
+  Future<void> add(MitmModule module, List<MitmModule>? next) =>
+      transaction(() async {
+        await into(mitmModules).insert(module.toCompanion());
+        if (next != null) await reorder(next);
+      });
+
+  Future<void> reorder(List<MitmModule> rows) => batch((b) {
+    rows.forEachIndexed((index, row) {
+      b.update(
+        mitmModules,
+        MitmModulesCompanion(order: Value(index)),
+        where: (t) => t.id.equals(row.id),
+      );
+    });
+  });
+
   Future<void> putAll(Iterable<MitmModulesCompanion> items) async {
     await batch((b) {
       b.insertAllOnConflictUpdate(mitmModules, items);

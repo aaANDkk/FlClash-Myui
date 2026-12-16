@@ -1060,7 +1060,7 @@ void main() {
   });
 
   testWidgets('five destinations rest as wide as iOS 27 rests them, and '
-      'narrow without a jump once they crowd', (tester) async {
+      'crowd the way it does', (tester) async {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -1071,12 +1071,13 @@ void main() {
     }
 
     // UIKit's tab bar rests its lens 77 and 84.6 dp wide at 402 and 440. Below
-    // 398 it overlaps neighbours by 20, widening the lens to 85.4 at 397; the
-    // dock keeps them overlapping by 8.25 instead.
+    // 398 it overlaps neighbours by 20, so the lens is 84 on a 64 pitch at 390
+    // and jumps from 85.4 at 397 to 76.2 at 398.
     expect(await lensWidthAt(402), closeTo(77, 0.01));
     expect(await lensWidthAt(398), closeTo(76.2, 0.01));
-    expect(await lensWidthAt(397), closeTo(76, 0.01));
-    expect(await lensWidthAt(375), closeTo(71.6, 0.01));
+    expect(await lensWidthAt(397), closeTo(85.4, 0.01));
+    expect(await lensWidthAt(390), closeTo(84, 0.01));
+    expect(await lensWidthAt(375), closeTo(81, 0.01));
     expect(await lensWidthAt(440), closeTo(84.6, 0.01));
     expect(await lensWidthAt(600), closeTo(84.6, 0.01));
   });
@@ -1103,48 +1104,14 @@ void main() {
   });
 
   testWidgets('destinations rest where UIKit sets them out by their labels, '
-      'overlapping less where it crowds them', (tester) async {
+      'overlapping by 20 where it crowds them', (tester) async {
     for (final bar in _uikitTabBars) {
-      final count = bar.labels.length;
-      final rooms = bar.labels.fold(
-        0.0,
-        (sum, l) => sum + math.max(54, l + 12),
-      );
       for (final MapEntry(key: width, value: frames) in bar.frames.entries) {
         final lenses = NavigationDock.restingLensesOf(width - 42, bar.labels);
-        final span = width - 50.0;
         final reason = '${bar.name} at $width';
-        if (span >= rooms + (count == 4 ? 82 : 78)) {
-          for (final (index, (start, extent)) in frames.indexed) {
-            expect(lenses[index].start, closeTo(start, 0.05), reason: reason);
-            expect(lenses[index].width, closeTo(extent, 0.05), reason: reason);
-          }
-          continue;
-        }
-        // UIKit overlaps crowded neighbours by 20; the dock keeps 8.25 and
-        // shares what is left out as UIKit does.
-        final uikitShare = [for (final (_, extent) in frames) extent - 20];
-        final share = [for (final lens in lenses) lens.width - 8.25];
-        final uikitTotal = uikitShare.reduce((a, b) => a + b);
-        final total = share.reduce((a, b) => a + b);
-        expect(lenses.first.start, moreOrLessEquals(4), reason: reason);
-        expect(total + 8.25, moreOrLessEquals(span), reason: reason);
-        for (var index = 0; index < count; index++) {
-          if (rooms <= uikitTotal) {
-            expect(
-              share[index] / total,
-              closeTo(uikitShare[index] / uikitTotal, 1e-4),
-              reason: '$reason, item $index',
-            );
-          }
-          if (index > 0) {
-            final previous = lenses[index - 1];
-            expect(
-              previous.start + previous.width - lenses[index].start,
-              moreOrLessEquals(8.25),
-              reason: '$reason, item $index',
-            );
-          }
+        for (final (index, (start, extent)) in frames.indexed) {
+          expect(lenses[index].start, closeTo(start, 0.05), reason: reason);
+          expect(lenses[index].width, closeTo(extent, 0.05), reason: reason);
         }
       }
     }
@@ -1213,7 +1180,7 @@ void main() {
       'destination room for its glyph', (tester) async {
     final lenses = NavigationDock.restingLensesOf(298, [40, 40, 40, 600]);
     for (final lens in lenses.take(3)) {
-      expect(lens.width, moreOrLessEquals(40.25));
+      expect(lens.width, moreOrLessEquals(52));
     }
     expect(lenses.last.start + lenses.last.width, moreOrLessEquals(294));
   });

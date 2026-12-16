@@ -201,13 +201,11 @@ void main() {
                       size: Size(width, 900),
                       textScaler: TextScaler.linear(scale),
                     ),
-                    child: TrafficStatsScope(
-                      child: app_ui.Scaffold(
-                        title: 'Overview',
-                        body: SingleChildScrollView(
-                          padding: const EdgeInsets.all(16),
-                          child: TrafficStatsOverviewCard(result: sample),
-                        ),
+                    child: app_ui.Scaffold(
+                      title: 'Overview',
+                      body: SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: TrafficStatsOverviewCard(result: sample),
                       ),
                     ),
                   ),
@@ -624,13 +622,11 @@ void main() {
       await tester.pumpWidget(
         _app(
           client,
-          page: TrafficStatsScope(
-            child: app_ui.Scaffold(
-              title: 'Overview',
-              body: SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: TrafficStatsOverviewCard(result: sample),
-              ),
+          page: app_ui.Scaffold(
+            title: 'Overview',
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: TrafficStatsOverviewCard(result: sample),
             ),
           ),
         ),
@@ -788,13 +784,11 @@ void main() {
       await tester.pumpWidget(
         _app(
           client,
-          page: const TrafficStatsScope(
-            child: app_ui.Scaffold(
-              title: 'Overview',
-              body: SingleChildScrollView(
-                padding: EdgeInsets.all(16),
-                child: TrafficStatsOverviewCard(result: directHeavy),
-              ),
+          page: const app_ui.Scaffold(
+            title: 'Overview',
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: TrafficStatsOverviewCard(result: directHeavy),
             ),
           ),
         ),

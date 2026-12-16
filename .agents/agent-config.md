@@ -32,12 +32,12 @@ match a task against the skill `name` and `description`, then load the full inst
 - `localization`: hardcoded UI text scans, ARB updates, locale generation, and localization verification.
 - `ui-work`: Flutter UI, widgets, color and surface styling, icons and glyphs, shapes and corner radii, navigation
   surfaces, async feedback, and user-facing interactions.
-- `core-platform`: Core lifecycle/process ownership, Android services, Go event delivery, desktop IPC, platform
+- `core-platform`: Core lifecycle/process ownership, Android services, Core event delivery, desktop IPC, platform
   managers, build hooks, system proxy, tray, VPN/TUN, and the Windows and Linux Helper.
 - `ui-performance`: dropped frames, slow pages and transitions, UI-thread and raster load, isolate decisions, and the
   probes that measure them.
-- `test-scope`: which checks a change runs and on which machine, across Dart, Go, Rust, Android, desktop and CI
-  files; reading a `tool/test.dart` run, the `rsFeature` pass, and Dart-only runs without the Go core build.
+- `test-scope`: which checks a change runs and on which machine, across Dart, Concord, Rust, Android, desktop and CI
+  files; reading a `tool/test.dart` run, and Dart-only runs without the Concord build.
 - `pre-commit-quality-review`: lightweight triage before every commit, with scoped structural review and decisions on
   concrete regressions by whoever authorized the commit.
 
@@ -59,3 +59,13 @@ match a task against the skill `name` and `description`, then load the full inst
 Claude Code, Codex, and Gemini each create git worktrees. `tool/worktrees.sh` lists them with their owning tool and
 prunes the clean ones (see Worktree Tooling in `.agents/commands.md`). `.claude/worktrees/` is ignored by git;
 `.claude/settings.json` is tracked.
+
+When sessions share one checkout, each stages and commits only its own files:
+
+- Stage by explicit path, never `git add -A` or `git commit -a`; rerun `git status --short` just before committing and
+  check that the staged names are only yours.
+- `git commit -- <path>` commits the whole file, including another session's hunks. A file that shows `MM` or `M `
+  while someone else has edits in it is staged with `git add -p`, then committed without a path.
+- Edit a shared file with exact string replacements, not by rewriting a block, so another session's lines survive.
+- The pre-commit hooks stash other people's unstaged edits and restore them afterwards, and a write they make in that
+  window can be lost. When several sessions are active, commit from a linked worktree instead.

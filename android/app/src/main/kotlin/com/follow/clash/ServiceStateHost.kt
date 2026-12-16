@@ -1,28 +1,16 @@
 package com.follow.clash
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.net.VpnService
-import android.os.Build
-import androidx.core.content.ContextCompat
 import com.follow.clash.common.GlobalState
 import com.follow.clash.models.SharedState
 import com.follow.clash.plugins.AppPlugin
 import com.follow.clash.plugins.ServicePlugin
-import com.follow.clash.plugins.TilePlugin
+import com.follow.clash.plugins.ServiceChannel
 import com.follow.clash.service.ServiceConfig
 import com.follow.clash.service.models.NotificationParams
-import com.follow.clash.service.models.VpnOptions
 import io.flutter.embedding.engine.FlutterEngine
 import kotlinx.coroutines.CoroutineScope
-
-internal data class ServiceRuntime(
-    val options: VpnOptions,
-    val startedAtMillis: Long,
-) {
-    val vpn: Boolean
-        get() = options.enable
-}
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The machine owns the arbitration and the transitions; this is only the part that cannot run on a
@@ -30,7 +18,7 @@ internal data class ServiceRuntime(
  */
 internal interface ServiceStateHost {
     val scope: CoroutineScope
-    val runtime: ServiceRuntime?
+    val runner: ServiceRunner
     val homeDirPath: String
     val sdkInt: Int
 
@@ -46,23 +34,13 @@ internal interface ServiceStateHost {
 
     fun isVpnPermissionGranted(): Boolean
 
-    fun isLocalNetworkPermissionGranted(): Boolean
-
-    fun tile(): TileGateway?
+    fun channel(): ServiceChannel?
 
     fun app(): AppGateway?
 
-    fun notifyStopped(failure: StartFailure? = null)
+    fun notifyStopped(stillCurrent: () -> Boolean)
 
     suspend fun quickSetup(initParams: String, setupParams: String): Result<String>
-
-    suspend fun startService(options: VpnOptions): Boolean
-
-    suspend fun stopService()
-}
-
-internal fun interface TileGateway {
-    fun handleStart()
 }
 
 internal interface AppGateway {
@@ -70,20 +48,39 @@ internal interface AppGateway {
 
     fun requestLocalNetworkPermission(callback: (Boolean) -> Unit)
 
-    fun prepareVpn(enable: Boolean, callback: (Boolean) -> Unit)
+    fun prepareVpn(request: VpnConsentRequest)
+}
 
-    fun cancelVpnPreparation(callback: (Boolean) -> Unit)
+/** One start's wait for VPN consent. It settles once; the main thread shows no dialog for it after. */
+internal class VpnConsentRequest(private val answer: (Boolean) -> Unit) {
+    private val settled = AtomicBoolean()
+
+    val isLive: Boolean
+        get() = !settled.get()
+
+    fun settle(granted: Boolean) {
+        if (withdraw()) answer(granted)
+    }
+
+    fun withdraw(): Boolean = settled.compareAndSet(false, true)
+
+    fun refuse() = answer(false)
 }
 
 internal object AndroidServiceStateHost : ServiceStateHost {
+    private class FlutterAttachment(
+        val engine: FlutterEngine,
+        val servicePlugin: ServicePlugin?,
+    )
+
     @Volatile
-    private var flutterEngine: FlutterEngine? = null
+    private var attachment: FlutterAttachment? = null
 
     override val scope: CoroutineScope
         get() = GlobalState
 
-    override val runtime: ServiceRuntime?
-        get() = ServiceController.runtime
+    override val runner: ServiceRunner
+        get() = ServiceController.runner
 
     override val homeDirPath: String
         get() = GlobalState.application.filesDir.path
@@ -92,13 +89,16 @@ internal object AndroidServiceStateHost : ServiceStateHost {
         get() = android.os.Build.VERSION.SDK_INT
 
     fun attachFlutterEngine(engine: FlutterEngine) {
-        flutterEngine = engine
+        if (attachment?.engine === engine) return
+        switchTo(FlutterAttachment(engine, engine.plugin<ServicePlugin>()))
     }
 
     fun detachFlutterEngine(engine: FlutterEngine) {
-        if (flutterEngine === engine) {
-            flutterEngine = null
-        }
+        if (attachment?.engine === engine) switchTo(null)
+    }
+
+    private fun switchTo(next: FlutterAttachment?) {
+        ServiceState.machine.changeAttachment { attachment = next }?.detach()
     }
 
     override fun log(message: String) = GlobalState.log(message)
@@ -115,18 +115,9 @@ internal object AndroidServiceStateHost : ServiceStateHost {
     override fun isVpnPermissionGranted(): Boolean =
         VpnService.prepare(GlobalState.application) == null
 
-    override fun isLocalNetworkPermissionGranted(): Boolean =
-        sdkInt < Build.VERSION_CODES.CINNAMON_BUN ||
-            ContextCompat.checkSelfPermission(
-                GlobalState.application,
-                Manifest.permission.ACCESS_LOCAL_NETWORK,
-            ) == PackageManager.PERMISSION_GRANTED
+    override fun channel() = attachment?.servicePlugin?.serviceChannel
 
-    override fun tile(): TileGateway? = flutterEngine?.plugin<TilePlugin>()?.let { plugin ->
-        TileGateway(plugin::handleStart)
-    }
-
-    override fun app(): AppGateway? = flutterEngine?.plugin<AppPlugin>()?.let { plugin ->
+    override fun app(): AppGateway? = attachment?.engine?.plugin<AppPlugin>()?.let { plugin ->
         object : AppGateway {
             override fun requestNotificationPermission(callback: (Boolean) -> Unit) =
                 plugin.requestNotificationPermission(callback)
@@ -134,23 +125,14 @@ internal object AndroidServiceStateHost : ServiceStateHost {
             override fun requestLocalNetworkPermission(callback: (Boolean) -> Unit) =
                 plugin.requestLocalNetworkPermission(callback)
 
-            override fun prepareVpn(enable: Boolean, callback: (Boolean) -> Unit) =
-                plugin.prepareVpn(enable, callback)
-
-            override fun cancelVpnPreparation(callback: (Boolean) -> Unit) =
-                plugin.cancelVpnPreparation(callback)
+            override fun prepareVpn(request: VpnConsentRequest) = plugin.prepareVpn(request)
         }
     }
 
-    override fun notifyStopped(failure: StartFailure?) {
-        flutterEngine?.plugin<ServicePlugin>()?.notifyStopped(failure)
+    override fun notifyStopped(stillCurrent: () -> Boolean) {
+        channel()?.notifyStopped(stillCurrent)
     }
 
     override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
         ServiceController.quickSetup(initParams, setupParams)
-
-    override suspend fun startService(options: VpnOptions): Boolean =
-        ServiceController.start(options)
-
-    override suspend fun stopService() = ServiceController.stop()
 }

@@ -1,8 +1,7 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/event.dart';
-import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/core/api/core_api.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,19 +22,15 @@ abstract class SpeedTestClient {
   Future<List<SpeedTestNode>> servers(String proxy, String search, String id);
 }
 
-class _CoreSpeedTestClient with CoreEventListener implements SpeedTestClient {
-  _CoreSpeedTestClient(this.core) {
-    coreEventManager.addListener(this);
-  }
-  final CoreHandlerInterface core;
+class _CoreSpeedTestClient implements SpeedTestClient {
+  _CoreSpeedTestClient(this.core);
+  final CoreApi core;
+  String? _activeId;
+  bool _disposed = false;
   final _updates = StreamController<SpeedTestState>.broadcast();
 
   @override
   Stream<SpeedTestState> get updates => _updates.stream;
-  @override
-  void onSpeedTest(SpeedTestState state) {
-    if (!_updates.isClosed) _updates.add(state);
-  }
 
   @override
   Future<SpeedTestState> probe(
@@ -48,7 +43,28 @@ class _CoreSpeedTestClient with CoreEventListener implements SpeedTestClient {
     SpeedTestSettings settings,
     String proxy,
     String id,
-  ) => core.startSpeedTest(settings, proxy, id);
+  ) async {
+    var state = await core.startSpeedTest(settings, proxy, id);
+    if (_disposed) {
+      await cancel(id);
+      return state;
+    }
+    _activeId = id;
+    try {
+      while (!_disposed &&
+          _activeId == id &&
+          state.phase != SpeedTestPhase.done) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        if (_disposed || _activeId != id) break;
+        state = await core.speedTestStatus(id);
+        if (!_disposed && _activeId == id) _updates.add(state);
+      }
+      return state;
+    } finally {
+      if (_activeId == id) _activeId = null;
+    }
+  }
+
   @override
   Future<List<SpeedTestNode>> servers(String proxy, String search, String id) =>
       core.speedTestServers(proxy, search, id);
@@ -62,13 +78,14 @@ class _CoreSpeedTestClient with CoreEventListener implements SpeedTestClient {
   }
 
   void dispose() {
-    coreEventManager.removeListener(this);
+    _disposed = true;
+    if (_activeId case final id?) unawaited(cancel(id));
     unawaited(_updates.close());
   }
 }
 
 final speedTestClientProvider = Provider.autoDispose<SpeedTestClient>((ref) {
-  final client = _CoreSpeedTestClient(ref.watch(coreHandlerProvider));
+  final client = _CoreSpeedTestClient(ref.watch(coreHandlerProvider).api);
   ref.onDispose(client.dispose);
   return client;
 });

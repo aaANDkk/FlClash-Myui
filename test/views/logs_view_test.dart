@@ -7,15 +7,16 @@ import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/views.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../helpers/page_activity.dart';
 import '../helpers/route_cover.dart';
 import '../helpers/scrollbar.dart';
 import '../helpers/test_app.dart';
-import '../helpers/host_scaffold.dart';
 
 void main() {
   const logCount = 200;
@@ -31,6 +32,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1400, 1000),
     Size? viewSize,
+    ValueListenable<bool>? active,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -47,7 +49,11 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const TestApp(child: LogsView()),
+        child: TestApp(
+          child: active == null
+              ? const LogsView()
+              : keptPage(active, const LogsView()),
+        ),
       ),
     );
     final notifier = container.read(logsProvider.notifier);
@@ -80,8 +86,12 @@ void main() {
     expect(seedLogs().map((log) => log.dateTime), contains(label.data));
 
     final scrollableRect = tester.getRect(find.byType(Scrollable).first);
-    // A 48 dp minimum thumb at the newest end centers 24 below the bar's foot.
-    final trackTop = tester.getRect(find.byType(AppBar)).bottom;
+    // A 48 dp minimum thumb at the newest end centers 24 below the bar's
+    // foot, or the header's under it.
+    final trackTop = max(
+      tester.getRect(find.byType(AppBar)).bottom,
+      scrollableRect.top,
+    );
     expect(tester.getCenter(find.byKey(hintKey)).dy, closeTo(trackTop + 24, 6));
 
     await gesture.moveBy(const Offset(0, 2000));
@@ -130,88 +140,71 @@ void main() {
     expect(hintFinder(), findsNothing);
   });
 
-  testWidgets('a one-line log is only as tall as its content', (tester) async {
-    await tester.pumpWidget(
-      const TestApp(
-        child: HostScaffold(
-          body: Column(
-            children: [
-              LogItem(
-                log: Log(payload: 'short', dateTime: '2024-01-01 12:00:00'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    final item = tester.getRect(find.byType(LogItem));
-    final header = tester.getRect(find.byType(RecordHeader));
-    final body = tester.getRect(find.byType(SelectableText));
-    expect(header.top - item.top, 10);
-    expect(item.bottom - body.bottom, 12);
-  });
-
   testWidgets('the logs and their filters stand at the list margin', (
     tester,
   ) async {
     await pumpLogsView(tester, viewSize: const Size(1400, 1000));
-    await tester.tap(find.text(LogLevel.info.name).first);
-    await tester.pumpAndSettle();
 
     final margin = tester.element(find.byType(LogsView)).listInsets.margin;
     expect(margin, isNot(16));
     final view = tester.getRect(find.byType(LogsView));
-    final card = tester.getRect(
+    final row = tester.getRect(
       find
           .descendant(
-            of: find.byType(RecordListItem).first,
+            of: find.byType(LogItem).first,
             matching: find.byType(PressSurface),
           )
           .first,
     );
-    expect(card.left - view.left, margin);
-    expect(view.right - card.right, margin);
-    expect(tester.getRect(find.byType(Chip).first).left - view.left, margin);
+    expect(row.left - view.left, margin);
+    expect(view.right - row.right, margin);
   });
 
-  for (final (name, size) in [
-    ('a phone', const Size(390, 844)),
-    ('a wide window', const Size(1400, 1000)),
-  ]) {
-    testWidgets('$name filters from a button grouped with search', (
-      tester,
-    ) async {
-      await pumpLogsView(tester, size: size, viewSize: size);
+  testWidgets('a wide window lays the logs out under column headings', (
+    tester,
+  ) async {
+    await pumpLogsView(tester, viewSize: const Size(1400, 1000));
 
-      expect(
-        find.ancestor(
-          of: find.byTooltip('Filter'),
-          matching: find.byType(TonalButtonGroup),
-        ),
-        findsOneWidget,
-      );
-      expect(find.byType(Chip), findsNothing);
+    expect(find.byType(TableColumnResizer), findsOneWidget);
+    final heading = tester.getRect(find.text('Time'));
+    final time = tester.getRect(find.text('12:00:199'));
+    expect(time.left, closeTo(heading.left, 1));
+  });
 
-      await tester.tap(find.byTooltip('More'));
-      await tester.pumpAndSettle();
-      expect(find.text('Export logs'), findsOneWidget);
-      expect(find.text('Filter'), findsNothing);
-      await tester.tapAt(Offset.zero);
-      await tester.pumpAndSettle();
+  testWidgets('a phone has no column headings', (tester) async {
+    const phone = Size(390, 844);
+    await pumpLogsView(tester, size: phone, viewSize: phone);
 
-      await tester.tap(find.byTooltip('Filter'));
-      await tester.pumpAndSettle();
-      expect(find.text('Filter'), findsOneWidget);
-      expect(find.text('Log level'), findsNothing);
-      await tester.tap(find.text(LogLevel.info.name).last);
-      await tester.pumpAndSettle();
-      await tester.tapAt(Offset.zero);
-      await tester.pumpAndSettle();
+    expect(find.byType(TableColumnResizer), findsNothing);
+    expect(find.text('12:00:199'), findsOneWidget);
+  });
 
-      expect(find.widgetWithText(Chip, LogLevel.info.name), findsOneWidget);
-    });
-  }
+  testWidgets('a wide window narrows the logs to a level from its tab', (
+    tester,
+  ) async {
+    await pumpLogsView(tester, viewSize: const Size(1400, 1000));
+    container
+        .read(logsProvider.notifier)
+        .add(
+          const Log(
+            logLevel: LogLevel.error,
+            payload: 'broken',
+            dateTime: '2024-01-01 12:01:00',
+          ),
+        );
+    await tester.pump(const Duration(milliseconds: 301));
+    await tester.pumpAndSettle();
+
+    expect(find.text('All 201'), findsOneWidget);
+    await tester.tap(find.text('error 1'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LogItem), findsOneWidget);
+    expect(find.text('broken'), findsOneWidget);
+    final header = tester.getRect(find.byType(TableColumnResizer));
+    final row = tester.getRect(find.byType(LogItem));
+    expect(row.top - header.bottom, closeTo(2, 1));
+  });
 
   testWidgets('the menu sets the Core log level', (tester) async {
     await pumpLogsView(tester);
@@ -225,31 +218,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(container.read(patchClashConfigProvider).logLevel, LogLevel.debug);
-  });
-
-  testWidgets('tapping the level reports it for filtering', (tester) async {
-    RecordFilter? clicked;
-    await tester.pumpWidget(
-      TestApp(
-        child: HostScaffold(
-          body: RecordFilterScope(
-            onFilter: (filter) => clicked = filter,
-            child: const LogItem(
-              log: Log(
-                logLevel: LogLevel.warning,
-                payload:
-                    '[TCP] dial Proxy 10.0.0.2:1 --> a.example:443 error: EOF',
-                dateTime: '2024-01-01 12:00:00',
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('warning'));
-
-    expect(clicked, const RecordFilter(RecordFacetKind.level, 'warning'));
   });
 
   group('copying a log', () {
@@ -303,7 +271,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('a wide window keeps the log selectable in place', (
+    testWidgets('a wide window opens the details in a side sheet', (
       tester,
     ) async {
       const wide = Size(1400, 1000);
@@ -314,14 +282,28 @@ void main() {
           of: find.byType(LogItem),
           matching: find.byType(SelectableText),
         ),
-        findsWidgets,
+        findsNothing,
       );
 
       await tester.tap(find.text('log 199'));
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('Copy'), findsNothing);
-      expect(copied, isNull);
+      final message = find.widgetWithText(SelectableText, 'log 199');
+      expect(message, findsOneWidget);
+      expect(tester.getRect(message).left, greaterThan(wide.width / 2));
+      expect(
+        tester
+            .widgetList<LogItem>(find.byType(LogItem))
+            .singleWhere((item) => item.log.payload == 'log 199')
+            .selected,
+        isTrue,
+      );
+
+      await tester.tap(find.byTooltip('Copy'));
+      await tester.pump();
+      expect(copied, '2024-01-01 12:00:199 [info] log 199');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
     });
   });
 
@@ -380,13 +362,100 @@ void main() {
     expect(built, 1);
   });
 
+  testWidgets('a page off screen leaves the logs until it shows again', (
+    tester,
+  ) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpLogsView(tester, active: active);
+    active.value = false;
+    await tester.pump();
+
+    container
+        .read(logsProvider.notifier)
+        .add(const Log(payload: 'away', dateTime: '2024-01-01 12:00:00'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.text('away', skipOffstage: false), findsNothing);
+
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('away'), findsOneWidget);
+  });
+
+  testWidgets('a paused page off screen still takes the logs, so none go '
+      'missing', (tester) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpLogsView(tester, active: active);
+    tester.widget<ScrollToEndBox>(find.byType(ScrollToEndBox)).onCancelToEnd!();
+    await tester.pump();
+    expect(
+      tester.widget<ScrollToEndBox>(find.byType(ScrollToEndBox)).enable,
+      isFalse,
+    );
+    active.value = false;
+    await tester.pump();
+
+    final notifier = container.read(logsProvider.notifier);
+    for (var batch = 0; batch < 3; batch++) {
+      for (var i = 0; i < 600; i++) {
+        notifier.add(
+          Log(
+            payload: 'new ${batch * 600 + i}',
+            dateTime: '2024-01-01 12:01:00',
+          ),
+        );
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+
+    final items = tester
+        .widget<RecordFeedList<Log>>(find.byType(RecordFeedList<Log>))
+        .items;
+    expect(items.map((log) => log.payload), contains('new 0'));
+  });
+
+  testWidgets('a page switched away and back rebuilds none of its logs', (
+    tester,
+  ) async {
+    final active = ValueNotifier(true);
+    addTearDown(active.dispose);
+    await pumpLogsView(
+      tester,
+      viewSize: const Size(1400, 1000),
+      active: active,
+    );
+    var built = 0;
+    debugOnRebuildDirtyWidget = (element, _) {
+      if (element.widget is LogItem) {
+        built++;
+      }
+    };
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+
+    active.value = false;
+    await tester.pump();
+    active.value = true;
+    await tester.pump();
+    await tester.pump();
+    debugOnRebuildDirtyWidget = null;
+
+    expect(built, 0);
+  });
+
   testWidgets('a page pushed over the logs and popped rebuilds none of them', (
     tester,
   ) async {
-    await pumpLogsView(tester);
+    await pumpLogsView(tester, viewSize: const Size(1400, 1000));
+    expect(find.byType(TableColumnResizer), findsOneWidget);
 
     expect(
-      await rebuildsWhileCovered<LogsView>(tester, find.byType(LogsView)),
+      await rebuildsWhileCovered<LogItem>(tester, find.byType(LogsView)),
       0,
     );
   });

@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use super::command::{self, ProxyCommand};
+use super::command::ProxyCommand;
 use super::{without_wininet_local, Target, PROXY_HOST};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,18 +15,14 @@ const FALLBACK_BACKENDS: [Backend; 2] = [Backend::Gnome, Backend::Kde];
 const KDE_CONFIG_WRITERS: [&str; 2] = ["kwriteconfig6", "kwriteconfig5"];
 const PROXY_TYPES: [&str; 3] = ["http", "https", "socks"];
 
-pub fn start(target: &Target) -> bool {
-    let Some((home, backend, tool)) = environment() else {
-        return false;
-    };
-    command::run_all(start_commands(target, &home, backend, tool), command::spawn)
+pub fn start_plan(target: &Target) -> Option<Vec<ProxyCommand>> {
+    let (home, backend, tool) = environment()?;
+    Some(start_commands(target, &home, backend, tool))
 }
 
-pub fn stop() -> bool {
-    let Some((home, backend, tool)) = environment() else {
-        return false;
-    };
-    command::run_all(stop_commands(&home, backend, tool), command::spawn)
+pub fn stop_plan() -> Option<Vec<ProxyCommand>> {
+    let (home, backend, tool) = environment()?;
+    Some(stop_commands(&home, backend, tool))
 }
 
 fn environment() -> Option<(String, Backend, &'static str)> {
@@ -501,11 +497,5 @@ mod tests {
             let mirrored: Vec<Vec<String>> = mirrored.into_iter().map(|(args, _)| args).collect();
             assert_eq!(mirrored, expected);
         }
-    }
-
-    #[test]
-    fn a_missing_gsettings_does_not_fail_the_kde_setup() {
-        let commands = start_commands(&pac(), "/home/user", Backend::Kde, "kwriteconfig6");
-        assert!(command::run_all(commands, |c| c.program != "gsettings"));
     }
 }

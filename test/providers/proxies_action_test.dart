@@ -1,10 +1,7 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
-import 'package:fl_clash/core/method.dart';
+import 'package:fl_clash/core/core.dart';
 import 'package:fl_clash/database/database.dart' as db;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
@@ -20,9 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 
+import '../helpers/core_mocks.dart';
+import '../helpers/database.dart';
 import '../helpers/test_profiles.dart';
-
-class MockCoreHandlerInterface extends Mock implements CoreHandlerInterface {}
 
 const _testUrl = 'http://delay.test';
 
@@ -30,6 +27,13 @@ Group _group(String name, List<Proxy> all) =>
     Group(type: GroupType.Selector, name: name, all: all);
 
 const _proxy = Proxy(name: 'HK-01', type: 'ss');
+
+class _ThrowingGroupsDto extends ProxyGroupsDto {
+  const _ThrowingGroupsDto();
+
+  @override
+  List<GroupInfo> get groups => throw const FormatException('bad groups dto');
+}
 
 Profile _selectedProfile(String proxyName) => Profile(
   id: 1,
@@ -39,21 +43,65 @@ Profile _selectedProfile(String proxyName) => Profile(
 
 final _delayKey = delayTestKey(_testUrl, 'HK-01');
 
-TestDelayParams _delayTest(String testUrl, [String? proxyName]) {
-  var matcher = isA<TestDelayParams>().having(
-    (params) => params.testUrl,
-    'testUrl',
-    testUrl,
-  );
-  if (proxyName != null) {
-    matcher = matcher.having(
-      (params) => params.proxyName,
-      'proxyName',
-      proxyName,
+Future<DelayResult> _delayCall(MockCoreApi api, [String? proxy, String? url]) =>
+    api.testDelay(
+      proxy ?? any(),
+      url: url ?? any(named: 'url'),
+      timeout: any(named: 'timeout'),
+      abort: any(named: 'abort'),
+    );
+
+class _Probe {
+  _Probe(this.name, this.url, this.timeout, Future<void>? abort) {
+    unawaited(
+      abort?.then((_) {
+        if (!_answer.isCompleted) {
+          aborted = true;
+          fail(const CoreMethodException(code: 'cancelled', message: ''));
+        }
+      }),
     );
   }
-  return any(that: matcher);
+
+  final String name;
+  final String url;
+  final int? timeout;
+  final Completer<DelayResult> _answer = Completer();
+  bool aborted = false;
+
+  bool get inFlight => !_answer.isCompleted;
+
+  Future<DelayResult> get future => _answer.future;
+
+  void answer(int value) =>
+      _answer.complete(DelayResult(name: name, url: url, value: value));
+
+  void fail(Object error) => _answer.completeError(error);
 }
+
+List<_Probe> _stubProbes(
+  MockCoreApi api, [
+  void Function(_Probe probe)? drive,
+]) {
+  final probes = <_Probe>[];
+  when(() => _delayCall(api)).thenAnswer((invocation) {
+    final probe = _Probe(
+      invocation.positionalArguments[0] as String,
+      invocation.namedArguments[#url] as String,
+      invocation.namedArguments[#timeout] as int?,
+      invocation.namedArguments[#abort] as Future<void>?,
+    );
+    probes.add(probe);
+    if (drive != null) {
+      scheduleMicrotask(() => drive(probe));
+    }
+    return probe.future;
+  });
+  return probes;
+}
+
+List<Proxy> _nodes(String prefix, int count) =>
+    List.generate(count, (index) => Proxy(name: '$prefix-$index', type: 'ss'));
 
 ProviderContainer _delayContainer(ProviderContainer Function() build) {
   final container = build();
@@ -62,36 +110,33 @@ ProviderContainer _delayContainer(ProviderContainer Function() build) {
   return container;
 }
 
-ExternalProvider _provider(String name, {int count = 1}) => ExternalProvider(
+ProviderInfo _providerInfo(String name, {int count = 1}) => ProviderInfo(
   name: name,
-  type: 'Proxy',
-  count: count,
+  type: ProviderKindDto.proxy,
   vehicleType: 'HTTP',
-  updateAt: DateTime.utc(2026),
+  count: count,
+  path: '',
+  updatedAt: DateTime.utc(2026).millisecondsSinceEpoch,
 );
+
+ExternalProvider _provider(String name, {int count = 1}) =>
+    providerOf(_providerInfo(name, count: count));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  late MockCoreHandlerInterface core;
+  late CoreMocks mocks;
 
   setUpAll(() async {
-    registerFallbackValue(
-      const ChangeProxyParams(groupName: 'G', proxyName: 'P'),
-    );
-    registerFallbackValue(
-      const TestDelayParams(proxyName: 'P', testUrl: 'U', timeout: 0),
-    );
-    core = MockCoreHandlerInterface();
     loadAppLocalizations(const Locale('en'));
   });
 
-  setUp(() => reset(core));
+  setUp(() => mocks = coreMocks());
 
   ProviderContainer buildContainer({Profile? profile}) {
     final container = ProviderContainer(
       overrides: [
-        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        coreHandlerProvider.overrideWithValue(mocks.controller),
         profilesProvider.overrideWith(() => TestProfiles([?profile])),
         currentProfileIdProvider.overrideWithBuild((_, _) => profile?.id),
       ],
@@ -110,89 +155,179 @@ void main() {
     return container;
   }
 
+  const proxyListing = ProxyGroupsDto(
+    order: ['Proxy', 'Direct'],
+    groups: [
+      GroupInfo(
+        name: 'Proxy',
+        type: 'Selector',
+        now: 'HK-01',
+        all: ['HK-01'],
+        testUrl: '',
+        hidden: false,
+        icon: '',
+        emptyFallback: '',
+      ),
+      GroupInfo(
+        name: 'Direct',
+        type: 'Direct',
+        testUrl: '',
+        hidden: false,
+        icon: '',
+        emptyFallback: '',
+      ),
+    ],
+    nodes: [NodeInfo(name: 'HK-01', type: 'ss')],
+  );
+
   group('updateGroups', () {
-    test('publishes the groups derived from core proxy data', () async {
-      when(core.getProxies).thenAnswer(
-        (_) async => ProxiesData(
-          all: const ['Proxy', 'Direct'],
-          proxies: Map<String, dynamic>.from({
-            'Proxy': Map<String, dynamic>.from({
-              'name': 'Proxy',
-              'type': 'Selector',
-              'now': 'HK-01',
-              'all': ['HK-01'],
-            }),
-            'Direct': Map<String, dynamic>.from({
-              'name': 'Direct',
-              'type': 'Direct',
-            }),
-            'HK-01': Map<String, dynamic>.from({'name': 'HK-01', 'type': 'ss'}),
-          }),
+    void told(ProviderContainer container, ProxyGroupsDto listing) =>
+        container.read(proxyWorkerProvider).apply(DecodedProxiesReset(listing));
+
+    ProxyGroupsDto listingOf(
+      String group,
+      List<String> members, {
+      String type = 'Selector',
+    }) => ProxyGroupsDto(
+      order: [group],
+      groups: [
+        GroupInfo(
+          name: group,
+          type: type,
+          now: members.first,
+          all: members,
+          testUrl: '',
+          hidden: false,
+          icon: '',
+          emptyFallback: '',
         ),
-      );
+      ],
+      nodes: [for (final name in members) NodeInfo(name: name, type: 'ss')],
+    );
+
+    List<String> namesIn(ProviderContainer container) => [
+      for (final group in container.read(groupsProvider)) group.name,
+    ];
+
+    test('publishes the groups of the listing the watch holds', () async {
       final container = buildContainer();
+      told(container, proxyListing);
 
       await actionOf(container).updateGroups();
 
-      final groups = container.read(groupsProvider);
-      expect(groups.map((group) => group.name), ['Proxy']);
-      expect(groups.single.all.map((proxy) => proxy.name), ['HK-01']);
+      expect(namesIn(container), ['Proxy']);
+      expect(
+        container.read(groupsProvider).single.all.map((proxy) => proxy.name),
+        ['HK-01'],
+      );
     });
 
     test(
-      'publishes the groups once a retry succeeds after core throws',
+      'a restarted Core with no config yet leaves the groups shown',
       () async {
-        var attempt = 0;
-        when(core.getProxies).thenAnswer((_) async {
-          attempt++;
-          if (attempt == 1) {
-            throw StateError('core down');
-          }
-          return ProxiesData(
-            all: const ['Proxy', 'Direct'],
-            proxies: Map<String, dynamic>.from({
-              'Proxy': Map<String, dynamic>.from({
-                'name': 'Proxy',
-                'type': 'Selector',
-                'now': 'HK-01',
-                'all': ['HK-01'],
-              }),
-              'Direct': Map<String, dynamic>.from({
-                'name': 'Direct',
-                'type': 'Direct',
-              }),
-              'HK-01': Map<String, dynamic>.from({
-                'name': 'HK-01',
-                'type': 'ss',
-              }),
-            }),
-          );
-        });
         final container = buildContainer();
-
+        told(container, proxyListing);
         await actionOf(container).updateGroups();
 
-        final groups = container.read(groupsProvider);
-        expect(groups.map((group) => group.name), ['Proxy']);
-        verify(core.getProxies).called(2);
+        told(container, const ProxyGroupsDto());
+        await actionOf(container).updateGroups();
+
+        expect(namesIn(container), ['Proxy']);
       },
     );
+
+    test('keeps a smart group', () async {
+      final container = buildContainer();
+      told(container, listingOf('S', ['a'], type: 'Smart'));
+
+      await actionOf(container).updateGroups();
+
+      expect(container.read(groupsProvider).single.type, GroupType.Smart);
+    });
+
+    test('sorts by the delays measured when it sorts by delay', () async {
+      final container = buildContainer();
+      told(container, listingOf('Proxy', ['Slow', 'Fast']));
+      container
+          .read(proxiesStyleSettingProvider.notifier)
+          .update((state) => state.copyWith(sortType: ProxiesSortType.delay));
+      final testUrl = container.read(patchClashConfigProvider).testUrl;
+      container.read(delayDataSourceProvider.notifier)
+        ..setDelay(Delay(url: testUrl, name: 'Slow', value: 300))
+        ..setDelay(Delay(url: testUrl, name: 'Fast', value: 40));
+
+      await actionOf(container).updateGroups();
+
+      expect(container.read(groupsProvider).single.all.map((p) => p.name), [
+        'Fast',
+        'Slow',
+      ]);
+    });
+
+    test('an older listing never lands on a newer one', () async {
+      final container = buildContainer();
+      final action = actionOf(container);
+      told(
+        container,
+        listingOf('Older', [for (var i = 0; i < 100000; i++) 'node-$i']),
+      );
+      final older = action.updateGroups();
+      told(container, listingOf('Newer', ['a']));
+
+      await Future.wait([older, action.updateGroups()]);
+
+      expect(namesIn(container), ['Newer']);
+    });
 
     test(
-      'clears the groups once retry is exhausted after core throws',
+      'a call ends with its build while more keep being asked for',
       () async {
-        when(core.getProxies).thenThrow(StateError('core down'));
         final container = buildContainer();
-        container.read(groupsProvider.notifier).value = [
-          _group('Stale', const []),
-        ];
+        final action = actionOf(container);
+        var churning = true;
+        var published = 0;
+        container.listen(groupsProvider, (_, _) {
+          published++;
+          if (churning) {
+            told(container, listingOf('Round$published', ['a']));
+            unawaited(action.updateGroups());
+          }
+        });
+        told(container, listingOf('First', ['a']));
+        final first = action.updateGroups();
+        final second = action.updateGroups();
 
-        await actionOf(container).updateGroups();
+        await first.timeout(const Duration(seconds: 5));
+        expect(published, 1);
+        await second.timeout(const Duration(seconds: 5));
+        expect(published, 2);
 
-        expect(container.read(groupsProvider), isEmpty);
-        verify(core.getProxies).called(3);
+        churning = false;
+        await action.updateGroups();
       },
     );
+
+    test('the requests made during a build share the next one', () async {
+      final container = buildContainer();
+      final action = actionOf(container);
+      final published = <List<String>>[];
+      container.listen(
+        groupsProvider,
+        (_, groups) => published.add([for (final group in groups) group.name]),
+      );
+      told(container, listingOf('First', ['a']));
+      final first = action.updateGroups();
+      told(container, listingOf('Second', ['a']));
+      final second = action.updateGroups();
+      told(container, listingOf('Third', ['a']));
+
+      await Future.wait([first, second, action.updateGroups()]);
+
+      expect(published, [
+        ['First'],
+        ['Third'],
+      ]);
+    });
 
     test('a core status change alone does not clear the groups', () {
       final container = buildContainer();
@@ -209,15 +344,59 @@ void main() {
         'Stale',
       ]);
     });
+
+    test(
+      'an apply error does not hang updateGroups and recovers on the next reset',
+      () async {
+        final container = buildContainer();
+        final action = actionOf(container);
+        told(container, listingOf('Initial', ['a']));
+        await action.updateGroups();
+        expect(namesIn(container), ['Initial']);
+
+        told(container, const _ThrowingGroupsDto());
+        await action.updateGroups().timeout(const Duration(seconds: 2));
+        expect(namesIn(container), ['Initial']);
+
+        container
+            .read(proxyWorkerProvider)
+            .apply(
+              const ProxiesChanged(
+                ProxyDelta(
+                  order: ['Partial'],
+                  groups: [
+                    GroupInfo(
+                      name: 'Partial',
+                      type: 'Selector',
+                      now: 'p',
+                      all: ['p'],
+                      testUrl: '',
+                      hidden: false,
+                      icon: '',
+                      emptyFallback: '',
+                    ),
+                  ],
+                  nodes: [NodeInfo(name: 'p', type: 'ss')],
+                ),
+              ),
+            );
+        await action.updateGroups().timeout(const Duration(seconds: 2));
+        expect(namesIn(container), ['Initial']);
+
+        told(container, listingOf('Recovered', ['r']));
+        await action.updateGroups().timeout(const Duration(seconds: 2));
+        expect(namesIn(container), ['Recovered']);
+      },
+    );
   });
 
   group('changeProxy', () {
     setUp(() {
       when(
-        () => core.changeProxy(any()),
-      ).thenAnswer((_) async => const ChangeProxyResult(changed: true));
-      when(core.closeConnections).thenAnswer((_) async => true);
-      when(core.resetConnections).thenAnswer((_) async => true);
+        () => mocks.api.selectProxy(any(), any()),
+      ).thenAnswer((_) async => (changed: true, seq: 1));
+      when(mocks.api.closeConnections).thenAnswer((_) async {});
+      when(mocks.api.resetNetwork).thenAnswer((_) async {});
     });
 
     test('closes connections when enabled', () async {
@@ -230,13 +409,9 @@ void main() {
         container,
       ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
 
-      verify(
-        () => core.changeProxy(
-          const ChangeProxyParams(groupName: 'Proxy', proxyName: 'HK-01'),
-        ),
-      ).called(1);
-      verify(core.closeConnections).called(1);
-      verifyNever(core.resetConnections);
+      verify(() => mocks.api.selectProxy('Proxy', 'HK-01')).called(1);
+      verify(mocks.api.closeConnections).called(1);
+      verifyNever(mocks.api.resetNetwork);
     });
 
     test('resets connections instead when the setting is off', () async {
@@ -249,12 +424,12 @@ void main() {
         container,
       ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
 
-      verify(core.resetConnections).called(1);
-      verifyNever(core.closeConnections);
+      verify(mocks.api.resetNetwork).called(1);
+      verifyNever(mocks.api.closeConnections);
     });
 
     test('a failing connection reset does not fail the switch', () async {
-      when(core.closeConnections).thenThrow(
+      when(mocks.api.closeConnections).thenThrow(
         const CoreMethodException(
           code: 'transport_disconnected',
           message: 'Core RPC client is closed',
@@ -269,7 +444,7 @@ void main() {
         container,
       ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
 
-      verify(core.closeConnections).called(1);
+      verify(mocks.api.closeConnections).called(1);
       expect(container.read(currentProfileProvider)?.selectedMap, {
         'Proxy': 'HK-01',
       });
@@ -277,38 +452,43 @@ void main() {
     });
 
     test('skips the connection reset when the switch itself fails', () async {
-      when(() => core.changeProxy(any())).thenThrow(StateError('core down'));
+      when(
+        () => mocks.api.selectProxy(any(), any()),
+      ).thenThrow(StateError('core down'));
       final container = runningContainer();
 
       await actionOf(
         container,
       ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
 
-      verifyNever(core.closeConnections);
-      verifyNever(core.resetConnections);
+      verifyNever(mocks.api.closeConnections);
+      verifyNever(mocks.api.resetNetwork);
     });
 
     test(
       'skips the connection reset when the Core reports no change',
       () async {
         when(
-          () => core.changeProxy(any()),
-        ).thenAnswer((_) async => const ChangeProxyResult(changed: false));
+          () => mocks.api.selectProxy(any(), any()),
+        ).thenAnswer((_) async => (changed: false, seq: 1));
         final container = runningContainer();
 
         await actionOf(
           container,
         ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
 
-        verifyNever(core.closeConnections);
-        verifyNever(core.resetConnections);
+        verifyNever(mocks.api.closeConnections);
+        verifyNever(mocks.api.resetNetwork);
         expect(container.read(routeTrackerProvider).picks, 0);
       },
     );
 
-    test('rolls the selection back when the Core answers a message', () async {
-      when(() => core.changeProxy(any())).thenAnswer(
-        (_) async => const ChangeProxyResult(message: 'proxy not exist'),
+    test('rolls the selection back when the Core refuses the switch', () async {
+      when(() => mocks.api.selectProxy(any(), any())).thenThrow(
+        const CoreMethodException(
+          code: 'not_found',
+          message: 'proxy not exist',
+        ),
       );
       final container = buildContainer(profile: _selectedProfile('HK-00'));
 
@@ -316,7 +496,7 @@ void main() {
         container,
       ).changeProxy(groupName: 'Proxy', proxyName: 'HK-01');
 
-      verifyNever(core.closeConnections);
+      verifyNever(mocks.api.closeConnections);
       expect(container.read(currentProfileProvider)?.selectedMap, {
         'Proxy': 'HK-00',
       });
@@ -335,7 +515,9 @@ void main() {
     });
 
     test('rolls the selection back when the switch fails', () async {
-      when(() => core.changeProxy(any())).thenThrow(StateError('core down'));
+      when(
+        () => mocks.api.selectProxy(any(), any()),
+      ).thenThrow(StateError('core down'));
       final container = buildContainer(profile: _selectedProfile('HK-00'));
 
       await actionOf(
@@ -350,7 +532,9 @@ void main() {
     test(
       'rolls back to the last selection the Core applied, not the last tap',
       () async {
-        when(() => core.changeProxy(any())).thenThrow(StateError('core down'));
+        when(
+          () => mocks.api.selectProxy(any(), any()),
+        ).thenThrow(StateError('core down'));
         final container = buildContainer(profile: _selectedProfile('HK-00'));
         final action = actionOf(container);
 
@@ -374,13 +558,13 @@ void main() {
     test('marks the node pending while it runs, then records it', () async {
       late ProviderContainer container;
       final observed = <bool>[];
-      when(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).thenAnswer((
+      when(() => _delayCall(mocks.api, 'HK-01', _testUrl)).thenAnswer((
         _,
       ) async {
         observed.add(
           container.read(pendingDelayTestsProvider).containsKey(_delayKey),
         );
-        return const Delay(name: 'HK-01', url: _testUrl, value: 128);
+        return const DelayResult(name: 'HK-01', url: _testUrl, value: 128);
       });
       container = _delayContainer(buildContainer);
 
@@ -393,7 +577,7 @@ void main() {
 
     test('keeps the last measurement when the Core does not answer', () async {
       when(
-        () => core.testDelay(_delayTest(_testUrl, 'HK-01')),
+        () => _delayCall(mocks.api, 'HK-01', _testUrl),
       ).thenThrow(TimeoutException('no answer'));
       final container = _delayContainer(buildContainer);
       container
@@ -408,7 +592,7 @@ void main() {
 
     test('falls back to untested when a throwing call had no value', () async {
       when(
-        () => core.testDelay(_delayTest(_testUrl, 'HK-01')),
+        () => _delayCall(mocks.api, 'HK-01', _testUrl),
       ).thenThrow(StateError('channel is gone'));
       final container = _delayContainer(buildContainer);
 
@@ -425,20 +609,19 @@ void main() {
 
       expect(container.read(delayDataSourceProvider), isEmpty);
       expect(container.read(pendingDelayTestsProvider), isEmpty);
-      verifyNever(() => core.testDelay(any()));
+      verifyNever(() => _delayCall(mocks.api));
     });
   });
 
   group('delayTest', () {
+    DelayTestPhase? phaseOf(
+      ProviderContainer container,
+      String name, [
+      String url = _testUrl,
+    ]) => container.read(pendingDelayTestsProvider)[delayTestKey(url, name)];
+
     test('measures every proxy and bumps the sort counter', () async {
-      when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer(
-        (invocation) async => Delay(
-          name:
-              (invocation.positionalArguments[0] as TestDelayParams).proxyName,
-          url: _testUrl,
-          value: 10,
-        ),
-      );
+      _stubProbes(mocks.api, (probe) => probe.answer(10));
       final container = _delayContainer(buildContainer);
       final before = container.read(sortNumProvider);
 
@@ -446,103 +629,147 @@ void main() {
         container,
       ).delayTest(const [_proxy, Proxy(name: 'HK-02', type: 'ss')]);
 
-      final delays = container.read(delayDataSourceProvider)[_testUrl];
-      expect(delays?['HK-01'], 10);
-      expect(delays?['HK-02'], 10);
+      expect(container.read(delayDataSourceProvider)[_testUrl], {
+        'HK-01': 10,
+        'HK-02': 10,
+      });
       expect(container.read(sortNumProvider), before + 1);
       expect(container.read(pendingDelayTestsProvider), isEmpty);
     });
 
-    test('lands a run of quick results in batches, not one per node', () async {
-      when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer(
-        (invocation) async => Delay(
-          name:
-              (invocation.positionalArguments[0] as TestDelayParams).proxyName,
-          url: _testUrl,
-          value: 10,
-        ),
-      );
+    test('shows each result as it arrives, on no timer', () async {
+      final probes = _stubProbes(mocks.api);
       final container = _delayContainer(buildContainer);
-      var delayChanges = 0;
-      var pendingChanges = 0;
-      container.listen(delayDataSourceProvider, (_, _) => delayChanges++);
-      container.listen(pendingDelayTestsProvider, (_, _) => pendingChanges++);
-      final proxies = List.generate(
-        1000,
-        (index) => Proxy(name: 'HK-$index', type: 'ss'),
-      );
-
-      await actionOf(container).delayTest(proxies);
-
+      final run = actionOf(
+        container,
+      ).delayTest(_nodes('HK', maxConcurrentDelayTests + 1));
+      await pumpEventQueue();
+      expect(phaseOf(container, 'HK-0'), DelayTestPhase.running);
       expect(
-        container.read(delayDataSourceProvider)[_testUrl],
-        hasLength(1000),
+        phaseOf(container, 'HK-$maxConcurrentDelayTests'),
+        DelayTestPhase.queued,
       );
+
+      probes.first.answer(10);
+      await pumpEventQueue();
+
+      expect(container.read(delayDataSourceProvider)[_testUrl], {'HK-0': 10});
+      expect(phaseOf(container, 'HK-0'), isNull);
+      expect(
+        phaseOf(container, 'HK-$maxConcurrentDelayTests'),
+        DelayTestPhase.running,
+      );
+
+      for (final probe in probes.where((probe) => probe.inFlight).toList()) {
+        probe.answer(10);
+      }
+      await run;
       expect(container.read(pendingDelayTestsProvider), isEmpty);
-      expect(delayChanges, 1);
-      expect(pendingChanges, lessThanOrEqualTo(2));
     });
 
     test(
-      'marks only nodes the pool runs as running, the rest queued',
+      'every group and later request shares one window, refilled one by one',
       () async {
-        final answers = <String, Completer<Delay>>{};
-        when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer(
-          (invocation) => answers
-              .putIfAbsent(
-                (invocation.positionalArguments[0] as TestDelayParams)
-                    .proxyName,
-                Completer<Delay>.new,
-              )
-              .future,
-        );
+        const otherUrl = 'http://other.test';
+        final probes = _stubProbes(mocks.api);
         final container = _delayContainer(buildContainer);
-        final proxies = List.generate(
-          maxConcurrentDelayTests + 1,
-          (index) => Proxy(name: 'HK-$index', type: 'ss'),
-        );
-        DelayTestPhase? phaseOf(int index) => container.read(
-          pendingDelayTestsProvider,
-        )[delayTestKey(_testUrl, 'HK-$index')];
+        final action = actionOf(container);
+        int inFlight() => probes.where((probe) => probe.inFlight).length;
 
-        final run = actionOf(container).delayTest(proxies);
+        final first = action.delayTestGroups([
+          _group('A', _nodes('A', 20)),
+          Group(
+            type: GroupType.URLTest,
+            name: 'B',
+            testUrl: otherUrl,
+            all: _nodes('B', 20),
+          ),
+        ]);
+        await pumpEventQueue();
+        expect(inFlight(), maxConcurrentDelayTests);
+        expect(probes.where((probe) => probe.url == otherUrl), isNotEmpty);
 
-        expect(phaseOf(0), DelayTestPhase.running);
-        expect(phaseOf(maxConcurrentDelayTests - 1), DelayTestPhase.running);
-        expect(phaseOf(maxConcurrentDelayTests), DelayTestPhase.queued);
+        final second = action.delayTest(_nodes('C', 10));
+        await pumpEventQueue();
+        expect(probes, hasLength(maxConcurrentDelayTests));
 
-        answers['HK-0']!.completeError(TimeoutException('no answer'));
-        await Future<void>.delayed(renderThrottleDuration * 2);
+        probes.first.answer(10);
+        await pumpEventQueue();
+        expect(probes, hasLength(maxConcurrentDelayTests + 1));
+        expect(probes.last.name, 'B-12');
 
-        expect(phaseOf(0), isNull);
-        expect(phaseOf(maxConcurrentDelayTests), DelayTestPhase.running);
-
-        for (final answer in answers.values) {
-          if (!answer.isCompleted) {
-            answer.completeError(TimeoutException('no answer'));
-          }
+        while (probes.any((probe) => probe.inFlight)) {
+          expect(inFlight(), lessThanOrEqualTo(maxConcurrentDelayTests));
+          probes.firstWhere((probe) => probe.inFlight).answer(10);
+          await pumpEventQueue();
         }
-        await run;
-
-        expect(container.read(pendingDelayTestsProvider), isEmpty);
+        await (first, second).wait;
+        expect(probes, hasLength(50));
       },
     );
 
-    test('probes a node that appears twice only once', () async {
-      when(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).thenAnswer(
-        (_) async => const Delay(name: 'HK-01', url: _testUrl, value: 10),
-      );
+    test('a target queued or in flight is not sent again', () async {
+      final probes = _stubProbes(mocks.api);
       final container = _delayContainer(buildContainer);
+      final action = actionOf(container);
+      final nodes = _nodes('HK', maxConcurrentDelayTests + 1);
+      final before = container.read(sortNumProvider);
 
-      await actionOf(container).delayTest(const [_proxy, _proxy]);
+      final first = action.delayTest(nodes);
+      var secondDone = false;
+      final second = action
+          .delayTest([nodes.first, nodes.last])
+          .then((_) => secondDone = true);
+      await pumpEventQueue();
+      expect(probes, hasLength(maxConcurrentDelayTests));
 
-      verify(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).called(1);
+      probes.first.answer(10);
+      await pumpEventQueue();
+      expect(probes, hasLength(nodes.length));
+      expect(secondDone, isFalse);
+      expect(container.read(sortNumProvider), before);
+
+      probes.last.answer(10);
+      await second;
+      expect(container.read(sortNumProvider), before + 1);
+
+      for (final probe in probes.where((probe) => probe.inFlight).toList()) {
+        probe.answer(10);
+      }
+      await first;
+      expect(container.read(pendingDelayTestsProvider), isEmpty);
+
+      final again = action.delayTest([nodes.first]);
+      await pumpEventQueue();
+      expect(probes, hasLength(nodes.length + 1));
+      probes.last.answer(10);
+      await again;
     });
 
-    test('passes the delay test timeout setting to the core', () async {
-      when(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).thenAnswer(
-        (_) async => const Delay(name: 'HK-01', url: _testUrl, value: 10),
+    test('a tap on one node does not wait for the window', () async {
+      final probes = _stubProbes(mocks.api);
+      final container = _delayContainer(buildContainer);
+      final action = actionOf(container);
+      final run = action.delayTest(_nodes('HK', maxConcurrentDelayTests + 1));
+
+      final tap = action.proxyDelayTest(_proxy);
+      final queuedTap = action.proxyDelayTest(
+        const Proxy(name: 'HK-$maxConcurrentDelayTests', type: 'ss'),
       );
+      await pumpEventQueue();
+
+      expect(probes, hasLength(maxConcurrentDelayTests + 1));
+      expect(probes.last.name, 'HK-01');
+      while (probes.any((probe) => probe.inFlight)) {
+        probes.firstWhere((probe) => probe.inFlight).answer(10);
+        await pumpEventQueue();
+      }
+      await (run, tap, queuedTap).wait;
+      expect(probes, hasLength(maxConcurrentDelayTests + 2));
+    });
+
+    test('asks for the address and the timeout the settings give', () async {
+      final probes = _stubProbes(mocks.api, (probe) => probe.answer(10));
       final container = _delayContainer(buildContainer);
       container
           .read(appSettingProvider.notifier)
@@ -550,27 +777,22 @@ void main() {
 
       await actionOf(container).delayTest(const [_proxy]);
 
-      verify(
-        () => core.testDelay(
-          const TestDelayParams(
-            proxyName: 'HK-01',
-            testUrl: _testUrl,
-            timeout: 2000,
-          ),
-        ),
-      ).called(1);
+      expect(probes.single.url, _testUrl);
+      expect(probes.single.timeout, 2000);
     });
 
-    test('testing groups probes a shared node once per test URL', () async {
+    test('probes a node that appears twice only once', () async {
+      final probes = _stubProbes(mocks.api, (probe) => probe.answer(10));
+      final container = _delayContainer(buildContainer);
+
+      await actionOf(container).delayTest(const [_proxy, _proxy]);
+
+      expect(probes, hasLength(1));
+    });
+
+    test('testing groups runs a shared node once per test URL', () async {
       const otherUrl = 'http://other.test';
-      when(() => core.testDelay(any())).thenAnswer(
-        (invocation) async => Delay(
-          url: (invocation.positionalArguments[0] as TestDelayParams).testUrl,
-          name:
-              (invocation.positionalArguments[0] as TestDelayParams).proxyName,
-          value: 10,
-        ),
-      );
+      final probes = _stubProbes(mocks.api, (probe) => probe.answer(10));
       final container = _delayContainer(buildContainer);
       final before = container.read(sortNumProvider);
 
@@ -585,23 +807,17 @@ void main() {
         ),
       ]);
 
-      verify(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).called(1);
-      verify(() => core.testDelay(_delayTest(_testUrl, 'HK-02'))).called(1);
-      verify(() => core.testDelay(_delayTest(otherUrl, 'HK-01'))).called(1);
+      expect(
+        [for (final probe in probes) '${probe.url} ${probe.name}'],
+        ['$_testUrl HK-01', '$_testUrl HK-02', '$otherUrl HK-01'],
+      );
       expect(container.read(sortNumProvider), before + 1);
     });
 
     test(
       'testing a page group probes the nodes the timeout filter hides',
       () async {
-        when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer(
-          (invocation) async => Delay(
-            name: (invocation.positionalArguments[0] as TestDelayParams)
-                .proxyName,
-            url: _testUrl,
-            value: 10,
-          ),
-        );
+        final probes = _stubProbes(mocks.api, (probe) => probe.answer(10));
         final container = _delayContainer(buildContainer);
         container
             .read(groupsProvider.notifier)
@@ -624,23 +840,14 @@ void main() {
 
         await actionOf(container).delayTestPageGroup('Proxy');
 
-        verify(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).called(1);
-        verify(() => core.testDelay(_delayTest(_testUrl, 'HK-02'))).called(1);
-        verifyNever(() => core.testDelay(_delayTest(_testUrl, 'JP-01')));
+        expect([for (final probe in probes) probe.name], ['HK-01', 'HK-02']);
       },
     );
 
     test(
       'a group tested away from the proxies page ignores its search',
       () async {
-        when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer(
-          (invocation) async => Delay(
-            name: (invocation.positionalArguments[0] as TestDelayParams)
-                .proxyName,
-            url: _testUrl,
-            value: 10,
-          ),
-        );
+        final probes = _stubProbes(mocks.api, (probe) => probe.answer(10));
         final container = _delayContainer(buildContainer);
         container
             .read(groupsProvider.notifier)
@@ -659,16 +866,12 @@ void main() {
           container,
         ).delayTestPageGroup('Proxy', matchSearch: false);
 
-        verify(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).called(1);
-        verify(() => core.testDelay(_delayTest(_testUrl, 'JP-01'))).called(1);
+        expect([for (final probe in probes) probe.name], ['HK-01', 'JP-01']);
       },
     );
 
     test('a page group holds its testing mark until the run settles', () async {
-      final release = Completer<Delay>();
-      when(
-        () => core.testDelay(_delayTest(_testUrl, 'HK-01')),
-      ).thenAnswer((_) => release.future);
+      final probes = _stubProbes(mocks.api);
       final container = _delayContainer(buildContainer);
       container
           .read(groupsProvider.notifier)
@@ -682,120 +885,140 @@ void main() {
       await actionOf(container).delayTestPageGroup('Proxy');
 
       expect(container.read(delayTestingGroupsProvider), {'Proxy'});
-      release.completeError(
+      probes.single.fail(
         const CoreMethodException(code: 'internal_error', message: 'boom'),
       );
       await run;
 
-      verify(() => core.testDelay(_delayTest(_testUrl, 'HK-01'))).called(1);
+      expect(probes, hasLength(1));
       expect(container.read(delayTestingGroupsProvider), isEmpty);
     });
 
-    test('stops the run once the transport is gone', () async {
-      var calls = 0;
-      when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer((_) async {
-        calls++;
-        throw const CoreMethodException(
+    test('drops the whole window once the transport is gone', () async {
+      final probes = _stubProbes(mocks.api);
+      final container = _delayContainer(buildContainer);
+      final run = actionOf(
+        container,
+      ).delayTest(_nodes('HK', maxConcurrentDelayTests * 3));
+      await pumpEventQueue();
+
+      probes.first.fail(
+        const CoreMethodException(
           code: 'transport_disconnected',
           message: 'the Core is gone',
-        );
-      });
-      final container = _delayContainer(buildContainer);
-      final proxies = List.generate(
-        maxConcurrentDelayTests * 3,
-        (index) => Proxy(name: 'HK-$index', type: 'ss'),
+        ),
       );
+      await run;
 
-      await actionOf(container).delayTest(proxies);
-
-      expect(calls, lessThanOrEqualTo(maxConcurrentDelayTests));
-      expect(calls, lessThan(proxies.length));
+      expect(probes, hasLength(maxConcurrentDelayTests));
+      expect(probes.skip(1).every((probe) => probe.aborted), isTrue);
       expect(container.read(delayDataSourceProvider), isEmpty);
       expect(container.read(pendingDelayTestsProvider), isEmpty);
     });
 
-    test('a proxy that answers nothing leaves the rest of the run', () async {
-      var calls = 0;
-      when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer((
-        invocation,
-      ) async {
-        calls++;
-        final name =
-            (invocation.positionalArguments[0] as TestDelayParams).proxyName;
-        if (name == 'HK-1') {
-          throw TimeoutException('no answer');
-        }
-        return Delay(name: name, url: _testUrl, value: 10);
-      });
+    test('a call past its guard drops only its own node', () async {
+      final probes = _stubProbes(mocks.api);
       final container = _delayContainer(buildContainer);
-      final proxies = List.generate(
-        8,
-        (index) => Proxy(name: 'HK-$index', type: 'ss'),
+      final nodes = _nodes('HK', maxConcurrentDelayTests + 1);
+      final run = actionOf(container).delayTest(nodes);
+      await pumpEventQueue();
+
+      probes.first.fail(TimeoutException('no answer'));
+      await pumpEventQueue();
+
+      expect(probes, hasLength(nodes.length));
+      expect(probes.any((probe) => probe.aborted), isFalse);
+      expect(phaseOf(container, 'HK-0'), isNull);
+      for (final probe in probes.skip(1)) {
+        probe.answer(10);
+      }
+      await run;
+
+      expect(
+        container.read(delayDataSourceProvider)[_testUrl]?.keys,
+        nodes.skip(1).map((node) => node.name),
       );
-
-      await actionOf(container).delayTest(proxies);
-
-      expect(calls, proxies.length);
-      final delays = container.read(delayDataSourceProvider)[_testUrl];
-      expect(delays?.length, proxies.length - 1);
-      expect(delays?['HK-1'], isNull);
       expect(container.read(pendingDelayTestsProvider), isEmpty);
     });
 
-    test('a proxy that fails leaves the rest of the run', () async {
-      var calls = 0;
-      when(() => core.testDelay(_delayTest(_testUrl))).thenAnswer((
-        invocation,
-      ) async {
-        calls++;
-        final name =
-            (invocation.positionalArguments[0] as TestDelayParams).proxyName;
-        if (name == 'HK-1') {
-          throw const CoreMethodException(
-            code: 'internal_error',
-            message: 'internal panic',
+    test('a node the Core refuses leaves the others running', () async {
+      _stubProbes(mocks.api, (probe) {
+        if (probe.name == 'HK-1') {
+          probe.fail(
+            const CoreMethodException(code: 'internal', message: 'boom'),
           );
+        } else {
+          probe.answer(10);
         }
-        return Delay(name: name, url: _testUrl, value: 10);
       });
       final container = _delayContainer(buildContainer);
-      final proxies = List.generate(
-        8,
-        (index) => Proxy(name: 'HK-$index', type: 'ss'),
-      );
 
-      await actionOf(container).delayTest(proxies);
+      await actionOf(container).delayTest(_nodes('HK', 3));
 
-      expect(calls, proxies.length);
       final delays = container.read(delayDataSourceProvider)[_testUrl];
-      expect(delays?.length, proxies.length - 1);
-      expect(delays?['HK-1'], isNull);
+      expect(delays, {'HK-0': 10, 'HK-2': 10});
       expect(container.read(pendingDelayTestsProvider), isEmpty);
+    });
+
+    test(
+      'a failure the Core reports for a node is stored as its delay',
+      () async {
+        _stubProbes(
+          mocks.api,
+          (probe) => probe.answer(probe.name == 'HK-01' ? -2 : -1),
+        );
+        final container = _delayContainer(buildContainer);
+
+        await actionOf(
+          container,
+        ).delayTest(const [_proxy, Proxy(name: 'HK-02', type: 'ss')]);
+
+        final delays = container.read(delayDataSourceProvider)[_testUrl];
+        expect(delays, {'HK-01': -2, 'HK-02': -1});
+      },
+    );
+
+    test('cancelling aborts what is in flight and frees the window', () async {
+      final probes = _stubProbes(mocks.api);
+      final container = _delayContainer(buildContainer);
+      final action = actionOf(container);
+      final run = action.delayTest(_nodes('HK', maxConcurrentDelayTests + 8));
+      await pumpEventQueue();
+
+      probes.first.answer(10);
+      action.cancelDelayTests();
+      await run;
+
+      expect(probes, hasLength(maxConcurrentDelayTests));
+      expect(probes.skip(1).every((probe) => probe.aborted), isTrue);
+      expect(container.read(pendingDelayTestsProvider), isEmpty);
+      expect(container.read(delayDataSourceProvider), isEmpty);
+
+      final next = action.delayTest(_nodes('HK', maxConcurrentDelayTests));
+      await pumpEventQueue();
+      expect(probes, hasLength(maxConcurrentDelayTests * 2));
+      action.cancelDelayTests();
+      await next;
     });
 
     test('drops every spinner when the Core goes away mid-run', () async {
-      final release = Completer<Delay>();
-      when(
-        () => core.testDelay(_delayTest(_testUrl)),
-      ).thenAnswer((_) => release.future);
+      final probes = _stubProbes(mocks.api);
       final container = _delayContainer(buildContainer);
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
 
       final run = actionOf(
         container,
       ).delayTest(const [_proxy, Proxy(name: 'HK-02', type: 'ss')]);
-      await Future<void>.delayed(Duration.zero);
+      await pumpEventQueue();
       expect(container.read(pendingDelayTestsProvider), isNotEmpty);
 
       container.read(coreStatusProvider.notifier).value =
           CoreStatus.disconnected;
       expect(container.read(pendingDelayTestsProvider), isEmpty);
-
-      release.complete(const Delay(name: 'HK-01', url: _testUrl, value: 10));
       await run;
 
+      expect(probes.every((probe) => probe.aborted), isTrue);
       expect(container.read(delayDataSourceProvider), isEmpty);
-      expect(container.read(pendingDelayTestsProvider), isEmpty);
     });
   });
 
@@ -803,14 +1026,15 @@ void main() {
     test(
       'stores the refreshed provider and clears the updating flag',
       () async {
-        final refreshed = _provider('geo', count: 5);
+        final refreshedInfo = _providerInfo('geo', count: 5);
+        final refreshed = providerOf(refreshedInfo);
         final release = Completer<void>();
         when(
-          () => core.updateExternalProvider('geo'),
+          () => mocks.api.updateProvider('geo'),
         ).thenAnswer((_) => release.future);
         when(
-          () => core.getExternalProvider('geo'),
-        ).thenAnswer((_) async => refreshed);
+          () => mocks.api.provider('geo'),
+        ).thenAnswer((_) async => refreshedInfo);
         final container = buildContainer();
         container.read(providersProvider.notifier).value = [_provider('geo')];
 
@@ -831,14 +1055,15 @@ void main() {
     testWidgets('the stale sweep does not interrupt the provider update', (
       tester,
     ) async {
-      final refreshed = _provider('geo', count: 8);
+      final refreshedInfo = _providerInfo('geo', count: 8);
+      final refreshed = providerOf(refreshedInfo);
       final release = Completer<void>();
       when(
-        () => core.updateExternalProvider('geo'),
+        () => mocks.api.updateProvider('geo'),
       ).thenAnswer((_) => release.future);
       when(
-        () => core.getExternalProvider('geo'),
-      ).thenAnswer((_) async => refreshed);
+        () => mocks.api.provider('geo'),
+      ).thenAnswer((_) async => refreshedInfo);
       final container = buildContainer();
       container.read(updatingActionProvider.notifier);
       container.read(providersProvider.notifier).value = [_provider('geo')];
@@ -864,11 +1089,11 @@ void main() {
     ) async {
       final release = Completer<void>();
       when(
-        () => core.updateExternalProvider('geo'),
+        () => mocks.api.updateProvider('geo'),
       ).thenAnswer((_) => release.future);
       when(
-        () => core.getExternalProvider('geo'),
-      ).thenAnswer((_) async => _provider('geo'));
+        () => mocks.api.provider('geo'),
+      ).thenAnswer((_) async => _providerInfo('geo'));
       final container = buildContainer();
       container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
 
@@ -890,8 +1115,8 @@ void main() {
     });
 
     test('surfaces the core error without storing a provider', () async {
-      when(() => core.updateExternalProvider('geo')).thenThrow(
-        const CoreMethodException(code: 'core_error', message: 'update failed'),
+      when(() => mocks.api.updateProvider('geo')).thenThrow(
+        const CoreMethodException(code: 'rejected', message: 'update failed'),
       );
       final container = buildContainer();
 
@@ -902,13 +1127,11 @@ void main() {
 
       expect(container.read(providersProvider), isEmpty);
       expect(container.read(isUpdatingProvider('provider_geo')), isFalse);
-      verifyNever(() => core.getExternalProvider(any()));
+      verifyNever(() => mocks.api.provider(any()));
     });
 
     test('clears the updating flag when core throws', () async {
-      when(
-        () => core.updateExternalProvider('geo'),
-      ).thenThrow(StateError('boom'));
+      when(() => mocks.api.updateProvider('geo')).thenThrow(StateError('boom'));
       final container = buildContainer();
 
       await expectLater(
@@ -922,17 +1145,15 @@ void main() {
 
   group('sideLoadExternalProvider', () {
     test('stores the provider after a successful side load', () async {
-      final refreshed = _provider('rules', count: 3);
+      final refreshedInfo = _providerInfo('rules', count: 3);
+      final refreshed = providerOf(refreshedInfo);
       final release = Completer<void>();
       when(
-        () => core.sideLoadExternalProvider(
-          providerName: 'rules',
-          data: 'payload',
-        ),
+        () => mocks.api.sideLoadProvider('rules', 'payload'),
       ).thenAnswer((_) => release.future);
       when(
-        () => core.getExternalProvider('rules'),
-      ).thenAnswer((_) async => refreshed);
+        () => mocks.api.provider('rules'),
+      ).thenAnswer((_) async => refreshedInfo);
       final container = buildContainer();
       container.read(providersProvider.notifier).value = [_provider('rules')];
 
@@ -952,13 +1173,8 @@ void main() {
     });
 
     test('surfaces the core error and skips the refresh', () async {
-      when(
-        () => core.sideLoadExternalProvider(providerName: 'rules', data: 'bad'),
-      ).thenThrow(
-        const CoreMethodException(
-          code: 'core_error',
-          message: 'invalid payload',
-        ),
+      when(() => mocks.api.sideLoadProvider('rules', 'bad')).thenThrow(
+        const CoreMethodException(code: 'rejected', message: 'invalid payload'),
       );
       final container = buildContainer();
 
@@ -966,7 +1182,7 @@ void main() {
         actionOf(container).sideLoadExternalProvider(_provider('rules'), 'bad'),
         throwsA(isA<CoreMethodException>()),
       );
-      verifyNever(() => core.getExternalProvider(any()));
+      verifyNever(() => mocks.api.provider(any()));
     });
   });
 
@@ -979,17 +1195,14 @@ void main() {
     late db.Database testDatabase;
 
     setUp(() async {
-      testDatabase = db.Database(NativeDatabase.memory());
-      db.database = testDatabase;
+      testDatabase = useTestDatabase();
       await testDatabase.customProxies.put(hongKong.toCompanion('a0'));
     });
-
-    tearDown(() => testDatabase.close());
 
     test(
       'adds the running proxy after the app proxies, without its dialer',
       () async {
-        when(() => core.getProxyDefinition('SG')).thenAnswer(
+        when(() => mocks.api.proxyDefinition('SG')).thenAnswer(
           (_) async => {
             'name': 'SG',
             'type': 'ss',
@@ -1012,7 +1225,7 @@ void main() {
 
     test('adds nothing for a proxy an app proxy already holds', () async {
       when(
-        () => core.getProxyDefinition('Hong Kong'),
+        () => mocks.api.proxyDefinition('Hong Kong'),
       ).thenAnswer((_) async => {...hongKong.definition, 'name': 'Hong Kong'});
 
       await actionOf(buildContainer()).addToLocalProxies('Hong Kong');
@@ -1023,7 +1236,9 @@ void main() {
     });
 
     test('names a proxy the running config does not define', () async {
-      when(() => core.getProxyDefinition('Gone')).thenAnswer((_) async => null);
+      when(
+        () => mocks.api.proxyDefinition('Gone'),
+      ).thenAnswer((_) async => null);
 
       await expectLater(
         actionOf(buildContainer()).addToLocalProxies('Gone'),

@@ -41,6 +41,11 @@ class PressSurface extends StatefulWidget {
     required this.child,
   });
 
+  static const lookMotion = (
+    duration: Duration(milliseconds: 200),
+    curve: Curves.fastOutSlowIn,
+  );
+
   final Color fill;
   final OutlinedBorder shape;
   final PressLook look;
@@ -88,7 +93,6 @@ class _PressSurfaceState extends State<PressSurface>
     with TickerProviderStateMixin {
   // UIScrollView holds a touch this long before a cell highlights.
   static const _revealDelay = Duration(milliseconds: 150);
-  static const _lookDuration = Duration(milliseconds: 200);
   static const _tintRelease = Duration(milliseconds: 250);
   static const _inkFade = Duration(milliseconds: 200);
 
@@ -233,7 +237,7 @@ class _PressSurfaceState extends State<PressSurface>
     _fadeInInk();
   }
 
-  bool get _sparkling => Theme.of(context).platform == TargetPlatform.android;
+  bool get _sparkling => defaultTargetPlatform == TargetPlatform.android;
 
   void _fadeInInk() {
     if (_inkHeld) {
@@ -376,9 +380,12 @@ class _PressSurfaceState extends State<PressSurface>
       foreground: Color.lerp(from.foreground, current.foreground, progress),
     );
     final motion = _lookMotion ??= AnimationController(vsync: this);
-    _lookCurve ??= CurvedAnimation(parent: motion, curve: Curves.fastOutSlowIn);
+    _lookCurve ??= CurvedAnimation(
+      parent: motion,
+      curve: PressSurface.lookMotion.curve,
+    );
     motion
-      ..duration = context.motionDuration(_lookDuration)
+      ..duration = context.motionDuration(PressSurface.lookMotion.duration)
       ..forward(from: 0);
   }
 

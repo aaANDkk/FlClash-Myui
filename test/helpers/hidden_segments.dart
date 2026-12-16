@@ -1,4 +1,4 @@
-import 'package:fl_clash/views/connection/requests.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

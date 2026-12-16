@@ -2,6 +2,110 @@
   "schemaVersion": 2,
   "versions": [
     {
+      "version": "0.9.6",
+      "tag": "v0.9.6",
+      "date": "2026-12-15",
+      "prerelease": false,
+      "groups": [
+        {
+          "type": "breaking",
+          "entries": [
+            {
+              "id": "5e1d1d5",
+              "scope": "core",
+              "text": "The Go core is gone. Profiles that use the relay group (use dialer-proxy instead), Shadowsocks ciphers only sing-shadowsocks2 has, or a smart group's LightGBM options load with a warning, and those items are skipped"
+            },
+            {
+              "id": "5e1d1d5",
+              "scope": "core",
+              "text": "External dashboards can no longer restart or upgrade the core: /restart and /upgrade are not served"
+            }
+          ]
+        },
+        {
+          "type": "feat",
+          "entries": [
+            {
+              "id": "5e1d1d5",
+              "scope": "core",
+              "text": "FlClash now runs on the Concord core, with smart groups, faster rule loading and a built-in Rust TUN stack on every platform"
+            },
+            {
+              "id": "503bd17",
+              "scope": "tailscale",
+              "text": "Join a tailnet from the app, see its status, and pick an upstream for each profile",
+              "merges": [
+                "8e74096"
+              ]
+            },
+            {
+              "id": "6542230",
+              "scope": "mitm",
+              "text": "Import Surge, Loon and Quantumult X modules to rewrite and script HTTPS traffic"
+            },
+            {
+              "id": "11a3170",
+              "scope": "requests",
+              "text": "Inspect each request's route and timeline, and filter captured traffic on desktop",
+              "merges": [
+                "6a35ac0"
+              ]
+            },
+            {
+              "id": "58bf395",
+              "scope": "usage",
+              "text": "Traffic statistics show totals and rank apps, domains and nodes by day, week or month, with the proxy share on a ring",
+              "merges": [
+                "2cc4f11"
+              ]
+            },
+            {
+              "id": "bf11949",
+              "scope": "proxies",
+              "text": "Search large proxy groups, and delay results appear as they arrive",
+              "merges": [
+                "8cd5c45"
+              ]
+            },
+            {
+              "id": "7e648b0",
+              "scope": "profiles",
+              "text": "Import editable configuration templates, and subscription updates no longer overwrite unsaved changes"
+            },
+            {
+              "id": "c7b2777",
+              "scope": "dashboard",
+              "text": "The dashboard shows outbound quality, memory history and a simpler traffic usage card",
+              "merges": [
+                "4cd3f6c",
+                "6abb849"
+              ]
+            },
+            {
+              "id": "0fd5a45",
+              "scope": "ui",
+              "text": "Refreshed navigation, icons, text selection and accessibility"
+            }
+          ]
+        },
+        {
+          "type": "fix",
+          "entries": [
+            {
+              "id": "474c59c",
+              "scope": "android",
+              "text": "The VPN starts and restarts in step with your settings and app selection"
+            },
+            {
+              "id": "e64db21",
+              "scope": "desktop",
+              "text": "The desktop service starts, stops and answers the tray more reliably"
+            }
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.9.5",
       "tag": "v0.9.5",
       "date": "2026-11-26",

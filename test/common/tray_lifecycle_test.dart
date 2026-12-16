@@ -19,7 +19,6 @@ TrayState _trayState({bool isStart = false}) {
     tunEnable: false,
     isStart: isStart,
     groups: const [],
-    selectedMap: const {},
     showTrayTitle: false,
     safeMode: false,
   );

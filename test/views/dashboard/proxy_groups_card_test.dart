@@ -43,6 +43,7 @@ void main() {
           ]),
         ),
         coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
+        initProvider.overrideWithBuild((_, _) => true),
       ],
     );
     globalState.container = container;
@@ -98,6 +99,57 @@ void main() {
 
   Finder inSheet(Finder finder) =>
       find.descendant(of: find.byType(ProxiesView), matching: finder);
+
+  testWidgets('until init ends the cards hold the groups\' place instead of '
+      'saying there are none', (tester) async {
+    container.read(initProvider.notifier).value = false;
+
+    for (final status in [CoreStatus.disconnected, CoreStatus.connected]) {
+      container.read(coreStatusProvider.notifier).value = status;
+      for (final (density, card) in [
+        (DashboardDensity.standard, const ProxyGroupsCard()),
+        (DashboardDensity.standard, const ProxyGroupsSummaryCard()),
+        (DashboardDensity.mobile, const ProxyGroupsSummaryCard()),
+      ]) {
+        await pumpCard(tester, density: density, card: card);
+
+        expect(find.byType(SkeletonPill), findsWidgets);
+        expect(find.text('No Proxy group yet'), findsNothing);
+        expect(find.text('Core is not running'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    }
+
+    container.read(groupsProvider.notifier).value = [
+      _group('Auto', ['HK-01'], now: 'HK-01'),
+    ];
+    await pumpCard(tester);
+    expect(name('Auto'), findsNothing);
+
+    container.read(initProvider.notifier).value = true;
+    await tester.pump();
+    expect(name('Auto'), findsWidgets);
+    expect(find.byType(SkeletonPill), findsNothing);
+  });
+
+  for (final type in ProxiesType.values) {
+    testWidgets('until init ends the ${type.name} proxies page loads instead '
+        'of saying there are no proxies', (tester) async {
+      container.read(initProvider.notifier).value = false;
+      container
+          .read(proxiesStyleSettingProvider.notifier)
+          .update((state) => state.copyWith(type: type));
+
+      await pumpCard(tester, height: 600, card: const ProxiesView());
+      expect(find.byType(NullStatus), findsNothing);
+
+      container.read(initProvider.notifier).value = true;
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(NullStatus), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('without groups both cards say why', (tester) async {
     await pumpCard(tester);

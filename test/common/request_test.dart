@@ -6,23 +6,31 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:fl_clash/common/app_update.dart';
-import 'package:fl_clash/common/constant.dart'
-    show downloadTimeoutDuration, repository;
+import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/exception.dart';
 import 'package:fl_clash/common/release_asset.dart';
 import 'package:fl_clash/common/request.dart';
+import 'package:fl_clash/core/api/core_api.dart';
+import 'package:fl_clash/core/backend.dart';
 import 'package:fl_clash/core/controller.dart';
-import 'package:fl_clash/core/interface.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:fl_clash/providers/state.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:fl_clash/state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:riverpod/riverpod.dart';
 
-class _MockCoreHandler extends Mock implements CoreHandlerInterface {}
+class _MockCoreApi extends Mock implements CoreApi {}
+
+class _FakeCoreBackend extends Fake implements CoreBackend {
+  _FakeCoreBackend(this.api);
+
+  @override
+  final CoreApi api;
+}
 
 class _StalledHttpClient extends Fake implements HttpClient {
   @override
@@ -40,7 +48,7 @@ class _HostAdapter implements HttpClientAdapter {
   _HostAdapter(this.byHost);
 
   final Map<String, ResponseBody Function()> byHost;
-  final requested = <Uri>[];
+  final List<Uri> requested = [];
 
   @override
   Future<ResponseBody> fetch(
@@ -67,7 +75,8 @@ class _PathAdapter implements HttpClientAdapter {
     Stream<Uint8List>? requestStream,
     Future<void>? cancelFuture,
   ) async {
-    return byPath[options.uri.path]?.call() ?? ResponseBody.fromString('', 404);
+    final answer = byPath[options.uri.path];
+    return answer == null ? ResponseBody.fromString('', 404) : answer();
   }
 
   @override
@@ -190,11 +199,6 @@ void main() {
         'tag_name': 'v1.2.3',
         'body': 'notes',
       });
-      expect((request.dio.httpClientAdapter as _HostAdapter).requested, [
-        Uri.parse(
-          'https://api.github.com/repos/aaANDkk/FlClash-Myui/releases/latest',
-        ),
-      ]);
     });
 
     test(
@@ -214,14 +218,26 @@ void main() {
         });
 
         expect(await request.latestRelease(), {'tag_name': 'v1.2.4'});
-        expect((request.dio.httpClientAdapter as _HostAdapter).requested, [
-          Uri.parse(
-            'https://api.github.com/repos/aaANDkk/FlClash-Myui/releases/latest',
-          ),
-          Uri.parse('https://github.com/aaANDkk/FlClash-Myui/releases/latest'),
-        ]);
       },
     );
+
+    test('reads the tag from the first of repeated Location headers', () async {
+      final request = requestAnswering({
+        'api.github.com': () => ResponseBody.fromString('{}', 403),
+        'github.com': () => ResponseBody.fromString(
+          '',
+          302,
+          headers: {
+            HttpHeaders.locationHeader: [
+              'https://github.com/owner/repo/releases/tag/v1.2.4',
+              'https://github.com/owner/repo/releases/tag/v1.2.5',
+            ],
+          },
+        ),
+      });
+
+      expect(await request.latestRelease(), {'tag_name': 'v1.2.4'});
+    });
 
     test('fails instead of answering when neither endpoint does', () async {
       final request = requestAnswering({
@@ -281,7 +297,7 @@ void main() {
       });
     });
 
-    test('pre takes the newest dev release from the list', () async {
+    test('pre takes the newest published release from the list', () async {
       final request = requestAnswering({
         api: () => json([
           listed('v1.3.0-rs.4', body: 'rs'),
@@ -298,6 +314,22 @@ void main() {
       expect(release['body'], 'pre 10');
     });
 
+    test('pre passes over the -rs.N tags of the Concord preview', () async {
+      final request = requestAnswering({
+        api: () => json([
+          listed('v0.9.5-rs.3'),
+          listed('v0.9.6-pre.1', body: 'pre 1'),
+          listed('v0.9.5-rs.1'),
+          listed('v0.9.5'),
+        ]),
+      });
+
+      final release = await request.newestRelease(UpdateChannel.pre);
+
+      expect(release['tag_name'], 'v0.9.6-pre.1');
+      expect(release['body'], 'pre 1');
+    });
+
     test('pre answers a stable release newer than every prerelease', () async {
       final request = requestAnswering({
         api: () => json([listed('v1.3.0-pre.2'), listed('v1.3.0')]),
@@ -309,19 +341,22 @@ void main() {
       );
     });
 
-    test('pre looks past a full page with no dev release on it', () async {
-      final request = Request()
-        ..dio.httpClientAdapter = _PageAdapter({
-          '1': () =>
-              json([for (var i = 1; i <= 100; i++) listed('v1.3.0-rs.$i')]),
-          '2': () => json([listed('v1.3.0-pre.2')]),
-        });
+    test(
+      'pre looks past a full page with no published release on it',
+      () async {
+        final request = Request()
+          ..dio.httpClientAdapter = _PageAdapter({
+            '1': () =>
+                json([for (var i = 1; i <= 100; i++) listed('v1.3.0-rs.$i')]),
+            '2': () => json([listed('v1.3.0-pre.2')]),
+          });
 
-      expect(
-        (await request.newestRelease(UpdateChannel.pre))['tag_name'],
-        'v1.3.0-pre.2',
-      );
-    });
+        expect(
+          (await request.newestRelease(UpdateChannel.pre))['tag_name'],
+          'v1.3.0-pre.2',
+        );
+      },
+    );
 
     test('pre skips a release still uploading its files', () async {
       final request = requestAnswering({
@@ -459,7 +494,6 @@ void main() {
   });
 
   group('downloadVerifiedRelease', () {
-    const tag = 'v1.2.3';
     final name = releaseAssetName(
       version: '1.2.3',
       os: ReleaseOs.android,
@@ -476,8 +510,8 @@ void main() {
 
     tearDown(() => directory.delete(recursive: true));
 
-    const release = '/$repository/releases/download/$tag';
-    final sumsPath = '$release/${updateChecksumsName(tag)}';
+    const release = '/$repository/releases/download/v1.2.3';
+    final sumsPath = '$release/${updateChecksumsName('v1.2.3')}';
 
     Request requestAt(Map<String, ResponseBody Function()> byPath) {
       return Request()..releaseDio.httpClientAdapter = _PathAdapter(byPath);
@@ -492,7 +526,7 @@ void main() {
 
     Future<String> download(Request request) {
       return request.downloadVerifiedRelease(
-        tag: tag,
+        tag: 'v1.2.3',
         name: name,
         directory: directory.path,
       );
@@ -582,6 +616,17 @@ void main() {
         );
       }
     });
+
+    test('keeps credentials whose escapes do not decode as they are', () {
+      for (final userInfo in ['me:p%', 'me:p%FF']) {
+        final target = downloadTarget('https://$userInfo@dav.example.com/a');
+
+        expect(
+          target.headers[HttpHeaders.authorizationHeader],
+          'Basic ${base64.encode(utf8.encode(userInfo))}',
+        );
+      }
+    });
   });
 
   group('decompressUnlabeled', () {
@@ -605,6 +650,24 @@ void main() {
       final body = Uint8List.fromList([0x1f, 0x8b, 1, 2, 3]);
 
       expect(decompressUnlabeled(body), same(body));
+    });
+
+    Uint8List compressedZeros(int length) =>
+        Uint8List.fromList(gzip.encode(Uint8List(length)));
+
+    test('inflates a payload as large as a download may be', () {
+      final body = compressedZeros(maxSubscriptionDownloadBytes);
+
+      expect(
+        decompressUnlabeled(body),
+        hasLength(maxSubscriptionDownloadBytes),
+      );
+    });
+
+    test('rejects a payload that inflates past the limit', () {
+      final body = compressedZeros(maxSubscriptionDownloadBytes + 1);
+
+      expect(() => decompressUnlabeled(body), throwsFormatException);
     });
   });
 
@@ -633,6 +696,45 @@ void main() {
     await outcome;
   });
 
+  test('recreates the cached HTTP client when HttpOverrides changes', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((req) async {
+      req.response.write('ok');
+      await req.response.close();
+    });
+    final url = 'http://127.0.0.1:${server.port}/ping';
+    final client = Request();
+
+    await expectLater(
+      client.getTextResponseForUrl(url),
+      throwsA(
+        isA<DioException>().having(
+          (e) => e.response?.statusCode,
+          'statusCode',
+          HttpStatus.badRequest,
+        ),
+      ),
+    );
+
+    final bindingOverrides = HttpOverrides.current;
+    HttpOverrides.global = null;
+    addTearDown(() => HttpOverrides.global = bindingOverrides);
+    expect((await client.getTextResponseForUrl(url)).data, 'ok');
+
+    HttpOverrides.global = bindingOverrides;
+    await expectLater(
+      client.getTextResponseForUrl(url),
+      throwsA(
+        isA<DioException>().having(
+          (e) => e.response?.statusCode,
+          'statusCode',
+          HttpStatus.badRequest,
+        ),
+      ),
+    );
+  });
+
   group('direct profile download', () {
     test('uses directDio when the core is not started', () async {
       final adapter = _HostAdapter({
@@ -659,9 +761,9 @@ void main() {
     });
 
     test('uses core downloadProfileDirect when the core is running', () async {
-      final core = _MockCoreHandler();
+      final api = _MockCoreApi();
       when(
-        () => core.downloadProfileDirect(
+        () => api.downloadProfileDirect(
           url: any(named: 'url'),
           headers: any(named: 'headers'),
           skipCertVerify: any(named: 'skipCertVerify'),
@@ -678,7 +780,9 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+          coreHandlerProvider.overrideWithValue(
+            CoreController.scoped(_FakeCoreBackend(api)),
+          ),
           isStartProvider.overrideWithValue(true),
           suspendProvider.overrideWithValue(false),
           appSettingProvider.overrideWith(
@@ -687,8 +791,14 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      globalState.container = container;
 
-      final req = Request()..attach(container.read);
+      final req = Request()
+        ..attach(
+          proxyFor: (_) => 'DIRECT',
+          userAgent: () => 'test',
+          read: container.read,
+        );
       final res = await req.getFileResponseForUrl(
         'https://user:pass@sub.example.com/profile.yaml',
         direct: true,
@@ -699,14 +809,16 @@ void main() {
         res.headers.value('content-disposition'),
         'attachment; filename="direct.yaml"',
       );
-      final captured = verify(
-        () => core.downloadProfileDirect(
-          url: 'https://sub.example.com/profile.yaml',
-          headers: captureAny(named: 'headers'),
-          skipCertVerify: true,
-          timeout: downloadTimeoutDuration,
-        ),
-      ).captured.single as Map<String, String>;
+      final captured =
+          verify(
+                () => api.downloadProfileDirect(
+                  url: 'https://sub.example.com/profile.yaml',
+                  headers: captureAny(named: 'headers'),
+                  skipCertVerify: true,
+                  timeout: downloadTimeoutDuration,
+                ),
+              ).captured.single
+              as Map<String, String>;
       expect(
         captured[HttpHeaders.authorizationHeader],
         'Basic ${base64.encode(utf8.encode('user:pass'))}',

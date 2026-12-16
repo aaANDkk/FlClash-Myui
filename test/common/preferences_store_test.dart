@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/preferences_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
@@ -124,6 +125,13 @@ void main() {
     expect(
       await openStore().setValue('String', 'flutter.config', 'new'),
       isFalse,
+    );
+    final previous = SharedPreferencesStorePlatform.instance;
+    addTearDown(() => SharedPreferencesStorePlatform.instance = previous);
+    SharedPreferencesStorePlatform.instance = openStore();
+    await expectLater(
+      preferences.saveAppliedConfigMark(const AppliedConfigMark.none()),
+      throwsStateError,
     );
     expect(readFile(), {'flutter.config': 'old'});
   });

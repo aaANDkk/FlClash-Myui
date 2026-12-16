@@ -25,6 +25,16 @@ import 'profile_icon.dart';
 
 typedef ProfileUsageData = ({int used, int total, int remaining, double share});
 
+typedef MultiProviderUsageData = ({
+  int used,
+  int total,
+  int remaining,
+  double share,
+  List<ProviderUsageItem> items,
+  int othersCount,
+  int othersUsed,
+});
+
 ProfileUsageData? profileUsageOf(Profile profile) {
   if (profile.type != ProfileType.url) {
     return null;
@@ -43,16 +53,60 @@ ProfileUsageData? profileUsageOf(Profile profile) {
   );
 }
 
+MultiProviderUsageData? multiProviderUsageOf(List<ProviderUsageItem> items) {
+  if (items.length < 2) {
+    return null;
+  }
+  final total = items.fold<int>(0, (sum, item) => sum + item.total);
+  if (total <= 0) {
+    return null;
+  }
+  final used = items.fold<int>(0, (sum, item) => sum + item.used);
+  final remaining = items.fold<int>(0, (sum, item) => sum + item.remaining);
+  final indexed = [
+    for (final (index, item) in items.indexed) (index: index, item: item),
+  ];
+  indexed.sort((a, b) {
+    final byUsed = b.item.used.compareTo(a.item.used);
+    if (byUsed != 0) return byUsed;
+    final byTotal = b.item.total.compareTo(a.item.total);
+    if (byTotal != 0) return byTotal;
+    return a.index.compareTo(b.index);
+  });
+  final sorted = [for (final entry in indexed) entry.item];
+  if (sorted.length <= 3) {
+    return (
+      used: used,
+      total: total,
+      remaining: remaining,
+      share: (used / total).clamp(0.0, 1.0).toDouble(),
+      items: sorted,
+      othersCount: 0,
+      othersUsed: 0,
+    );
+  }
+  final top = sorted.take(3).toList();
+  final rest = sorted.skip(3).toList();
+  return (
+    used: used,
+    total: total,
+    remaining: remaining,
+    share: (used / total).clamp(0.0, 1.0).toDouble(),
+    items: top,
+    othersCount: rest.length,
+    othersUsed: rest.fold<int>(0, (sum, item) => sum + item.used),
+  );
+}
+
 DateTime? profileExpireDateOf(Profile profile) =>
-    profile.type == ProfileType.url ? profile.subscriptionInfo?.expireDate : null;
+    profile.type == ProfileType.url
+    ? profile.subscriptionInfo?.expireDate
+    : null;
 
 bool profileIsExpired(Profile profile) {
   final expire = profileExpireDateOf(profile);
   return expire != null && expire.isBeforeNow;
 }
-
-int profileDaysLeft(DateTime expire) =>
-    math.max(0, expire.difference(DateTime.now()).inDays);
 
 String profileSubtitleText(BuildContext context, Profile profile) {
   final l = context.appLocalizations;
@@ -64,7 +118,7 @@ String profileSubtitleText(BuildContext context, Profile profile) {
   final lead = switch (profile.type) {
     ProfileType.url => switch (expire) {
       final date? when date.isBeforeNow => l.expired,
-      final date? => l.profileDaysLeft(profileDaysLeft(date)),
+      final date? => date.show,
       null => l.infiniteTime,
     },
     ProfileType.file || ProfileType.custom => l.lastEdited,
@@ -129,7 +183,10 @@ void handlePreviewProfile(BuildContext context, Profile profile) {
   );
 }
 
-Future<void> handleCopyProfileLink(BuildContext context, Profile profile) async {
+Future<void> handleCopyProfileLink(
+  BuildContext context,
+  Profile profile,
+) async {
   await Clipboard.setData(ClipboardData(text: profile.url));
   if (context.mounted) {
     dialogs.showBanner(
@@ -300,9 +357,8 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
   static const _nearlyUsedShare = 0.9;
 
   /// Shared height for the top band (header info ↔ landscape primary actions)
-  /// so all 3 profile types align horizontally and stay height-identical.
-  static double get _topBandHeight {
-    final measure = globalState.measure;
+  /// so all profile types align horizontally and stay height-identical.
+  static double _topBandHeightOf(Measure measure) {
     final headerText =
         measure.textHeight(AppTextStyle.headline) +
         3.0 +
@@ -310,11 +366,11 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     return math.max(46.0, (headerText + 2.0).ceilToDouble());
   }
 
-  /// Shared height for the bottom band (usage wave ↔ 3 stat tiles ↔ landscape
-  /// secondary actions) so Remote, Local YAML, and Custom hero cards have the
-  /// exact same height in both portrait and landscape.
-  static double get _bottomBandHeight {
-    final measure = globalState.measure;
+  /// Shared height for the bottom band (single wavy bar ↔ multi-provider bar
+  /// ↔ 3 stat tiles ↔ landscape secondary actions) so Remote, Local YAML, and
+  /// Custom hero cards keep the exact same compact height in both portrait and
+  /// landscape without vertical jumping when switching profiles.
+  static double _bottomBandHeightOf(Measure measure) {
     final usageHeight =
         measure.textHeight(AppTextStyle.title3) +
         4.0 +
@@ -329,50 +385,55 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     );
   }
 
+  static String _compactTraffic(int bytes) {
+    final show = bytes.traffic;
+    final unit = switch (show.unit) {
+      'KB' => 'K',
+      'MB' => 'M',
+      'GB' => 'G',
+      'TB' => 'T',
+      final other => other,
+    };
+    return '${show.value}$unit';
+  }
+
   ProfileStats? _statsOf(List<ExternalProvider> providers) {
     final effectiveCounts =
         configCounts ?? cachedConfigCounts() ?? configCountsNotifier.value;
     return switch (effectiveCounts) {
       final counts? => profileStatsOf(counts, providers),
-      null => providers.isNotEmpty
-          ? (
-              groups: 0,
-              proxies: providers
-                  .where((p) => p.type == 'Proxy')
-                  .fold(0, (sum, p) => sum + p.count),
-              rules: 0,
-              providers: providers.length,
-            )
-          : null,
+      null =>
+        providers.isNotEmpty
+            ? (
+                groups: 0,
+                proxies: providers
+                    .where((p) => p.type == 'Proxy')
+                    .fold(0, (sum, p) => sum + p.count),
+                rules: 0,
+                providers: providers.length,
+              )
+            : null,
     };
   }
 
   Widget _buildTypeStamp(BuildContext context, Profile profile) {
-    final colorScheme = context.colorScheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: DashboardColors.of(context).tone,
-        shape: AppShape.all(AppCorner.sm),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          profileTypeStamp(context, profile.type),
-          maxLines: 1,
-          style: AppTextStyle.caption2
-              .of(context, emphasized: true)
-              .copyWith(color: colorScheme.onSurfaceVariant),
-        ),
-      ),
+    return TonalChip(
+      label: profileTypeStamp(context, profile.type),
+      color: DashboardColors.of(context).tone,
+      foregroundColor: context.colorScheme.onSurfaceVariant,
     );
   }
 
-  Widget _buildHeaderInfo(BuildContext context, Profile profile) {
+  Widget _buildHeaderInfo(
+    BuildContext context,
+    Profile profile,
+    double topBandHeight,
+  ) {
     final colorScheme = context.colorScheme;
     final expired = profileIsExpired(profile);
     final subtitle = profileSubtitleText(context, profile);
     return SizedBox(
-      height: _topBandHeight,
+      height: topBandHeight,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -475,12 +536,18 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     BuildContext context,
     Profile profile,
     ProfileUsageData usage,
-    ProfileStats? stats,
-  ) {
+    ProfileStats? stats, {
+    required double bottomBandHeight,
+    String? providerName,
+    DateTime? providerExpire,
+  }) {
     final l = context.appLocalizations;
     final colorScheme = context.colorScheme;
     final colors = DashboardColors.of(context);
-    final expired = profileIsExpired(profile);
+    final expire = providerName != null
+        ? providerExpire
+        : profileExpireDateOf(profile);
+    final expired = expire != null && expire.isBeforeNow;
     final percentText = '${(usage.share * 100).round()}%';
     final trafficText =
         '${dashboardTraffic(usage.used)} / ${dashboardTraffic(usage.total)}';
@@ -496,21 +563,25 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     final waveColor = expired
         ? colorScheme.error
         : usage.share >= _nearlyUsedShare
-            ? colors.warn
-            : colorScheme.primary;
+        ? colors.warn
+        : colorScheme.primary;
     final leftFoot = expired
         ? l.expired
         : '${l.remainingShort} ${dashboardTraffic(usage.remaining)}';
-    final expire = profileExpireDateOf(profile);
-    final rightFoot = switch ((stats, expire)) {
-      (final s?, _) when s.proxies > 0 || s.rules > 0 =>
-        '${dashboardCount(s.proxies)} ${l.nodeCount} · ${dashboardCount(s.rules)} ${l.ruleCount}',
-      (_, final date?) => date.show,
+    final statsSummary = stats != null && (stats.proxies > 0 || stats.rules > 0)
+        ? '${dashboardCount(stats.proxies)} ${l.nodeCount} · ${dashboardCount(stats.rules)} ${l.ruleCount}'
+        : null;
+    final rightFoot = switch ((providerName, statsSummary, expire)) {
+      (final name?, final summary?, _) => '$name · $summary',
+      (final name?, null, final date?) => '$name · ${date.show}',
+      (final name?, null, null) => name,
+      (null, final summary?, _) => summary,
+      (null, null, final date?) => date.show,
       _ => null,
     };
 
     return SizedBox(
-      height: _bottomBandHeight,
+      height: bottomBandHeight,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -520,25 +591,24 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
             textBaseline: TextBaseline.alphabetic,
             spacing: 12,
             children: [
-              Flexible(
-                fit: widget.isWide ? FlexFit.tight : FlexFit.loose,
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(text: percentText, style: percentStyle),
-                      TextSpan(text: ' ${l.usedShort}', style: unitStyle),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(text: percentText, style: percentStyle),
+                    TextSpan(text: ' ${l.usedShort}', style: unitStyle),
+                  ],
                 ),
-              ),
-              Text(
-                trafficText,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: trafficStyle,
+              ),
+              Expanded(
+                child: Text(
+                  trafficText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: trafficStyle,
+                ),
               ),
             ],
           ),
@@ -566,12 +636,14 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
               ),
               if (rightFoot != null)
                 Expanded(
-                  child: Text(
-                    rightFoot,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
-                    style: DashboardText.label(context),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: EmojiText(
+                      rightFoot,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DashboardText.label(context),
+                    ),
                   ),
                 ),
             ],
@@ -581,12 +653,255 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     );
   }
 
+  Widget _buildMultiUsageStub(
+    BuildContext context,
+    Measure measure,
+    MultiProviderUsageData multi, {
+    required double bottomBandHeight,
+    required bool isWide,
+  }) {
+    final l = context.appLocalizations;
+    final colorScheme = context.colorScheme;
+    final colors = DashboardColors.of(context);
+    final isDark = colorScheme.brightness == Brightness.dark;
+    final isTwoOnly = multi.items.length == 2 && multi.othersCount == 0;
+    final itemSpacing = multi.othersCount > 0 ? 8.0 : 10.0;
+
+    final palette = isTwoOnly
+        ? [colorScheme.primary, colors.series2]
+        : [colorScheme.primary, colorScheme.tertiary, colors.complement];
+    final othersColor = Color.alphaBlend(
+      colorScheme.onSurfaceVariant.withValues(alpha: isDark ? 0.55 : 0.68),
+      colors.card,
+    );
+    final remainingColor = colors.tone2;
+
+    final segments = [
+      for (final (index, item) in multi.items.indexed)
+        (value: item.used, color: palette[index]),
+      if (multi.othersCount > 0)
+        (value: multi.othersUsed, color: othersColor),
+      (value: multi.remaining, color: remainingColor),
+    ];
+
+    final percentText = '${(multi.share * 100).round()}%';
+    final trafficText =
+        '${dashboardTraffic(multi.used)} / ${dashboardTraffic(multi.total)}';
+    final remainingAmount = dashboardTraffic(multi.remaining);
+    final remainingText = '${l.remainingShort} $remainingAmount';
+    final othersLabel = l.other;
+
+    final percentStyle = DashboardText.figure(
+      context,
+      AppTextStyle.title3,
+    ).copyWith(letterSpacing: 0);
+    final unitStyle = DashboardText.unit(context, AppTextStyle.footnote);
+    final trafficStyle = AppTextStyle.footnote
+        .of(context)
+        .toTabular
+        .copyWith(color: colorScheme.onSurfaceVariant);
+    final labelStyle = DashboardText.label(context);
+    final valueStyle = AppTextStyle.caption1
+        .of(context, emphasized: true)
+        .toTabular
+        .copyWith(color: colorScheme.onSurface);
+
+    double textWidth(String text, TextStyle style) =>
+        measure.computeTextSize(Text(text, style: style)).width;
+
+    Widget buildTopRow({required bool inlineRemaining}) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        spacing: 8,
+        children: [
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: percentText, style: percentStyle),
+                  TextSpan(text: ' ${l.usedShort}', style: unitStyle),
+                  if (inlineRemaining)
+                    TextSpan(
+                      text: ' · $remainingText',
+                      style: trafficStyle,
+                    ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Text(
+            trafficText,
+            maxLines: 1,
+            textAlign: TextAlign.end,
+            style: trafficStyle,
+          ),
+        ],
+      );
+    }
+
+    Widget inlineItem(
+      Color dotColor,
+      String name,
+      int bytes, {
+      bool mutedValue = false,
+      bool flexible = true,
+      bool compactAmount = true,
+    }) {
+      final amount = compactAmount
+          ? _compactTraffic(bytes)
+          : dashboardTraffic(bytes);
+      final amountStyle = mutedValue ? labelStyle : valueStyle;
+      if (!flexible) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            _LegendDot(color: dotColor),
+            EmojiText(name, maxLines: 1, style: labelStyle),
+            Text(amount, maxLines: 1, style: amountStyle),
+          ],
+        );
+      }
+      final amountWidth = textWidth(amount, amountStyle);
+      return Flexible(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            if (box.maxWidth < amountWidth + 24) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  _LegendDot(color: dotColor),
+                  Flexible(
+                    child: EmojiText(
+                      '$name $amount',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelStyle,
+                    ),
+                  ),
+                ],
+              );
+            }
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 4,
+              children: [
+                _LegendDot(color: dotColor),
+                Flexible(
+                  child: EmojiText(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: labelStyle,
+                  ),
+                ),
+                Text(amount, maxLines: 1, style: amountStyle),
+              ],
+            );
+          },
+        ),
+      );
+    }
+
+    Widget buildInlineLegend({required bool showRemainingRight}) {
+      final providerItems = [
+        for (final (index, item) in multi.items.indexed)
+          inlineItem(palette[index], item.name, item.used),
+        if (multi.othersCount > 0)
+          inlineItem(othersColor, othersLabel, multi.othersUsed),
+      ];
+      if (!showRemainingRight) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.start,
+          spacing: itemSpacing,
+          children: providerItems,
+        );
+      }
+      return Row(
+        spacing: 10,
+        children: [
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.start,
+              spacing: itemSpacing,
+              children: providerItems,
+            ),
+          ),
+          inlineItem(
+            remainingColor,
+            l.remainingShort,
+            multi.remaining,
+            mutedValue: true,
+            flexible: false,
+            compactAmount: false,
+          ),
+        ],
+      );
+    }
+
+    return SizedBox(
+      height: bottomBandHeight,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final remainingChipW =
+              7.0 +
+              4.0 +
+              textWidth(l.remainingShort, labelStyle) +
+              4.0 +
+              textWidth(remainingAmount, labelStyle);
+          var minProvidersW = 0.0;
+          for (final (index, item) in multi.items.indexed) {
+            if (index > 0) minProvidersW += itemSpacing;
+            minProvidersW +=
+                7.0 +
+                4.0 +
+                24.0 +
+                4.0 +
+                textWidth(_compactTraffic(item.used), valueStyle);
+          }
+          if (multi.othersCount > 0) {
+            minProvidersW +=
+                itemSpacing +
+                7.0 +
+                4.0 +
+                textWidth(othersLabel, labelStyle) +
+                4.0 +
+                textWidth(_compactTraffic(multi.othersUsed), valueStyle);
+          }
+          final canShowRemainingOnBottom = isWide || isTwoOnly;
+          final showRemainingRight =
+              canShowRemainingOnBottom &&
+              minProvidersW + 10.0 + remainingChipW <= constraints.maxWidth;
+          final inlineRemaining = !showRemainingRight;
+          return Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              buildTopRow(inlineRemaining: inlineRemaining),
+              _SegmentedTrafficBar(
+                segments: segments,
+                trackColor: remainingColor,
+              ),
+              buildInlineLegend(showRemainingRight: showRemainingRight),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildStatsStub(
     BuildContext context,
     Profile profile,
     ProfileStats? stats,
-    int? customGroupsCount,
-  ) {
+    int? customGroupsCount, {
+    required double bottomBandHeight,
+  }) {
     final l = context.appLocalizations;
     final colorScheme = context.colorScheme;
     final tileFill = DashboardColors.of(context).tone;
@@ -611,12 +926,9 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     Widget tile(int? value, String label) {
       return Expanded(
         child: Container(
-          height: _bottomBandHeight,
+          height: bottomBandHeight,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          decoration: ShapeDecoration(
-            color: tileFill,
-            shape: AppShape.all(14),
-          ),
+          decoration: ShapeDecoration(color: tileFill, shape: AppShape.all(14)),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -635,16 +947,19 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     }
 
     final isCustom = profile.type == ProfileType.custom;
-    return Row(
-      spacing: 8,
-      children: [
-        if (isCustom)
-          tile(customGroupsCount ?? stats?.groups, l.proxyGroup)
-        else
-          tile(stats?.providers, l.providerCount),
-        tile(stats?.proxies, l.nodeCount),
-        tile(stats?.rules, l.ruleCount),
-      ],
+    return SizedBox(
+      height: bottomBandHeight,
+      child: Row(
+        spacing: 8,
+        children: [
+          if (isCustom)
+            tile(customGroupsCount ?? stats?.groups, l.proxyGroup)
+          else
+            tile(stats?.providers, l.providerCount),
+          tile(stats?.proxies, l.nodeCount),
+          tile(stats?.rules, l.ruleCount),
+        ],
+      ),
     );
   }
 
@@ -801,11 +1116,11 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
   Widget _buildLandscapeActionMatrix(
     BuildContext context,
     Profile profile,
-    bool isUpdating,
-  ) {
+    bool isUpdating, {
+    required double topBandHeight,
+    required double bottomBandHeight,
+  }) {
     final plan = _landscapeStubPlan(context, profile, isUpdating);
-    final topHeight = _topBandHeight;
-    final bottomHeight = _bottomBandHeight;
     return Column(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -817,7 +1132,7 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
           textDirection: Directionality.of(context),
           children: [
             for (final pill in plan.pills)
-              _PrimaryActionTile(action: pill, height: topHeight),
+              _PrimaryActionTile(action: pill, height: topBandHeight),
           ],
         ),
         const SizedBox(height: 14),
@@ -828,7 +1143,7 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
               Expanded(
                 child: _SecondaryActionTile(
                   action: action,
-                  height: bottomHeight,
+                  height: bottomBandHeight,
                 ),
               ),
           ],
@@ -837,24 +1152,133 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
     );
   }
 
+  Widget _buildPendingUsageStub(
+    BuildContext context, {
+    required double bottomBandHeight,
+  }) {
+    final colors = DashboardColors.of(context);
+    final percentStyle = DashboardText.figure(
+      context,
+      AppTextStyle.title3,
+    ).copyWith(letterSpacing: 0);
+    final trafficStyle = AppTextStyle.footnote.of(context);
+    final labelStyle = DashboardText.label(context);
+    return SizedBox(
+      height: bottomBandHeight,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SkeletonText(width: 68, style: percentStyle),
+              SkeletonText(width: 96, style: trafficStyle),
+            ],
+          ),
+          ClipRSuperellipse(
+            borderRadius: AppRadius.full,
+            child: SizedBox(
+              height: _SegmentedTrafficBar._height,
+              child: ColoredBox(color: colors.tone2),
+            ),
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SkeletonText(width: 112, style: labelStyle),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     watchConfigCounts();
+    final measure = MeasureScope.of(context);
     final profile = widget.profile;
+    final isWide = widget.isWide;
+    final topBandHeight = _topBandHeightOf(measure);
+    final bottomBandHeight = _bottomBandHeightOf(measure);
     final isUpdating = ref.watch(isUpdatingProvider(profile.updatingKey));
-    final providers = ref.watch(providersProvider);
+    final liveProviders = ref.watch(providersProvider);
+    final providerCache = ref.watch(profileProviderCacheProvider);
+    final isSyncedForProfile = providerCache.syncedProfileId == profile.id;
+    final cachedUsages = providerCache.byProfile[profile.id];
+    final effectiveLiveProviders =
+        (providerCache.syncedProfileId == null || isSyncedForProfile)
+            ? liveProviders
+            : const <ExternalProvider>[];
     final customGroupsCount = profile.type == ProfileType.custom
         ? ref.watch(profileGroupsCountProvider(profile.id)).value
         : null;
-    final stats = _statsOf(providers);
+    final stats = _statsOf(effectiveLiveProviders);
     final usage = profileUsageOf(profile);
+    final List<ProviderUsageItem>? providerUsages;
+    if (usage != null) {
+      providerUsages = const <ProviderUsageItem>[];
+    } else if (cachedUsages != null) {
+      providerUsages = cachedUsages;
+    } else if (providerCache.syncedProfileId != null && !isSyncedForProfile) {
+      providerUsages = null;
+    } else {
+      providerUsages = proxyProviderUsagesOf(liveProviders);
+    }
+    final multiUsage = providerUsages == null
+        ? null
+        : multiProviderUsageOf(providerUsages);
     final colorScheme = context.colorScheme;
     final cardColor = SurfaceLevel.card.colorOf(colorScheme);
     final menuItems = buildProfileMenuItems(context, ref, profile);
 
-    final bodyMetrics = usage != null
-        ? _buildUsageStub(context, profile, usage, stats)
-        : _buildStatsStub(context, profile, stats, customGroupsCount);
+    final Widget bodyMetrics;
+    if (usage != null) {
+      bodyMetrics = _buildUsageStub(
+        context,
+        profile,
+        usage,
+        stats,
+        bottomBandHeight: bottomBandHeight,
+      );
+    } else if (providerUsages == null) {
+      bodyMetrics = _buildPendingUsageStub(
+        context,
+        bottomBandHeight: bottomBandHeight,
+      );
+    } else if (providerUsages.length == 1) {
+      final single = providerUsages.single;
+      bodyMetrics = _buildUsageStub(
+        context,
+        profile,
+        (
+          used: single.used,
+          total: single.total,
+          remaining: single.remaining,
+          share: (single.used / single.total).clamp(0.0, 1.0).toDouble(),
+        ),
+        stats,
+        bottomBandHeight: bottomBandHeight,
+        providerName: single.name,
+        providerExpire: single.expireDate,
+      );
+    } else if (multiUsage != null) {
+      bodyMetrics = _buildMultiUsageStub(
+        context,
+        measure,
+        multiUsage,
+        bottomBandHeight: bottomBandHeight,
+        isWide: isWide,
+      );
+    } else {
+      bodyMetrics = _buildStatsStub(
+        context,
+        profile,
+        stats,
+        customGroupsCount,
+        bottomBandHeight: bottomBandHeight,
+      );
+    }
     final reveal = widget.metricsReveal.clamp(0.0, 1.0);
     final Widget revealedMetrics = reveal >= 1.0
         ? bodyMetrics
@@ -887,7 +1311,7 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildHeaderInfo(context, profile),
+              _buildHeaderInfo(context, profile, topBandHeight),
               const SizedBox(height: 14),
               revealedMetrics,
             ],
@@ -901,7 +1325,13 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
         key: key,
         child: Padding(
           padding: const EdgeInsets.all(20),
-          child: _buildLandscapeActionMatrix(context, profile, isUpdating),
+          child: _buildLandscapeActionMatrix(
+            context,
+            profile,
+            isUpdating,
+            topBandHeight: topBandHeight,
+            bottomBandHeight: bottomBandHeight,
+          ),
         ),
       );
     }
@@ -937,8 +1367,15 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
                 crossAxisAlignment: CrossAxisAlignment.center,
                 spacing: 10,
                 children: [
-                  Expanded(child: _buildHeaderInfo(context, profile)),
-                  _buildPortraitActions(context, profile, isUpdating, menuItems),
+                  Expanded(
+                    child: _buildHeaderInfo(context, profile, topBandHeight),
+                  ),
+                  _buildPortraitActions(
+                    context,
+                    profile,
+                    isUpdating,
+                    menuItems,
+                  ),
                 ],
               ),
             ),
@@ -1277,27 +1714,21 @@ class _CircleIconButton extends StatelessWidget {
     required this.onPressed,
     required this.child,
     this.accent,
-    this.danger = false,
   });
 
   final String tooltip;
   final VoidCallback? onPressed;
   final Widget child;
   final Color? accent;
-  final bool danger;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     final isDark = colorScheme.brightness == Brightness.dark;
-    final fill = danger
-        ? colorScheme.error.withValues(alpha: isDark ? 0.16 : 0.10)
-        : accent != null
-            ? accent!.withValues(alpha: isDark ? 0.18 : 0.11)
-            : DashboardColors.of(context).tone;
-    final foreground = danger
-        ? colorScheme.error
-        : accent ?? colorScheme.onSurface;
+    final fill =
+        accent?.withValues(alpha: isDark ? 0.18 : 0.11) ??
+        DashboardColors.of(context).tone;
+    final foreground = accent ?? colorScheme.onSurface;
     return Tooltip(
       message: tooltip,
       child: PressSurface(
@@ -1413,4 +1844,68 @@ class _HorizontalPerforationPainter extends CustomPainter {
   bool shouldRepaint(_HorizontalPerforationPainter oldDelegate) =>
       oldDelegate.notchColor != notchColor ||
       oldDelegate.dashColor != dashColor;
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: ShapeDecoration(color: color, shape: AppShape.circle),
+      child: const SizedBox.square(dimension: 7),
+    );
+  }
+}
+
+/// Segmented pill progress bar matching [ProportionBar] geometry (8dp full-pill
+/// height, 2dp gaps) with exact byte-proportional widths and a minimal visible
+/// floor for non-zero segments.
+class _SegmentedTrafficBar extends StatelessWidget {
+  const _SegmentedTrafficBar({
+    required this.segments,
+    required this.trackColor,
+  });
+
+  static const _height = 8.0;
+  static const _gap = 2.0;
+  static const _scale = 10000;
+  static const _minFlex = 180;
+
+  final List<({int value, Color color})> segments;
+  final Color trackColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final positive = [
+      for (final segment in segments)
+        if (segment.value > 0) segment,
+    ];
+    final total = positive.fold<int>(0, (sum, s) => sum + s.value);
+    return ClipRSuperellipse(
+      borderRadius: AppRadius.full,
+      child: SizedBox(
+        height: _height,
+        child: total <= 0
+            ? ColoredBox(color: trackColor)
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (index, segment) in positive.indexed) ...[
+                    if (index > 0) const SizedBox(width: _gap),
+                    Expanded(
+                      flex: math.max(
+                        _minFlex,
+                        (segment.value * _scale / total).round(),
+                      ),
+                      child: ColoredBox(color: segment.color),
+                    ),
+                  ],
+                ],
+              ),
+      ),
+    );
+  }
 }

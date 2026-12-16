@@ -1,0 +1,3309 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 5dba21ba..87566bc4 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1141,6 +1141,7 @@ dependencies = [
+  "concord-net",
+  "concord-platform",
+  "concord-proxy",
++ "concord-quic",
+  "concord-rules",
+  "concord-test-support",
+  "concord-tls",
+@@ -1148,6 +1149,8 @@ dependencies = [
+  "concord-tunnel",
+  "flate2",
+  "futures-util",
++ "h3",
++ "h3-quinn",
+  "http",
+  "http-body-util",
+  "hyper",
+@@ -1658,9 +1661,12 @@ dependencies = [
+  "concord-tls",
+  "dashmap",
+  "hex",
++ "psl",
+  "rand 0.10.3",
++ "serde",
+  "serde_json",
+  "thiserror 2.0.21",
++ "time",
+  "tokio",
+  "tokio-util",
+  "tracing",
+diff --git a/crates/api/src/control.rs b/crates/api/src/control.rs
+index 690d8774..f2704cba 100644
+--- a/crates/api/src/control.rs
++++ b/crates/api/src/control.rs
+@@ -7,7 +7,7 @@ use concord_common::sync::lock;
+ use concord_engine::{ControllerCors, Engine, Failure, LifeTicket};
+ use concord_proto::ApiError;
+ use concord_proto::types::*;
+-use tokio::sync::watch;
++use tokio::sync::{Mutex as AsyncMutex, watch};
+ 
+ use crate::bus::EventBus;
+ use crate::convert::{self, Blame, api_error};
+@@ -18,6 +18,7 @@ use crate::stream::Subscription;
+ use crate::fds::AdoptedFds;
+ 
+ mod config;
++mod customization;
+ mod lifecycle;
+ pub(crate) mod mesh;
+ mod mitm;
+@@ -60,6 +61,8 @@ pub struct Control {
+     status: watch::Sender<EngineStatus>,
+     /// The last failure and the lifetime it happened in; it shows only while that lifetime lasts.
+     failed: Mutex<Option<(Option<LifeTicket>, String)>>,
++    ip_cache_lock: AsyncMutex<()>,
++    speed_tests: Mutex<customization::SpeedTests>,
+     controller: watch::Sender<ControllerSettings>,
+     profile_source: Mutex<Option<PathBuf>>,
+     #[cfg(unix)]
+@@ -110,6 +113,8 @@ impl Control {
+                 options,
+                 status,
+                 failed: Mutex::new(None),
++                ip_cache_lock: AsyncMutex::new(()),
++                speed_tests: Mutex::new(customization::SpeedTests::default()),
+                 controller: watch::Sender::new(ControllerSettings::default()),
+                 profile_source: Mutex::new(None),
+                 #[cfg(unix)]
+@@ -161,6 +166,7 @@ impl Control {
+     }
+ 
+     pub async fn shutdown(&self) {
++        lock(&self.speed_tests).cancel_all();
+         self.engine.shutdown().await;
+     }
+     fn state(&self) -> EngineStatus {
+diff --git a/crates/api/src/control/customization.rs b/crates/api/src/control/customization.rs
+new file mode 100644
+index 00000000..e1052e9f
+--- /dev/null
++++ b/crates/api/src/control/customization.rs
+@@ -0,0 +1,319 @@
++use std::collections::BTreeMap;
++use std::net::IpAddr;
++
++use concord_proto::{ApiError, types::*};
++use serde_json::{Value, json};
++
++use super::Control;
++
++const CACHE_FILE: &str = "ip_cache_rust.json";
++const CACHE_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
++const CACHE_LIMIT: usize = 1024;
++
++fn cache_key(ip: &str, source: Option<&str>) -> Result<String, ApiError> {
++    let address = ip
++        .parse::<IpAddr>()
++        .map_err(|_| ApiError::invalid_field("ip", "invalid IP address"))?;
++    let source = match source {
++        None | Some("scamalytics") => "scamalytics",
++        Some("iplocate") => "iplocate",
++        _ => return Err(ApiError::invalid_field("source", "unknown IP data source")),
++    };
++    Ok(format!("{source}/{address}"))
++}
++
++fn cache_time(entry: &Value) -> i64 {
++    entry["saved"].as_i64().unwrap_or_default()
++}
++
++impl Control {
++    pub(super) async fn traffic_stats_configure(
++        &self,
++        params: TrafficStatsConfig,
++    ) -> Result<Empty, ApiError> {
++        self.require_initialized()?;
++        self.engine.configure_traffic_stats(
++            concord_engine::StatsOptions {
++                enable: params.enable,
++                detail: params.detail,
++                retention_months: match params.retention_months {
++                    6 | 12 => params.retention_months,
++                    _ => 3,
++                },
++                tz_offset: params.tz_offset,
++                profile: params.profile,
++            },
++            params.screen_on,
++            params.suspended,
++        );
++        Ok(Empty {})
++    }
++
++    pub(super) async fn traffic_stats_get(
++        &self,
++        params: TrafficStatsQuery,
++    ) -> Result<Json, ApiError> {
++        self.require_initialized()?;
++        let format = time::macros::format_description!("[year]-[month]-[day]");
++        let parse = |key, date: &str| {
++            time::Date::parse(date, format)
++                .map_err(|err| ApiError::invalid_field(key, err.to_string()))
++        };
++        let start = parse("start", &params.start)?;
++        let end = parse("end", &params.end)?;
++        if end < start || (end - start).whole_days() > 399 {
++            return Err(ApiError::invalid_field(
++                "end",
++                "date range must contain 1 to 400 days",
++            ));
++        }
++        let top = if params.top == 0 {
++            50
++        } else {
++            params.top.min(200)
++        };
++        Ok(self.engine.query_traffic_stats(start, end, top))
++    }
++
++    pub(super) async fn traffic_stats_clear(&self, _params: Empty) -> Result<Empty, ApiError> {
++        self.require_initialized()?;
++        self.engine
++            .clear_traffic_stats()
++            .map_err(|err| ApiError::internal(err.to_string()))?;
++        Ok(Empty {})
++    }
++
++    pub(super) async fn ip_country(&self, params: IpAddress) -> Result<String, ApiError> {
++        self.require_initialized()?;
++        Ok(params
++            .ip
++            .parse()
++            .map_or_else(|_| String::new(), |ip| self.engine.ip_country(ip)))
++    }
++
++    pub(super) async fn ip_cache_get(&self, params: IpCacheGet) -> Result<Json, ApiError> {
++        let key = cache_key(&params.ip, params.source.as_deref())?;
++        let Some(home) = self.engine.home() else {
++            return Ok(Value::Null);
++        };
++        let _guard = self.ip_cache_lock.lock().await;
++        let now = time::OffsetDateTime::now_utc().unix_timestamp();
++        let entries: BTreeMap<String, Value> = home
++            .read(CACHE_FILE)
++            .ok()
++            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
++            .unwrap_or_default();
++        Ok(entries
++            .get(&key)
++            .filter(|entry| (now - CACHE_TTL_SECONDS..=now).contains(&cache_time(entry)))
++            .map_or(Value::Null, |entry| entry["data"].clone()))
++    }
++
++    pub(super) async fn ip_cache_set(&self, params: IpCacheSet) -> Result<Empty, ApiError> {
++        let key = cache_key(&params.ip, params.source.as_deref())?;
++        if !params.data.is_object() || params.data.to_string().len() > 32 * 1024 {
++            return Err(ApiError::invalid_field("data", "invalid cache record"));
++        }
++        self.require_initialized()?;
++        let home = self
++            .engine
++            .home()
++            .ok_or_else(|| ApiError::internal("missing core home"))?;
++        let _guard = self.ip_cache_lock.lock().await;
++        let now = time::OffsetDateTime::now_utc().unix_timestamp();
++        let mut entries: BTreeMap<String, Value> = home
++            .read(CACHE_FILE)
++            .ok()
++            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
++            .unwrap_or_default();
++        entries.retain(|_, entry| (now - CACHE_TTL_SECONDS..=now).contains(&cache_time(entry)));
++        entries.insert(key, json!({"saved": now, "data": params.data}));
++        let excess = entries.len().saturating_sub(CACHE_LIMIT);
++        if excess != 0 {
++            let mut oldest: Vec<_> = entries
++                .iter()
++                .map(|(key, entry)| (cache_time(entry), key.clone()))
++                .collect();
++            oldest.sort_unstable();
++            for (_, key) in oldest.into_iter().take(excess) {
++                entries.remove(&key);
++            }
++        }
++        let bytes =
++            serde_json::to_vec(&entries).map_err(|err| ApiError::internal(err.to_string()))?;
++        home.write_private(CACHE_FILE, &bytes)
++            .map_err(|err| ApiError::internal(err.to_string()))?;
++        Ok(Empty {})
++    }
++
++    pub(super) async fn profile_download_direct(
++        &self,
++        params: ProfileDownloadDirectParams,
++    ) -> Result<ProfileDownloadDirectResult, ApiError> {
++        use base64::Engine as _;
++        self.require_configured()?;
++        let trimmed = params.url.trim();
++        if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
++            return Err(ApiError::invalid_field("url", "expected http or https url"));
++        }
++        let timeout_ms = if params.timeout_ms == 0 {
++            30_000
++        } else {
++            params.timeout_ms.clamp(1_000, 120_000)
++        };
++        let req_headers: Vec<(String, String)> = params.headers.into_iter().collect();
++        let (resp_headers, body) = self
++            .engine
++            .download_profile_direct(
++                trimmed.to_string(),
++                req_headers,
++                params.skip_cert_verify,
++                std::time::Duration::from_millis(timeout_ms),
++            )
++            .await
++            .map_err(|err| ApiError::internal(err.to_string()))?;
++        let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
++        for (name, value) in resp_headers {
++            grouped
++                .entry(name.to_ascii_lowercase())
++                .or_default()
++                .push(value);
++        }
++        Ok(ProfileDownloadDirectResult {
++            headers: grouped,
++            body: base64::engine::general_purpose::STANDARD.encode(body),
++        })
++    }
++}
++
++use concord_common::sync::lock;
++use std::collections::VecDeque;
++use std::sync::{Arc, Mutex};
++use tokio_util::sync::CancellationToken;
++
++#[derive(Clone)]
++struct SpeedJob {
++    id: String,
++    cancel: CancellationToken,
++    state: Arc<Mutex<Value>>,
++}
++
++#[derive(Default)]
++pub(super) struct SpeedTests(VecDeque<SpeedJob>);
++
++impl SpeedTests {
++    pub(super) fn cancel_all(&self) {
++        for job in &self.0 {
++            job.cancel.cancel();
++        }
++    }
++
++    fn add(&mut self, id: String, initial: Value, replace: bool) -> SpeedJob {
++        if replace {
++            self.cancel_all();
++        }
++        self.0.retain(|job| {
++            if job.id != id {
++                return true;
++            }
++            job.cancel.cancel();
++            false
++        });
++        while self.0.len() >= 8 {
++            if let Some(oldest) = self.0.pop_front() {
++                oldest.cancel.cancel();
++            }
++        }
++        let job = SpeedJob {
++            id,
++            state: Arc::new(Mutex::new(initial)),
++            cancel: CancellationToken::new(),
++        };
++        self.0.push_back(job.clone());
++        job
++    }
++}
++
++fn setup_speed_test(params: &SpeedTestParams) -> Result<Value, ApiError> {
++    if params.id.is_empty() || params.id.len() > 128 {
++        return Err(ApiError::invalid_field(
++            "id",
++            "missing or oversized speed test id",
++        ));
++    }
++    if !matches!(params.protocol.as_str(), "h1" | "h2" | "h3") {
++        return Err(ApiError::invalid_field(
++            "protocol",
++            "expected h1, h2, or h3",
++        ));
++    }
++    Ok(json!({
++        "id": params.id, "phase": "connecting", "provider": "speedtest",
++        "protocol": params.protocol, "streams": params.streams.clamp(1, 16),
++        "duration": params.duration.clamp(5, 20),
++    }))
++}
++
++impl Control {
++    pub(super) async fn speed_test_start(&self, params: SpeedTestParams) -> Result<Json, ApiError> {
++        self.require_configured()?;
++        let state = setup_speed_test(&params)?;
++        let job = lock(&self.speed_tests).add(params.id.clone(), state.clone(), true);
++        let prober = self.engine.speed_prober().clone();
++        let params =
++            serde_json::to_value(params).map_err(|err| ApiError::internal(err.to_string()))?;
++        tokio::spawn(async move {
++            prober
++                .run_speed_test(params, job.state, job.cancel, false)
++                .await;
++        });
++        Ok(state)
++    }
++
++    pub(super) async fn speed_test_probe(&self, params: SpeedTestParams) -> Result<Json, ApiError> {
++        self.require_configured()?;
++        let state = setup_speed_test(&params)?;
++        let job = lock(&self.speed_tests).add(params.id.clone(), state, false);
++        let params =
++            serde_json::to_value(params).map_err(|err| ApiError::internal(err.to_string()))?;
++        self.engine
++            .speed_prober()
++            .run_speed_test(params, job.state.clone(), job.cancel, true)
++            .await;
++        let result = lock(&job.state).clone();
++        Ok(result)
++    }
++
++    pub(super) async fn speed_test_status(&self, params: SpeedTestId) -> Result<Json, ApiError> {
++        lock(&self.speed_tests)
++            .0
++            .iter()
++            .find(|job| job.id == params.id)
++            .map(|job| lock(&job.state).clone())
++            .ok_or_else(|| ApiError::invalid_field("id", "unknown speed test"))
++    }
++
++    pub(super) async fn speed_test_cancel(&self, params: SpeedTestId) -> Result<Empty, ApiError> {
++        if let Some(job) = lock(&self.speed_tests)
++            .0
++            .iter()
++            .find(|job| job.id == params.id)
++        {
++            job.cancel.cancel();
++        }
++        Ok(Empty {})
++    }
++
++    pub(super) async fn speed_test_servers(
++        &self,
++        params: SpeedTestServerQuery,
++    ) -> Result<Json, ApiError> {
++        self.require_configured()?;
++        let job = lock(&self.speed_tests).add(params.id, Value::Null, false);
++        tokio::select! {
++            _ = job.cancel.cancelled() => Ok(json!([])),
++            result = self.engine.speed_prober().speed_servers(&params.proxy, &params.search) =>
++                result.map(Value::Array).map_err(|err| ApiError::internal(err.to_string())),
++        }
++    }
++}
+diff --git a/crates/engine/Cargo.toml b/crates/engine/Cargo.toml
+index 44bcf53a..3dae67dd 100644
+--- a/crates/engine/Cargo.toml
++++ b/crates/engine/Cargo.toml
+@@ -27,6 +27,10 @@ concord-rules = { workspace = true }
+ concord-tls = { workspace = true }
+ concord-tun = { workspace = true }
+ concord-tunnel = { workspace = true }
++concord-quic = { workspace = true }
++quinn = { workspace = true }
++h3 = { workspace = true }
++h3-quinn = { workspace = true }
+ rustls-pki-types = { workspace = true }
+ socket2 = { workspace = true }
+ async-trait = { workspace = true }
+diff --git a/crates/engine/src/engine.rs b/crates/engine/src/engine.rs
+index 6cbe2add..31f86783 100644
+--- a/crates/engine/src/engine.rs
++++ b/crates/engine/src/engine.rs
+@@ -187,7 +187,7 @@ pub struct Engine {
+     >,
+     /// The engine's own tasks on its tracker, which only the end of the work they do stops.
+     pub(crate) own: Tasks,
+-    prober: Prober,
++    prober: Arc<Prober>,
+     /// Every background task the engine starts; shutdown ends them and waits, so nothing
+     /// outlives the engine.
+     tasks: TaskTracker,
+@@ -275,12 +275,12 @@ impl Engine {
+         });
+         let geo_store = Arc::new(GeoStore::new(".").with_opener(BoundedGeoOpener::direct()));
+         let proxy_tasks = Arc::new(ProxyTasks::new(own.clone()));
+-        let prober = Prober::new(Arc::new(TunnelProbes {
++        let prober = Arc::new(Prober::new(Arc::new(TunnelProbes {
+             tunnel: tunnel.clone(),
+             tasks: proxy_tasks.clone(),
+             route: route.clone(),
+             fetcher: fetcher.clone(),
+-        }));
++        })));
+         let clock = Arc::new(ClockOffset::default());
+         let ordered_events = events::OrderedEvents::new(events.clone(), own.clone());
+         let mitm = Arc::new(MitmService::new(
+@@ -463,6 +463,80 @@ impl Engine {
+     pub fn mitm(&self) -> &MitmService {
+         &self.mitm
+     }
++
++    pub fn speed_prober(&self) -> &Arc<crate::probe::Prober> {
++        &self.prober
++    }
++
++    pub fn configure_traffic_stats(
++        &self,
++        options: concord_tunnel::traffic_stats::StatsOptions,
++        screen_on: Option<bool>,
++        suspended: Option<bool>,
++    ) {
++        self.table.configure_stats(options, screen_on, suspended);
++    }
++
++    pub fn query_traffic_stats(
++        &self,
++        start: time::Date,
++        end: time::Date,
++        top: usize,
++    ) -> serde_json::Value {
++        self.table.query_stats(start, end, top)
++    }
++
++    pub fn clear_traffic_stats(&self) -> std::io::Result<()> {
++        self.table.clear_stats()
++    }
++
++    pub fn ip_country(&self, ip: std::net::IpAddr) -> String {
++        let _ = self.shared.geo.store.ensure(concord_rules::geo::GeoFile::Mmdb);
++        self.shared
++            .geo
++            .store
++            .country_codes(ip)
++            .into_iter()
++            .map(|code| code.trim().to_ascii_uppercase())
++            .find(|code| {
++                code.len() == 2
++                    && code.bytes().all(|b| b.is_ascii_uppercase())
++                    && code != "ZZ"
++                    && code != "XX"
++            })
++            .unwrap_or_default()
++    }
++
++    pub async fn download_profile_direct(
++        &self,
++        url: String,
++        headers: Vec<(String, String)>,
++        skip_cert_verify: bool,
++        timeout: Duration,
++    ) -> Result<(Vec<(String, String)>, Vec<u8>), Failure> {
++        use concord_download::{FetchRequest, Fetcher};
++        let identity = self.shared.fetcher.identity.load_full();
++        let mut body = Vec::new();
++        let request = FetchRequest {
++            url,
++            headers,
++            via_proxy: Some("DIRECT".to_string()),
++            timeout,
++            limit: 32 * 1024 * 1024,
++        };
++        let head = self
++            .shared
++            .fetcher
++            .fetch_as_with_skip(&identity, skip_cert_verify)
++            .get_into(request, &mut body)
++            .await
++            .map_err(|err| Failure::core(err.to_string()))?;
++        if !head.is_success() {
++            return Err(Failure::core(format!("http status {}", head.status)));
++        }
++        Ok((head.headers, body))
++    }
++
+     #[cfg(test)]
+     pub(crate) fn task_count(&self) -> usize {
+         self.tasks.len()
+diff --git a/crates/engine/src/engine/lifecycle.rs b/crates/engine/src/engine/lifecycle.rs
+index f548b6a4..ce6efbd0 100644
+--- a/crates/engine/src/engine/lifecycle.rs
++++ b/crates/engine/src/engine/lifecycle.rs
+@@ -51,6 +51,7 @@ impl Engine {
+ 
+     pub(super) fn set_running(&self, running: bool) {
+         self.running.store(running, Ordering::SeqCst);
++        self.table.stats_running(running);
+         self.mitm.set_running(running);
+     }
+ 
+diff --git a/crates/engine/src/engine/update.rs b/crates/engine/src/engine/update.rs
+index 4668c840..54d41db4 100644
+--- a/crates/engine/src/engine/update.rs
++++ b/crates/engine/src/engine/update.rs
+@@ -49,6 +49,7 @@ impl Engine {
+         self.shared.geo.reopen();
+         self.shared.geo.store.set_dir(home.root());
+         home.reclaim();
++        self.table.load_stats(home.clone());
+         self.initialized.store(true, Ordering::SeqCst);
+     }
+ 
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index 2362a005..8c2f4eaa 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -51,3 +51,5 @@ pub use usage::{UsageBatch, UsageEntry, UsageMeasure};
+ pub use views::*;
+ 
+ pub use concord_tunnel::ExplainFlow;
++
++pub use concord_tunnel::traffic_stats::StatsOptions;
+diff --git a/crates/engine/src/probe/mod.rs b/crates/engine/src/probe/mod.rs
+index 5e4dbb8b..bffae9c0 100644
+--- a/crates/engine/src/probe/mod.rs
++++ b/crates/engine/src/probe/mod.rs
+@@ -4,6 +4,7 @@ mod outbound_ip;
+ mod region;
+ mod rules;
+ mod services;
++mod speed_test;
+ #[cfg(test)]
+ mod testing;
+ #[cfg(test)]
+@@ -41,6 +42,22 @@ pub trait ProbeEnv: Send + Sync {
+     /// `None` routes by the rules as an inbound connection would; `Some` pins the outbound.
+     async fn dial(&self, target: &Address, proxy: Option<&str>) -> io::Result<Dialed>;
+ 
++    async fn speed_udp(
++        &self,
++        _address: &Address,
++        _proxy: Option<&str>,
++    ) -> io::Result<(
++        Arc<dyn quinn::AsyncUdpSocket>,
++        std::net::SocketAddr,
++        Vec<String>,
++    )> {
++        Err(io::Error::from(io::ErrorKind::Unsupported))
++    }
++
++    async fn speed_rule(&self, _address: &Address, _proxy: Option<&str>) -> (String, String) {
++        (String::new(), String::new())
++    }
++
+     fn knows(&self, proxy: &str) -> bool;
+ 
+     fn stamp(&self) -> RouteStamp;
+@@ -143,6 +160,7 @@ mod unit {
+                 "spotify",
+                 "tiktok",
+                 "discord",
++                "twitter",
+                 "bilibili",
+             ]
+         );
+diff --git a/crates/engine/src/probe/services.rs b/crates/engine/src/probe/services.rs
+index f4d0ec1a..ea1a0427 100644
+--- a/crates/engine/src/probe/services.rs
++++ b/crates/engine/src/probe/services.rs
+@@ -147,6 +147,9 @@ pub fn default_checkers() -> Vec<Checker> {
+         Checker::new("spotify", |env| Box::pin(rules::spotify(env))),
+         Checker::new("tiktok", |env| Box::pin(rules::tiktok(env))),
+         Checker::new("discord", |env| Box::pin(rules::discord(env))),
++        Checker::new("twitter", |env| {
++            Box::pin(rules::reachable(env, "https://twitter.com/"))
++        }),
+         Checker::new("bilibili", |env| Box::pin(rules::bilibili(env))),
+     ]
+ }
+diff --git a/crates/engine/src/probe/speed_test.rs b/crates/engine/src/probe/speed_test.rs
+new file mode 100644
+index 00000000..8254e43d
+--- /dev/null
++++ b/crates/engine/src/probe/speed_test.rs
+@@ -0,0 +1,618 @@
++use std::convert::Infallible;
++use std::io;
++use std::sync::atomic::{AtomicU64, Ordering};
++use std::sync::{Arc, Mutex};
++use std::time::Duration;
++
++use bytes::{Buf, Bytes};
++use concord_common::{Address, BoxStream, sync::lock};
++use concord_tls::{TlsConnector, TlsOptions};
++use futures_util::{StreamExt, stream::FuturesUnordered};
++use http::{Method, Request, StatusCode, header};
++use http_body_util::{BodyExt, Empty, StreamBody, combinators::BoxBody};
++use hyper::body::Frame;
++use hyper::client::conn::{http1, http2};
++use hyper_util::rt::{TokioExecutor, TokioIo};
++use serde_json::{Value, json};
++use tokio::time::{Instant, timeout};
++use tokio_util::sync::CancellationToken;
++use url::{Position, Url};
++
++use super::{ProbeEnv, Prober};
++
++const DIRECTORY: &str =
++    "https://www.speedtest.net/api/js/servers?engine=js&limit=10&https_functional=true";
++const BLOCK: usize = 64 * 1024;
++const TRANSFER: usize = 25_000_000;
++
++type RequestBody = BoxBody<Bytes, Infallible>;
++
++enum Sender {
++    H1(http1::SendRequest<RequestBody>),
++    H2(http2::SendRequest<RequestBody>),
++    H3(
++        h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>,
++        quinn::Endpoint,
++        quinn::Connection,
++    ),
++}
++
++struct Session {
++    sender: Sender,
++    base: Url,
++    chains: Vec<String>,
++    lifetime: CancellationToken,
++}
++
++impl Drop for Session {
++    fn drop(&mut self) {
++        self.lifetime.cancel();
++        if let Sender::H3(_, endpoint, connection) = &self.sender {
++            connection.close(0u32.into(), b"speed test complete");
++            endpoint.close(0u32.into(), b"speed test complete");
++        }
++    }
++}
++
++fn io_error(error: impl std::fmt::Display) -> io::Error {
++    io::Error::other(error.to_string())
++}
++
++impl Session {
++    async fn connect(
++        env: &dyn ProbeEnv,
++        url: Url,
++        proxy: &str,
++        protocol: &str,
++    ) -> io::Result<Self> {
++        let host = url
++            .host_str()
++            .ok_or_else(|| io_error("missing host"))?
++            .trim_matches(['[', ']']);
++        let address = Address::new(host, url.port_or_known_default().unwrap_or(443));
++        let pin = (!proxy.is_empty()).then_some(proxy);
++        let lifetime = CancellationToken::new();
++        let driver = lifetime.clone();
++        let (sender, chains) = if protocol == "h3" {
++            let (socket, peer, chains) = env.speed_udp(&address, pin).await?;
++            let mut endpoint = quinn::Endpoint::new_with_abstract_socket(
++                quinn::EndpointConfig::default(),
++                None,
++                socket,
++                Arc::new(quinn::TokioRuntime),
++            )?;
++            let tls = concord_tls::quic_client_config(&TlsOptions::default(), env.trust(), &["h3"])
++                .map_err(io_error)?;
++            endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(
++                quinn::crypto::rustls::QuicClientConfig::try_from(tls).map_err(io_error)?,
++            )));
++            let connection = endpoint
++                .connect(peer, host)
++                .map_err(io_error)?
++                .await
++                .map_err(io_error)?;
++            let (mut connection_driver, requests) =
++                h3::client::new(h3_quinn::Connection::new(connection.clone()))
++                    .await
++                    .map_err(io_error)?;
++            tokio::spawn(async move {
++                tokio::select! { _ = connection_driver.wait_idle() => {}, _ = driver.cancelled() => {} }
++            });
++            (Sender::H3(requests, endpoint, connection), chains)
++        } else {
++            let dialed = env.dial(&address, pin).await?;
++            let tls = TlsConnector::new(
++                TlsOptions {
++                    alpn: vec![if protocol == "h2" { "h2" } else { "http/1.1" }.to_owned()],
++                    ..TlsOptions::default()
++                },
++                env.trust(),
++            )
++            .map_err(io_error)?;
++            let stream = tls.connect(dialed.stream, host).await?;
++            let io: BoxStream = Box::new(stream);
++            let sender = if protocol == "h2" {
++                let (sender, connection) = http2::handshake(TokioExecutor::new(), TokioIo::new(io))
++                    .await
++                    .map_err(io_error)?;
++                tokio::spawn(async move {
++                    tokio::select! { _ = connection => {}, _ = driver.cancelled() => {} }
++                });
++                Sender::H2(sender)
++            } else {
++                let (sender, connection) =
++                    http1::handshake(TokioIo::new(io)).await.map_err(io_error)?;
++                tokio::spawn(async move {
++                    tokio::select! { _ = connection => {}, _ = driver.cancelled() => {} }
++                });
++                Sender::H1(sender)
++            };
++            (sender, dialed.chains)
++        };
++        Ok(Self {
++            sender,
++            base: url,
++            chains,
++            lifetime,
++        })
++    }
++
++    async fn transfer(
++        &mut self,
++        endpoint: &str,
++        payload: &Bytes,
++        max_body: usize,
++        capture: bool,
++        counter: &Arc<AtomicU64>,
++    ) -> io::Result<(f64, Vec<u8>)> {
++        let url = self.base.join(endpoint).map_err(io_error)?;
++        let target = match self.sender {
++            Sender::H1(_) => &url[Position::BeforePath..Position::AfterQuery],
++            _ => url.as_str(),
++        };
++        let mut builder = Request::builder()
++            .uri(target)
++            .method(if payload.is_empty() {
++                Method::GET
++            } else {
++                Method::POST
++            })
++            .header(header::USER_AGENT, super::BROWSER_USER_AGENT)
++            .header(
++                header::HOST,
++                &url[Position::BeforeHost..Position::AfterPort],
++            )
++            .header(header::ACCEPT_ENCODING, "identity");
++        if !payload.is_empty() {
++            builder = builder
++                .header(header::CONTENT_TYPE, "application/octet-stream")
++                .header(header::CONTENT_LENGTH, payload.len());
++        }
++        let start = Instant::now();
++        let mut data = Vec::new();
++        let mut bytes = 0usize;
++        let latency;
++        if let Sender::H3(sender, _, _) = &mut self.sender {
++            let mut stream = sender
++                .send_request(builder.body(()).map_err(io_error)?)
++                .await
++                .map_err(io_error)?;
++            for chunk in payload.chunks(BLOCK) {
++                stream
++                    .send_data(Bytes::copy_from_slice(chunk))
++                    .await
++                    .map_err(io_error)?;
++                counter.fetch_add(chunk.len() as u64, Ordering::Relaxed);
++            }
++            stream.finish().await.map_err(io_error)?;
++            let response = stream.recv_response().await.map_err(io_error)?;
++            latency = response_latency(start, response.status(), response.headers())?;
++            while let Some(mut chunk) = stream.recv_data().await.map_err(io_error)? {
++                let length = chunk.remaining();
++                let chunk = chunk.copy_to_bytes(length);
++                capture_bytes(
++                    &chunk,
++                    &mut bytes,
++                    &mut data,
++                    max_body,
++                    capture,
++                    counter,
++                    payload.is_empty(),
++                )?;
++            }
++        } else {
++            let body = if payload.is_empty() {
++                Empty::<Bytes>::new().boxed()
++            } else {
++                let progress = counter.clone();
++                let upload = payload.clone();
++                let frames = futures_util::stream::iter((0..upload.len()).step_by(BLOCK).map(
++                    move |offset| {
++                        let chunk = upload.slice(offset..(offset + BLOCK).min(upload.len()));
++                        progress.fetch_add(chunk.len() as u64, Ordering::Relaxed);
++                        Ok::<_, Infallible>(Frame::data(chunk))
++                    },
++                ));
++                BodyExt::boxed(StreamBody::new(frames))
++            };
++            let request = builder.body(body).map_err(io_error)?;
++            let response = match &mut self.sender {
++                Sender::H1(sender) => sender.send_request(request).await,
++                Sender::H2(sender) => sender.send_request(request).await,
++                Sender::H3(..) => unreachable!(),
++            }
++            .map_err(io_error)?;
++            latency = response_latency(start, response.status(), response.headers())?;
++            let mut body = response.into_body();
++            while let Some(frame) = body.frame().await {
++                if let Ok(chunk) = frame.map_err(io_error)?.into_data() {
++                    capture_bytes(
++                        &chunk,
++                        &mut bytes,
++                        &mut data,
++                        max_body,
++                        capture,
++                        counter,
++                        payload.is_empty(),
++                    )?;
++                }
++            }
++        }
++        Ok((latency, data))
++    }
++}
++
++fn response_latency(
++    start: Instant,
++    status: StatusCode,
++    headers: &http::HeaderMap,
++) -> io::Result<f64> {
++    if !status.is_success() {
++        return Err(io_error(format!("HTTP {status}")));
++    }
++    let elapsed = start.elapsed().as_secs_f64() * 1000.0;
++    let processing = headers
++        .get("server-timing")
++        .and_then(|v| v.to_str().ok())
++        .and_then(|value| {
++            value
++                .split(';')
++                .find_map(|part| part.trim().strip_prefix("dur="))
++        })
++        .and_then(|value| value.parse::<f64>().ok())
++        .unwrap_or_default();
++    Ok(if processing > 0.0 && processing < elapsed {
++        elapsed - processing
++    } else {
++        elapsed
++    })
++}
++
++fn capture_bytes(
++    chunk: &[u8],
++    bytes: &mut usize,
++    body: &mut Vec<u8>,
++    max: usize,
++    capture: bool,
++    counter: &AtomicU64,
++    count: bool,
++) -> io::Result<()> {
++    *bytes += chunk.len();
++    if *bytes > max {
++        return Err(io_error("response exceeds speed test limit"));
++    }
++    if count {
++        counter.fetch_add(chunk.len() as u64, Ordering::Relaxed);
++    }
++    if capture {
++        body.extend_from_slice(chunk);
++    }
++    Ok(())
++}
++
++fn server_url(server: &Value) -> Option<Url> {
++    let host = server["host"].as_str()?;
++    let url = Url::parse(&format!("https://{host}/")).ok()?;
++    (url.username().is_empty()
++        && url.password().is_none()
++        && url.path() == "/"
++        && url.query().is_none()
++        && url.fragment().is_none())
++    .then_some(url)
++}
++
++async fn latency_probe(
++    env: &dyn ProbeEnv,
++    base: Url,
++    proxy: &str,
++    protocol: &str,
++) -> io::Result<(Session, f64)> {
++    timeout(Duration::from_secs(4), async {
++        let mut session = Session::connect(env, base, proxy, protocol).await?;
++        let (latency, _) = session
++            .transfer(
++                "/latency.txt",
++                &Bytes::new(),
++                32 * 1024,
++                false,
++                &Arc::new(AtomicU64::new(0)),
++            )
++            .await?;
++        Ok((session, latency))
++    })
++    .await?
++}
++
++impl Prober {
++    pub async fn speed_servers(&self, proxy: &str, search: &str) -> io::Result<Vec<Value>> {
++        let mut url = Url::parse(DIRECTORY).expect("fixed Speedtest directory URL");
++        if !search.trim().is_empty() {
++            url.query_pairs_mut().append_pair("search", search.trim());
++        }
++        let path = url[Position::BeforePath..Position::AfterQuery].to_owned();
++        let mut session = timeout(
++            Duration::from_secs(8),
++            Session::connect(&*self.env, url, proxy, "h1"),
++        )
++        .await??;
++        let (_, body) = timeout(
++            Duration::from_secs(8),
++            session.transfer(
++                &path,
++                &Bytes::new(),
++                256 * 1024,
++                true,
++                &Arc::new(AtomicU64::new(0)),
++            ),
++        )
++        .await??;
++        let rows: Vec<Value> = serde_json::from_slice(&body)?;
++        let mut probes = FuturesUnordered::new();
++        for row in rows.into_iter().take(10) {
++            if let Some(base) = server_url(&row) {
++                probes.push(async move {
++                    let mut row = row;
++                    let latency = latency_probe(&*self.env, base, proxy, "h1")
++                        .await
++                        .map_or(0.0, |(_, latency)| latency);
++                    row["latency"] = json!(latency);
++                    row
++                });
++            }
++        }
++        let mut result = Vec::new();
++        while let Some(row) = probes.next().await {
++            result.push(row);
++        }
++        result.sort_by(|a, b| {
++            let rank = |row: &Value| {
++                row["latency"]
++                    .as_f64()
++                    .filter(|x| *x > 0.0)
++                    .unwrap_or(f64::INFINITY)
++            };
++            rank(a).total_cmp(&rank(b))
++        });
++        Ok(result)
++    }
++
++    pub async fn run_speed_test(
++        &self,
++        params: Value,
++        state: Arc<Mutex<Value>>,
++        cancel: CancellationToken,
++        probe_only: bool,
++    ) {
++        let run = self.speed_test_inner(&params, &state, probe_only);
++        let error = tokio::select! {
++            biased;
++            _ = cancel.cancelled() => "cancelled",
++            result = timeout(Duration::from_secs(125), run) => match result {
++                Ok(Ok(())) => "",
++                Ok(Err(error)) => {
++                    tracing::debug!("speed test failed: {error}");
++                    if error.kind() == io::ErrorKind::TimedOut { "timeout" } else { "unavailable" }
++                }
++                Err(_) => "timeout",
++            }
++        };
++        let mut state = lock(&state);
++        state["phase"] = json!("done");
++        state["error"] = json!(error);
++    }
++
++    async fn speed_test_inner(
++        &self,
++        params: &Value,
++        state: &Mutex<Value>,
++        probe_only: bool,
++    ) -> io::Result<()> {
++        let proxy = params["proxy"].as_str().unwrap_or_default();
++        if !proxy.is_empty() && !self.env.knows(proxy) {
++            return Err(io_error("unknown outbound"));
++        }
++        let (streams, duration, requested) = {
++            let state = lock(state);
++            (
++                state["streams"].as_u64().unwrap_or(1) as usize,
++                Duration::from_secs(state["duration"].as_u64().unwrap_or(10)),
++                state["protocol"].as_str().unwrap_or("h2").to_owned(),
++            )
++        };
++        let server = if server_url(&params["server"]).is_some() {
++            params["server"].clone()
++        } else {
++            self.speed_servers(proxy, "")
++                .await?
++                .into_iter()
++                .find(|row| row["latency"].as_f64().is_some_and(|ms| ms > 0.0))
++                .ok_or_else(|| io_error("no reachable Speedtest server"))?
++        };
++        let base = server_url(&server).ok_or_else(|| io_error("invalid speed test server"))?;
++        let mut protocol = requested.as_str();
++        let (mut session, first) = loop {
++            match latency_probe(&*self.env, base.clone(), proxy, protocol).await {
++                Ok(result) => break result,
++                Err(_) if protocol == "h3" => protocol = "h2",
++                Err(_) if protocol == "h2" => protocol = "h1",
++                Err(error) => return Err(error),
++            }
++        };
++        let address = Address::new(
++            base.host_str().unwrap_or_default(),
++            base.port_or_known_default().unwrap_or(443),
++        );
++        let (rule, payload) = self
++            .env
++            .speed_rule(&address, (!proxy.is_empty()).then_some(proxy))
++            .await;
++        {
++            let mut state = lock(state);
++            state["server"] = json!({"host":server["host"], "country":server["cc"], "city":server["name"], "sponsor":server["sponsor"]});
++            state["protocol"] = json!(protocol);
++            state["fallback"] = json!(protocol != requested);
++            state["outbound"] =
++                json!({"chains":session.chains, "rule": rule, "rule-payload": payload});
++            state["direct"] = json!(
++                session
++                    .chains
++                    .first()
++                    .is_some_and(|name| name.eq_ignore_ascii_case("direct"))
++            );
++            state["latency"] = json!(first);
++        }
++        if probe_only {
++            return Ok(());
++        }
++        lock(state)["phase"] = json!("latency");
++        let mut samples = vec![first];
++        let counter = Arc::new(AtomicU64::new(0));
++        for n in 1..20 {
++            let latency = timeout(
++                Duration::from_secs(3),
++                session.transfer("/latency.txt", &Bytes::new(), 32 * 1024, false, &counter),
++            )
++            .await;
++            if let Ok(Ok((ms, _))) = latency {
++                samples.push(ms);
++            }
++            lock(state)["progress"] = json!(n as f64 / 20.0);
++        }
++        let median = median_value(samples.clone());
++        let jitter = median_value(
++            samples
++                .windows(2)
++                .map(|pair| (pair[0] - pair[1]).abs())
++                .collect(),
++        );
++        {
++            let mut state = lock(state);
++            state["latency"] = json!(median);
++            state["jitter"] = json!(jitter);
++        }
++        let payload = upload_payload();
++        for (phase, endpoint, body) in [
++            ("download", "/download?size=25000000", Bytes::new()),
++            ("upload", "/upload", payload),
++        ] {
++            {
++                let mut value = lock(state);
++                value["phase"] = json!(phase);
++                value["progress"] = json!(0.0);
++                value["speed"] = json!(0.0);
++            }
++            let mut workers = FuturesUnordered::new();
++            for _ in 0..streams {
++                let counter = counter.clone();
++                let base = base.clone();
++                let body = body.clone();
++                let env = &*self.env;
++                workers.push(async move {
++                    let mut connection = Session::connect(env, base, proxy, protocol).await?;
++                    loop {
++                        connection
++                            .transfer(endpoint, &body, TRANSFER + BLOCK, false, &counter)
++                            .await?;
++                    }
++                    #[allow(unreachable_code)]
++                    Ok::<(), io::Error>(())
++                });
++            }
++            let start = Instant::now();
++            let end = start + duration;
++            let before = counter.load(Ordering::Relaxed);
++            let mut last = before;
++            let mut last_tick = start;
++            let mut rates = Vec::new();
++            let mut loaded = Vec::new();
++            let mut tick = tokio::time::interval(Duration::from_millis(200));
++            let mut ping = Box::pin(loaded_latency_from(
++                &*self.env,
++                base.clone(),
++                proxy,
++                protocol,
++            ));
++            loop {
++                tokio::select! {
++                    _ = tokio::time::sleep_until(end) => break,
++                    Some(result) = workers.next() => { if workers.is_empty() { result?; break; } }
++                    ms = &mut ping => {
++                        if let Some(ms) = ms { loaded.push(ms); }
++                        ping.set(loaded_latency_from(&*self.env, base.clone(), proxy, protocol));
++                    },
++                    _ = tick.tick() => {
++                        let bytes = counter.load(Ordering::Relaxed);
++                        let elapsed = start.elapsed().as_secs_f64();
++                        let now = Instant::now();
++                        let interval = now.duration_since(last_tick).as_secs_f64().max(0.001);
++                        let speed = bytes.saturating_sub(last) as f64 * 8.0 / interval;
++                        last = bytes;
++                        last_tick = now;
++                        if elapsed >= 0.4 { rates.push(speed); }
++                        let mut state = lock(state);
++                        state["progress"] = json!((elapsed / duration.as_secs_f64()).min(1.0));
++                        state["speed"] = json!(speed);
++                        state["bytes"] = json!(bytes);
++                    }
++                }
++            }
++            let measured = counter.load(Ordering::Relaxed).saturating_sub(before);
++            if measured == 0 {
++                return Err(io_error("no speed test data transferred"));
++            }
++            let mut value = lock(state);
++            value[phase] = json!(median_value(rates));
++            value[format!("{phase}-latency")] = json!(median_value(loaded));
++            value["bytes"] = json!(counter.load(Ordering::Relaxed));
++        }
++        let mut value = lock(state);
++        let down = value["download-latency"].as_f64().unwrap_or_default();
++        let up = value["upload-latency"].as_f64().unwrap_or_default();
++        if down > 0.0 && up > 0.0 {
++            value["rpm"] = json!((120_000.0 / (down + up)) as u64);
++        }
++        value["progress"] = json!(1.0);
++        Ok(())
++    }
++}
++
++async fn loaded_latency_from(
++    env: &dyn ProbeEnv,
++    base: Url,
++    proxy: &str,
++    protocol: &str,
++) -> Option<f64> {
++    tokio::time::sleep(Duration::from_millis(400)).await;
++    latency_probe(env, base, proxy, protocol)
++        .await
++        .ok()
++        .map(|(_, ms)| ms)
++}
++
++fn median(values: &mut [f64]) -> f64 {
++    if values.is_empty() {
++        return 0.0;
++    }
++    values.sort_by(f64::total_cmp);
++    let mid = values.len() / 2;
++    if values.len().is_multiple_of(2) {
++        (values[mid - 1] + values[mid]) / 2.0
++    } else {
++        values[mid]
++    }
++}
++
++fn median_value(mut values: Vec<f64>) -> f64 {
++    median(&mut values)
++}
++
++fn upload_payload() -> Bytes {
++    let mut block = vec![0u8; BLOCK];
++    rand::Rng::fill_bytes(&mut rand::rng(), &mut block);
++    let mut data = Vec::with_capacity(TRANSFER);
++    while data.len() < TRANSFER {
++        let size = (TRANSFER - data.len()).min(BLOCK);
++        data.extend_from_slice(&block[..size]);
++    }
++    Bytes::from(data)
++}
+diff --git a/crates/engine/src/probe_env.rs b/crates/engine/src/probe_env.rs
+index e2164e0a..cf0c2e25 100644
+--- a/crates/engine/src/probe_env.rs
++++ b/crates/engine/src/probe_env.rs
+@@ -2,7 +2,7 @@ use std::io;
+ use std::sync::Arc;
+ 
+ use async_trait::async_trait;
+-use concord_common::{Address, RouteStamp, Tasks};
++use concord_common::{Address, HostResolver, Initiator, IpVersion, RouteStamp, Tasks};
+ use concord_tls::TrustStore;
+ use concord_tunnel::Tunnel;
+ 
+@@ -28,6 +28,58 @@ impl ProbeEnv for TunnelProbes {
+         })
+     }
+ 
++    async fn speed_udp(
++        &self,
++        address: &Address,
++        proxy: Option<&str>,
++    ) -> io::Result<(
++        Arc<dyn quinn::AsyncUdpSocket>,
++        std::net::SocketAddr,
++        Vec<String>,
++    )> {
++        let ip = if let Some(ip) = address.ip() {
++            ip
++        } else {
++            let runtime = self
++                .tunnel
++                .runtime()
++                .ok_or_else(|| io::Error::other("no config applied"))?;
++            let host = address
++                .domain()
++                .ok_or_else(|| io::Error::other("missing host"))?;
++            let ips = runtime
++                .dns
++                .lookup(host, IpVersion::Dual, Initiator::Other)
++                .await?;
++            ips.v4
++                .first()
++                .copied()
++                .or_else(|| ips.v6.first().copied())
++                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?
++        };
++        let peer = std::net::SocketAddr::new(ip, address.port());
++        let route = self
++            .tunnel
++            .explain(address, proxy)
++            .await
++            .map(|route| route.chain.iter().map(ToString::to_string).collect())
++            .unwrap_or_default();
++        let session = self.tunnel.associate_inner(address, proxy).await?;
++        Ok((
++            concord_quic::SessionSocket::new(session, peer, &self.tasks.tasks()),
++            peer,
++            route,
++        ))
++    }
++
++    async fn speed_rule(&self, address: &Address, proxy: Option<&str>) -> (String, String) {
++        self.tunnel
++            .explain(address, proxy)
++            .await
++            .map(|route| (route.rule, route.payload))
++            .unwrap_or_default()
++    }
++
+     fn knows(&self, proxy: &str) -> bool {
+         self.tunnel
+             .runtime()
+diff --git a/crates/proto/src/registry.rs b/crates/proto/src/registry.rs
+index 6d09975c..51187936 100644
+--- a/crates/proto/src/registry.rs
++++ b/crates/proto/src/registry.rs
+@@ -200,6 +200,18 @@ macro_rules! with_methods {
+             { kind: unary, fun: mesh_login, name: "mesh.login", exec: Serial, params: $crate::types::MeshParams, result: $crate::types::Empty, event: (), policy: None, cap: None }
+             { kind: unary, fun: mesh_ping, name: "mesh.ping", exec: Concurrent, params: $crate::types::MeshPingParams, result: $crate::types::MeshPingResult, event: (), policy: None, cap: None }
+ 
++            { kind: unary, fun: speed_test_start, name: "speedTest.start", exec: Concurrent, params: $crate::types::SpeedTestParams, result: $crate::types::Json, event: (), policy: None, cap: None }
++            { kind: unary, fun: speed_test_probe, name: "speedTest.probe", exec: Concurrent, params: $crate::types::SpeedTestParams, result: $crate::types::Json, event: (), policy: None, cap: None }
++            { kind: unary, fun: speed_test_status, name: "speedTest.status", exec: Inline, params: $crate::types::SpeedTestId, result: $crate::types::Json, event: (), policy: None, cap: None }
++            { kind: unary, fun: speed_test_cancel, name: "speedTest.cancel", exec: Inline, params: $crate::types::SpeedTestId, result: $crate::types::Empty, event: (), policy: None, cap: None }
++            { kind: unary, fun: speed_test_servers, name: "speedTest.servers", exec: Concurrent, params: $crate::types::SpeedTestServerQuery, result: $crate::types::Json, event: (), policy: None, cap: None }
++            { kind: unary, fun: traffic_stats_configure, name: "trafficStats.configure", exec: Serial, params: $crate::types::TrafficStatsConfig, result: $crate::types::Empty, event: (), policy: None, cap: None }
++            { kind: unary, fun: traffic_stats_get, name: "trafficStats.get", exec: Concurrent, params: $crate::types::TrafficStatsQuery, result: $crate::types::Json, event: (), policy: None, cap: None }
++            { kind: unary, fun: traffic_stats_clear, name: "trafficStats.clear", exec: Serial, params: $crate::types::Empty, result: $crate::types::Empty, event: (), policy: None, cap: None }
++            { kind: unary, fun: ip_cache_get, name: "ip.cacheGet", exec: Concurrent, params: $crate::types::IpCacheGet, result: $crate::types::Json, event: (), policy: None, cap: None }
++            { kind: unary, fun: ip_cache_set, name: "ip.cacheSet", exec: Concurrent, params: $crate::types::IpCacheSet, result: $crate::types::Empty, event: (), policy: None, cap: None }
++            { kind: unary, fun: ip_country, name: "ip.country", exec: Concurrent, params: $crate::types::IpAddress, result: String, event: (), policy: None, cap: None }
++            { kind: unary, fun: profile_download_direct, name: "profile.downloadDirect", exec: Concurrent, params: $crate::types::ProfileDownloadDirectParams, result: $crate::types::ProfileDownloadDirectResult, event: (), policy: None, cap: None }
+             { kind: unary, fun: probe_outbound_ip, name: "probe.outboundIp", exec: Concurrent, params: $crate::types::OutboundIpParams, result: $crate::types::OutboundIp, event: (), policy: None, cap: None }
+             { kind: unary, fun: probe_services, name: "probe.services", exec: Concurrent, params: $crate::types::ServicesParams, result: $crate::types::ServiceList, event: (), policy: None, cap: None }
+ 
+diff --git a/crates/proto/src/types/config.rs b/crates/proto/src/types/config.rs
+index eeb7e2d7..44cfe1ac 100644
+--- a/crates/proto/src/types/config.rs
++++ b/crates/proto/src/types/config.rs
+@@ -4,6 +4,10 @@ use super::{
+     EngineStatus, FindProcessMode, Issue, Json, LogLevel, Output, ProfileRef, TunnelMode, Warning,
+ };
+ 
++fn is_zero(value: &u64) -> bool {
++    *value == 0
++}
++
+ dto! {
+     pub struct ClientInfo {
+         pub name: String,
+diff --git a/crates/proto/src/types/customization.rs b/crates/proto/src/types/customization.rs
+new file mode 100644
+index 00000000..ef24c040
+--- /dev/null
++++ b/crates/proto/src/types/customization.rs
+@@ -0,0 +1,75 @@
++use super::Json;
++
++dto! {
++    pub struct SpeedTestId {
++        pub id: String,
++    }
++
++    pub struct SpeedTestServerQuery {
++        pub id: String,
++        pub proxy: String,
++        pub search: String,
++    }
++
++    pub struct SpeedTestParams {
++        pub id: String,
++        pub proxy: String,
++        pub protocol: String,
++        pub duration: u64,
++        pub streams: u64,
++        #[serde(default)]
++        pub server: Option<Json>,
++    }
++
++    pub struct TrafficStatsConfig {
++        pub enable: bool,
++        pub detail: bool,
++        #[serde(default)]
++        pub retention_months: u32,
++        pub tz_offset: i32,
++        pub profile: String,
++        #[serde(default)]
++        pub screen_on: Option<bool>,
++        #[serde(default)]
++        pub suspended: Option<bool>,
++    }
++
++    pub struct TrafficStatsQuery {
++        pub start: String,
++        pub end: String,
++        #[serde(default)]
++        pub top: usize,
++    }
++
++    pub struct IpAddress {
++        pub ip: String,
++    }
++
++    pub struct IpCacheGet {
++        pub ip: String,
++        #[serde(default)]
++        pub source: Option<String>,
++    }
++
++    pub struct IpCacheSet {
++        pub ip: String,
++        #[serde(default)]
++        pub source: Option<String>,
++        pub data: Json,
++    }
++
++    pub struct ProfileDownloadDirectParams {
++        pub url: String,
++        #[serde(default)]
++        pub headers: std::collections::BTreeMap<String, String>,
++        #[serde(default)]
++        pub skip_cert_verify: bool,
++        #[serde(default)]
++        pub timeout_ms: u64,
++    }
++
++    pub struct ProfileDownloadDirectResult {
++        pub headers: std::collections::BTreeMap<String, Vec<String>>,
++        pub body: String,
++    }
++}
+diff --git a/crates/proto/src/types/mod.rs b/crates/proto/src/types/mod.rs
+index 3a207478..e6f729de 100644
+--- a/crates/proto/src/types/mod.rs
++++ b/crates/proto/src/types/mod.rs
+@@ -12,6 +12,8 @@ macro_rules! dto {
+ }
+ 
+ mod common;
++mod customization;
++pub use customization::*;
+ mod config;
+ mod live;
+ mod mesh;
+diff --git a/crates/proxy/src/anytls/session.rs b/crates/proxy/src/anytls/session.rs
+index 972cace3..b0a31b9a 100644
+--- a/crates/proxy/src/anytls/session.rs
++++ b/crates/proxy/src/anytls/session.rs
+@@ -1,5 +1,6 @@
+ use std::future::poll_fn;
+ use std::io;
++use std::net::SocketAddr;
+ use std::ops::Deref;
+ #[cfg(any(test, feature = "server"))]
+ use std::sync::atomic::AtomicBool;
+@@ -12,7 +13,7 @@ use arc_swap::ArcSwap;
+ #[cfg(test)]
+ use concord_common::stream_buffer::ReadBufferOptions;
+ use concord_common::stream_buffer::StreamBuffer;
+-use concord_common::{BoxRead, BoxStream, Tasks};
++use concord_common::{BoxRead, BoxStream, Stream, Tasks};
+ use tokio::io::AsyncWrite;
+ use tokio::sync::{Notify, mpsc};
+ use tokio_util::sync::CancellationToken;
+@@ -55,6 +56,7 @@ pub(super) struct Session {
+     peer_version: AtomicU8,
+     padding: Arc<ArcSwap<Padding>>,
+     pub(super) role: Role,
++    peer_addr: Option<SocketAddr>,
+ }
+ 
+ pub(super) enum Role {
+@@ -146,6 +148,7 @@ impl Session {
+     ) -> Arc<Session> {
+         let (out, queue) = mpsc::channel(OUT_QUEUE);
+         let (fin_tx, fin_rx) = mpsc::channel(concord_transport::MAX_INCOMING_STREAMS);
++        let peer_addr = conn.peer_addr();
+         let (source, sink) = conn.into_split();
+         let session = Arc::new(Session {
+             out,
+@@ -157,6 +160,7 @@ impl Session {
+             peer_version: AtomicU8::new(0),
+             padding,
+             role,
++            peer_addr,
+         });
+         let write_guard = SessionCloseGuard::new(session.clone());
+         let read_guard = SessionCloseGuard::new(session.clone());
+@@ -175,6 +179,10 @@ impl Session {
+         self.die.is_cancelled()
+     }
+ 
++    pub(super) fn peer_addr(&self) -> Option<SocketAddr> {
++        self.peer_addr
++    }
++
+     pub(super) fn close(self: &Arc<Self>) {
+         let (removed, lent, writer) = {
+             let mut table = lock(&self.streams);
+@@ -747,6 +755,7 @@ mod tests {
+             die,
+             peer_version: AtomicU8::new(0),
+             padding: Arc::new(ArcSwap::from_pointee(Padding::default_scheme())),
++            peer_addr: None,
+             role: Role::Client(Arc::new(ClientSide {
+                 seq: 1,
+                 pool: Weak::new(),
+diff --git a/crates/proxy/src/anytls/stream.rs b/crates/proxy/src/anytls/stream.rs
+index af9ff2ac..5c308a2f 100644
+--- a/crates/proxy/src/anytls/stream.rs
++++ b/crates/proxy/src/anytls/stream.rs
+@@ -1,4 +1,5 @@
+ use std::io;
++use std::net::SocketAddr;
+ use std::pin::Pin;
+ use std::sync::Arc;
+ use std::task::{Context, Poll, ready};
+@@ -341,8 +342,12 @@ impl AsyncWrite for WriteHalf {
+ }
+ 
+ impl Stream for AnyTlsStream {
+-    concord_common::stream_policy!(own: into_split, poll_read_buffer, write_requirements, poll_write_buffer;
+-        default: read_requirements, tcp, peer_addr, needs_handshake, direct, into_tcp);
++    concord_common::stream_policy!(own: into_split, poll_read_buffer, write_requirements, poll_write_buffer, peer_addr;
++        default: read_requirements, tcp, needs_handshake, direct, into_tcp);
++
++    fn peer_addr(&self) -> Option<SocketAddr> {
++        self.closer.session.peer_addr()
++    }
+ 
+     fn poll_read_buffer(
+         &mut self,
+diff --git a/crates/proxy/src/hysteria/mod.rs b/crates/proxy/src/hysteria/mod.rs
+index 9dfe359a..ced91fa2 100644
+--- a/crates/proxy/src/hysteria/mod.rs
++++ b/crates/proxy/src/hysteria/mod.rs
+@@ -138,7 +138,8 @@ impl Hysteria {
+             |conn| &conn.shared.quic.conn,
+         )
+         .await?;
+-        let mut stream = QuicStream::new(send, recv, Box::new(conn.clone()));
++        let peer = conn.shared.quic.conn.remote_address();
++        let mut stream = QuicStream::new(send, recv, Box::new(conn.clone())).with_peer(peer);
+         stream.write_all(&client_request(udp, host, port)?).await?;
+         Ok((conn, stream))
+     }
+diff --git a/crates/proxy/src/hysteria2/mod.rs b/crates/proxy/src/hysteria2/mod.rs
+index 019ab848..fe835381 100644
+--- a/crates/proxy/src/hysteria2/mod.rs
++++ b/crates/proxy/src/hysteria2/mod.rs
+@@ -226,8 +226,12 @@ impl Outbound for Hysteria2 {
+ 
+     async fn connect(&self, cx: &DialCx<'_>, dst: &Address) -> io::Result<BoxStream> {
+         let (conn, send, recv) = self.open_stream(cx).await?;
++        let peer = conn.shared.quic.conn.remote_address();
+         let head = wire::tcp_request(&dst.to_string());
+-        let stream = HeadFirst::new(QuicStream::new(send, recv, Box::new(conn)), head);
++        let stream = HeadFirst::new(
++            QuicStream::new(send, recv, Box::new(conn)).with_peer(peer),
++            head,
++        );
+         Ok(Box::new(Kick::new(hy2_stream(stream))))
+     }
+ 
+diff --git a/crates/proxy/src/lib.rs b/crates/proxy/src/lib.rs
+index b1d9ce9d..b4b964ae 100644
+--- a/crates/proxy/src/lib.rs
++++ b/crates/proxy/src/lib.rs
+@@ -21,6 +21,7 @@ mod mieru;
+ mod naive;
+ mod node;
+ mod openvpn;
++mod peer;
+ mod quic;
+ mod reject;
+ mod rematch;
+diff --git a/crates/proxy/src/mieru/stream.rs b/crates/proxy/src/mieru/stream.rs
+index 6fa58952..c8206241 100644
+--- a/crates/proxy/src/mieru/stream.rs
++++ b/crates/proxy/src/mieru/stream.rs
+@@ -1,5 +1,6 @@
+ use std::future::poll_fn;
+ use std::io;
++use std::net::SocketAddr;
+ use std::pin::Pin;
+ use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Mutex, MutexGuard};
+@@ -518,8 +519,12 @@ impl AsyncWrite for MieruStream {
+ }
+ 
+ impl Stream for MieruStream {
+-    concord_common::stream_policy!(own: into_split;
+-        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, peer_addr, needs_handshake, direct, into_tcp);
++    concord_common::stream_policy!(own: into_split, peer_addr;
++        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, needs_handshake, direct, into_tcp);
++
++    fn peer_addr(&self) -> Option<SocketAddr> {
++        self.read.shared.underlay.peer_addr()
++    }
+ 
+     fn into_split(self: Box<Self>) -> (BoxRead, BoxWrite) {
+         let MieruStream { read, write } = *self;
+diff --git a/crates/proxy/src/mieru/underlay.rs b/crates/proxy/src/mieru/underlay.rs
+index 275efc0a..2e721e27 100644
+--- a/crates/proxy/src/mieru/underlay.rs
++++ b/crates/proxy/src/mieru/underlay.rs
+@@ -1,13 +1,14 @@
+ use std::collections::HashMap;
+ use std::future::Future;
+ use std::io;
++use std::net::SocketAddr;
+ use std::sync::atomic::{AtomicU64, Ordering};
+ use std::sync::{Arc, Mutex};
+ use std::task::{Context, Poll, ready};
+ use std::time::{Duration, Instant};
+ 
+ use bytes::{Bytes, BytesMut};
+-use concord_common::{BoxRead, BoxStream, BoxWrite, Tasks};
++use concord_common::{BoxRead, BoxStream, BoxWrite, Stream, Tasks};
+ use rand::RngExt;
+ use tokio::io::{AsyncReadExt, AsyncWriteExt};
+ use tokio::sync::mpsc::{self, error::TrySendError};
+@@ -31,6 +32,10 @@ const IDLE_BASE: Duration = Duration::from_secs(120);
+ 
+ /// What a session's stream asks of whatever carries it, at either end.
+ pub(crate) trait Link: Send + Sync {
++    fn peer_addr(&self) -> Option<SocketAddr> {
++        None
++    }
++
+     /// Queues `frame` in the place reserved in `sink`, refusing a session that takes no
+     /// more writes.
+     fn submit(&self, _id: u32, sink: &mut PollSender<Out>, frame: Option<Out>) -> io::Result<()> {
+@@ -132,6 +137,7 @@ pub(crate) struct Underlay<E> {
+     die: CancellationToken,
+     tasks: Tasks,
+     end: E,
++    peer_addr: Option<SocketAddr>,
+ }
+ 
+ /// What the writer takes. Dropping it ends the sessions, also when the writer is cancelled
+@@ -148,7 +154,7 @@ impl Drop for Outbox {
+ }
+ 
+ impl<E: End> Underlay<E> {
+-    pub(crate) fn new(end: E, tasks: &Tasks) -> (Arc<Self>, Outbox) {
++    pub(crate) fn new(end: E, tasks: &Tasks, peer_addr: Option<SocketAddr>) -> (Arc<Self>, Outbox) {
+         let (out, frames) = mpsc::channel(OUT_QUEUE);
+         let sessions = Sessions::new();
+         let queue = Outbox {
+@@ -161,6 +167,7 @@ impl<E: End> Underlay<E> {
+             die: tasks.child_token(),
+             tasks: tasks.clone(),
+             end,
++            peer_addr,
+         });
+         (underlay, queue)
+     }
+@@ -296,6 +303,10 @@ impl<E: End> Underlay<E> {
+ }
+ 
+ impl<E: End> Link for Underlay<E> {
++    fn peer_addr(&self) -> Option<SocketAddr> {
++        self.peer_addr
++    }
++
+     fn submit(&self, id: u32, sink: &mut PollSender<Out>, frame: Option<Out>) -> io::Result<()> {
+         self.sessions.submit(id, sink, frame)
+     }
+@@ -370,13 +381,14 @@ impl Underlay<Dialed> {
+         factor: usize,
+         tasks: &Tasks,
+     ) -> Arc<Self> {
++        let peer_addr = conn.peer_addr();
+         let end = Dialed {
+             last_used: Mutex::new(Instant::now()),
+             idle_limit: IDLE_BASE + Duration::from_secs(rand::rng().random_range(0..61)),
+             volume_limit: (512u64 << 20) << factor.min(8),
+             bytes: AtomicU64::new(0),
+         };
+-        let (underlay, queue) = Underlay::new(end, tasks);
++        let (underlay, queue) = Underlay::new(end, tasks, peer_addr);
+         let (source, sink) = conn.into_split();
+         underlay.spawn_writer(sink, queue, FrameWriter::new(key, user, pattern));
+         let mut reader = Reader::new(source, key);
+diff --git a/crates/proxy/src/node.rs b/crates/proxy/src/node.rs
+index ce58ce9b..d0f492af 100644
+--- a/crates/proxy/src/node.rs
++++ b/crates/proxy/src/node.rs
+@@ -11,6 +11,8 @@ use concord_net::dial_stream;
+ use concord_tls::{TlsConn, TlsConnector};
+ use concord_transport::{DialScope, TransportStack};
+ 
++use crate::peer::with_peer;
++
+ pub(crate) fn join_host_port(host: &str, port: u16) -> String {
+     if host.contains(':') && !host.starts_with('[') {
+         format!("[{host}]:{port}")
+@@ -29,6 +31,19 @@ pub(crate) fn ip_version(pref: IpVersionPref) -> IpVersion {
+     }
+ }
+ 
++pub(crate) fn info_for(
++    def: &ProxyDef,
++    kind: OutboundKind,
++    server: &str,
++    port: u16,
++    udp: bool,
++) -> OutboundInfo {
++    OutboundInfo {
++        ip_version: ip_version(def.common.ip_version),
++        ..info(def.name.clone(), kind, server, port, udp)
++    }
++}
++
+ /// How a node reaches its own server: directly, or through another node by name.
+ #[derive(Clone)]
+ pub(crate) struct Egress {
+@@ -218,7 +233,9 @@ impl Link {
+                     concord_common::CoreError::DialerLoop(self.egress.name().to_string()).into(),
+                 );
+             }
+-            return self.stack.apply_owned(&self.transport_host, &scope).await;
++            let stream = self.stack.apply_owned(&self.transport_host, &scope).await?;
++            let peer = stream.peer_addr();
++            return Ok(with_peer(stream, peer));
+         }
+         let dial = || self.egress.dial(cx, &self.server);
+         let secured: BoxStream = match &self.tls {
+@@ -229,9 +246,12 @@ impl Link {
+             }
+             None => dial().await?,
+         };
+-        self.stack
++        let peer = secured.peer_addr();
++        let stream = self
++            .stack
+             .apply(secured, &self.transport_host, &scope)
+-            .await
++            .await?;
++        Ok(with_peer(stream, peer))
+     }
+ 
+     /// The link keeps this connection for good, so a rustls handshake goes on to the native record engine, whose
+diff --git a/crates/proxy/src/peer.rs b/crates/proxy/src/peer.rs
+new file mode 100644
+index 00000000..71d90476
+--- /dev/null
++++ b/crates/proxy/src/peer.rs
+@@ -0,0 +1,77 @@
++use std::io;
++use std::net::SocketAddr;
++use std::pin::Pin;
++use std::task::{Context, Poll};
++
++use concord_common::{BoxStream, Stream};
++use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
++
++pub(crate) struct PeerStream {
++    inner: BoxStream,
++    peer: SocketAddr,
++}
++
++impl PeerStream {
++    pub(crate) fn new(inner: BoxStream, peer: SocketAddr) -> Self {
++        Self { inner, peer }
++    }
++}
++
++pub(crate) fn with_peer(inner: BoxStream, peer: Option<SocketAddr>) -> BoxStream {
++    match peer {
++        Some(peer) => Box::new(PeerStream::new(inner, peer)),
++        None => inner,
++    }
++}
++
++impl AsyncRead for PeerStream {
++    fn poll_read(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        buf: &mut ReadBuf<'_>,
++    ) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.get_mut().inner).poll_read(cx, buf)
++    }
++}
++
++impl AsyncWrite for PeerStream {
++    fn poll_write(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        data: &[u8],
++    ) -> Poll<io::Result<usize>> {
++        Pin::new(&mut self.get_mut().inner).poll_write(cx, data)
++    }
++
++    fn poll_write_vectored(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        bufs: &[io::IoSlice<'_>],
++    ) -> Poll<io::Result<usize>> {
++        Pin::new(&mut self.get_mut().inner).poll_write_vectored(cx, bufs)
++    }
++
++    fn is_write_vectored(&self) -> bool {
++        self.inner.is_write_vectored()
++    }
++
++    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
++    }
++
++    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
++    }
++}
++
++impl Stream for PeerStream {
++    concord_common::stream_policy!(inner;
++        forward: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer,
++            tcp, into_tcp, needs_handshake, direct;
++        own: peer_addr;
++        default: into_split);
++
++    fn peer_addr(&self) -> Option<SocketAddr> {
++        Some(self.peer)
++    }
++}
+diff --git a/crates/proxy/src/server/mieru/stream.rs b/crates/proxy/src/server/mieru/stream.rs
+index 077beb06..5e72f107 100644
+--- a/crates/proxy/src/server/mieru/stream.rs
++++ b/crates/proxy/src/server/mieru/stream.rs
+@@ -278,7 +278,7 @@ async fn start_underlay(
+         cx: cx.clone(),
+     };
+     let writer = FrameWriter::new(&authed.key, &end.user, shared.pattern.clone());
+-    let (underlay, queue) = Underlay::new(end, &cx.tasks);
++    let (underlay, queue) = Underlay::new(end, &cx.tasks, None);
+     if !open_server_session(&underlay, authed.first_id, authed.first_payload).await {
+         return;
+     }
+@@ -369,7 +369,7 @@ mod tests {
+     #[tokio::test]
+     async fn the_idle_timeout_ends_an_underlay_whose_write_is_stuck() {
+         let (end, tasks) = accepted(Some(Duration::from_millis(50)));
+-        let (underlay, queue) = Underlay::new(end, &tasks);
++        let (underlay, queue) = Underlay::new(end, &tasks, None);
+         let (conn, _unread) = tokio::io::duplex(1);
+         let pattern = Arc::new(Pattern::parse("").unwrap());
+         let writer = FrameWriter::new(&[7; 32], "alice", pattern);
+@@ -383,7 +383,7 @@ mod tests {
+     #[tokio::test(start_paused = true)]
+     async fn the_idle_timeout_counts_each_write_that_takes_bytes() {
+         let (end, tasks) = accepted(Some(Duration::from_millis(200)));
+-        let (underlay, queue) = Underlay::new(end, &tasks);
++        let (underlay, queue) = Underlay::new(end, &tasks, None);
+         let (conn, mut peer) = tokio::io::duplex(64);
+         let pattern = Arc::new(Pattern::parse("").unwrap());
+         let writer = FrameWriter::new(&[7; 32], "alice", pattern);
+@@ -417,7 +417,7 @@ mod tests {
+     #[tokio::test]
+     async fn opening_sessions_waits_for_a_place_in_the_writer_queue() {
+         let (end, tasks) = accepted(None);
+-        let (underlay, _queue) = Underlay::new(end, &tasks);
++        let (underlay, _queue) = Underlay::new(end, &tasks, None);
+         let places = underlay.sender().max_capacity();
+         let mut opened = 0;
+         for id in 1..=2 * places as u32 {
+diff --git a/crates/proxy/src/shadowquic/mod.rs b/crates/proxy/src/shadowquic/mod.rs
+index 0f70a464..86382272 100644
+--- a/crates/proxy/src/shadowquic/mod.rs
++++ b/crates/proxy/src/shadowquic/mod.rs
+@@ -174,7 +174,9 @@ impl ShadowQuic {
+         let conn = self.offer(cx).await?;
+         match conn.shared.quic.conn.open_bi().await {
+             Ok((send, recv)) => {
+-                let mut stream = QuicStream::new(send, recv, Box::new(conn.clone()));
++                let peer = conn.shared.quic.conn.remote_address();
++                let mut stream =
++                    QuicStream::new(send, recv, Box::new(conn.clone())).with_peer(peer);
+                 stream.write_all(&request(command, target)?).await?;
+                 Ok((conn, stream))
+             }
+diff --git a/crates/proxy/src/ssh/mod.rs b/crates/proxy/src/ssh/mod.rs
+index 9036f676..fa6513e6 100644
+--- a/crates/proxy/src/ssh/mod.rs
++++ b/crates/proxy/src/ssh/mod.rs
+@@ -4,6 +4,7 @@ mod tests;
+ 
+ use std::borrow::Cow;
+ use std::io;
++use std::net::SocketAddr;
+ use std::pin::Pin;
+ use std::sync::Arc;
+ use std::task::{Context, Poll, ready};
+@@ -12,7 +13,7 @@ use async_trait::async_trait;
+ use base64::Engine;
+ use concord_common::{
+     Address, BoxStream, CoreError, DialCx, Outbound, OutboundInfo, OutboundKind, PacketSession,
+-    Tasks,
++    Stream, Tasks,
+ };
+ use concord_config::proxy::{ProxyDef, SshOpts};
+ use russh::client::{self, Handle, Handler};
+@@ -29,7 +30,8 @@ use tokio::sync::oneshot;
+ 
+ use self::rsa_key::{RsaSigner, Sign};
+ use crate::ctx::{BuildCtx, BuildError};
+-use crate::node::Link;
++use crate::node::{Link, info_for};
++use crate::peer::with_peer;
+ use crate::session_slot::SessionSlot;
+ 
+ enum Key {
+@@ -44,6 +46,11 @@ struct HostKeys {
+     _ended: oneshot::Sender<()>,
+ }
+ 
++struct SshSession {
++    handle: Handle<HostKeys>,
++    peer: Option<SocketAddr>,
++}
++
+ impl Handler for HostKeys {
+     type Error = russh::Error;
+ 
+@@ -78,7 +85,7 @@ struct Ssh {
+     key: Option<Key>,
+     host_keys: Vec<Vec<u8>>,
+     config: Arc<client::Config>,
+-    session: SessionSlot<Handle<HostKeys>>,
++    session: SessionSlot<SshSession>,
+     tasks: Tasks,
+ }
+ 
+@@ -157,19 +164,21 @@ fn auth_error(err: russh::Error) -> io::Error {
+ }
+ 
+ impl Ssh {
+-    async fn handle(&self, cx: &DialCx<'_>) -> io::Result<Arc<Handle<HostKeys>>> {
++    async fn handle(&self, cx: &DialCx<'_>) -> io::Result<Arc<SshSession>> {
+         self.session
+             .offer(
+                 cx,
+-                |handle| !handle.is_closed(),
++                |session| !session.handle.is_closed(),
+                 async |cx| self.establish(cx).await,
+                 drop,
+             )
+             .await
+     }
+ 
+-    async fn establish(&self, cx: &DialCx<'_>) -> io::Result<Arc<Handle<HostKeys>>> {
+-        let raw = FlushBeforeFirstRead::new(self.link.open(cx).await?);
++    async fn establish(&self, cx: &DialCx<'_>) -> io::Result<Arc<SshSession>> {
++        let io = self.link.open(cx).await?;
++        let peer = io.peer_addr();
++        let raw = FlushBeforeFirstRead::new(io);
+         let (ended, session_ended) = oneshot::channel();
+         self.tasks.spawn_to_end(async move {
+             let _ = session_ended.await;
+@@ -235,7 +244,7 @@ impl Ssh {
+                 "ssh: unable to authenticate",
+             ));
+         }
+-        Ok(Arc::new(handle))
++        Ok(Arc::new(SshSession { handle, peer }))
+     }
+ }
+ 
+@@ -252,6 +261,7 @@ impl Outbound for Ssh {
+             Address::Socket(addr) => addr.ip().to_string(),
+         };
+         let channel = handle
++            .handle
+             .channel_open_direct_tcpip(host, u32::from(dst.port()), "127.0.0.1", 0)
+             .await
+             .map_err(|err| match err {
+@@ -260,9 +270,12 @@ impl Outbound for Ssh {
+                 }
+                 err => io::Error::other(format!("ssh: {err}")),
+             })?;
+-        Ok(Box::new(Forwarded {
+-            stream: channel.into_stream(),
+-        }))
++        Ok(with_peer(
++            Box::new(Forwarded {
++                stream: channel.into_stream(),
++            }),
++            handle.peer,
++        ))
+     }
+ 
+     async fn associate(
+diff --git a/crates/proxy/src/tuic/mod.rs b/crates/proxy/src/tuic/mod.rs
+index d9802885..8f314555 100644
+--- a/crates/proxy/src/tuic/mod.rs
++++ b/crates/proxy/src/tuic/mod.rs
+@@ -65,15 +65,20 @@ impl Tuic {
+         let live = slot.live(&self.shared, cx).await?;
+         let counted = slot.count();
+         let (mut send, mut recv) = live.quic.conn.open_bi().await.map_err(io_error)?;
++        let peer = live.quic.conn.remote_address();
+         let head = wire::connect(self.shared.version, dst)?;
+         if self.shared.version == Version::V5 {
+-            let stream =
+-                HeadFirst::new(QuicStream::new(send, recv, Box::new((live, counted))), head);
++            let stream = HeadFirst::new(
++                QuicStream::new(send, recv, Box::new((live, counted))).with_peer(peer),
++                head,
++            );
+             return Ok(Box::new(Kick::new(stream)));
+         }
+         if self.fast_open {
+-            let stream =
+-                HeadFirst::new(QuicStream::new(send, recv, Box::new((live, counted))), head);
++            let stream = HeadFirst::new(
++                QuicStream::new(send, recv, Box::new((live, counted))).with_peer(peer),
++                head,
++            );
+             return Ok(Box::new(Kick::new(v4_response(
+                 stream,
+                 self.request_timeout,
+@@ -91,11 +96,9 @@ impl Tuic {
+         };
+         read.map_err(io_error)?;
+         check_response(&answer)?;
+-        Ok(Box::new(QuicStream::new(
+-            send,
+-            recv,
+-            Box::new((live, counted)),
+-        )))
++        Ok(Box::new(
++            QuicStream::new(send, recv, Box::new((live, counted))).with_peer(peer),
++        ))
+     }
+ }
+ 
+diff --git a/crates/proxy/src/vless/mod.rs b/crates/proxy/src/vless/mod.rs
+index 5c9173bb..483f7d0e 100644
+--- a/crates/proxy/src/vless/mod.rs
++++ b/crates/proxy/src/vless/mod.rs
+@@ -8,6 +8,7 @@ use std::sync::Arc;
+ use async_trait::async_trait;
+ use concord_common::{
+     Address, BoxStream, DialCx, Outbound, OutboundInfo, OutboundKind, PacketBuf, PacketSession,
++    Stream,
+ };
+ use concord_config::proxy::{ProxyDef, VlessOpts};
+ 
+@@ -31,7 +32,8 @@ use crate::ctx::{BuildCtx, BuildError};
+ use crate::dgram::{Decoded, Decoder, Encoder, StreamSession};
+ use crate::lazy::{HeadFirst, Kick};
+ use crate::link::{Flavor, LinkSpec, build_link};
+-use crate::node::Link;
++use crate::node::{Link, info_for};
++use crate::peer::with_peer;
+ use crate::v2ray::{
+     PACKET_ADDR_MAGIC, PacketEncoding, XudpReceiver, XudpSender, parse_packet_encoding, user_id,
+ };
+@@ -56,14 +58,16 @@ impl Vless {
+         let flow = self.vision.then_some(FLOW_VISION);
+         let header = request_header(&self.user, flow, command, dst)?;
+         if let Some(encryption) = &self.encryption {
+-            let encrypted = encryption.handshake(self.link.open(cx).await?).await?;
+-            if self.vision {
++            let io = self.link.open(cx).await?;
++            let peer = io.peer_addr();
++            let encrypted = encryption.handshake(io).await?;
++            let stream: BoxStream = if self.vision {
+                 let (read, write) = encrypted.into_halves();
+-                return Ok(Box::new(Vision::from_halves(
+-                    read, write, header, self.user,
+-                )));
+-            }
+-            return Ok(Box::new(response_skip(HeadFirst::new(encrypted, header))));
++                Box::new(Vision::from_halves(read, write, header, self.user))
++            } else {
++                Box::new(response_skip(HeadFirst::new(encrypted, header)))
++            };
++            return Ok(with_peer(stream, peer));
+         }
+         if self.vision {
+             if self.link.tls.is_none() || !self.link.stack.is_empty() {
+@@ -72,10 +76,14 @@ impl Vless {
+                 ));
+             }
+             let tls = self.link.open_tls(cx).await?;
+-            return Ok(Box::new(Vision::new(tls, header, self.user)?));
++            let peer = tls.peer_addr();
++            let vision = Vision::new(tls, header, self.user)?;
++            return Ok(with_peer(Box::new(vision), peer));
+         }
+         let io = self.link.open(cx).await?;
+-        Ok(Box::new(response_skip(HeadFirst::new(io, header))))
++        let peer = io.peer_addr();
++        let stream = Box::new(response_skip(HeadFirst::new(io, header)));
++        Ok(with_peer(stream, peer))
+     }
+ }
+ 
+diff --git a/crates/quic/src/lib.rs b/crates/quic/src/lib.rs
+index b1a11a6f..813ccd94 100644
+--- a/crates/quic/src/lib.rs
++++ b/crates/quic/src/lib.rs
+@@ -12,6 +12,7 @@ mod tasks;
+ mod transport;
+ 
+ use std::io;
++use std::net::SocketAddr;
+ use std::pin::Pin;
+ use std::sync::{Arc, Mutex};
+ use std::task::{Context, Poll};
+@@ -211,6 +212,7 @@ pub struct QuicStream {
+     send: SendStream,
+     recv: RecvStream,
+     _hold: Box<dyn Send + Sync>,
++    peer: Option<SocketAddr>,
+ }
+ 
+ impl QuicStream {
+@@ -220,8 +222,14 @@ impl QuicStream {
+             send,
+             recv,
+             _hold: hold,
++            peer: None,
+         }
+     }
++
++    pub fn with_peer(mut self, peer: SocketAddr) -> Self {
++        self.peer = Some(peer);
++        self
++    }
+ }
+ 
+ impl AsyncRead for QuicStream {
+@@ -255,11 +263,17 @@ impl AsyncWrite for QuicStream {
+ }
+ 
+ impl Stream for QuicStream {
+-    concord_common::stream_policy!(own: into_split;
+-        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, peer_addr, needs_handshake, direct, into_tcp);
++    concord_common::stream_policy!(own: into_split, peer_addr;
++        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, needs_handshake, direct, into_tcp);
++
++    fn peer_addr(&self) -> Option<SocketAddr> {
++        self.peer
++    }
+ 
+     fn into_split(self: Box<Self>) -> (BoxRead, BoxWrite) {
+-        let QuicStream { send, recv, _hold } = *self;
++        let QuicStream {
++            send, recv, _hold, ..
++        } = *self;
+         let hold: Arc<dyn Send + Sync> = Arc::from(_hold);
+         (
+             Box::new(QuicRead {
+diff --git a/crates/tls/src/conn.rs b/crates/tls/src/conn.rs
+index 39b243e5..f853f97a 100644
+--- a/crates/tls/src/conn.rs
++++ b/crates/tls/src/conn.rs
+@@ -141,8 +141,17 @@ impl AsyncWrite for TlsConn {
+ }
+ 
+ impl Stream for TlsConn {
+-    concord_common::stream_policy!(own: into_split;
+-        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, peer_addr, needs_handshake, direct, into_tcp);
++    concord_common::stream_policy!(own: into_split, peer_addr;
++        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, needs_handshake, direct, into_tcp);
++
++    fn peer_addr(&self) -> Option<std::net::SocketAddr> {
++        match self {
++            TlsConn::Buffered(stream) => Stream::peer_addr(stream.io()),
++            TlsConn::Record(stream) => Stream::peer_addr(&**stream),
++            TlsConn::Boring(stream) => Stream::peer_addr(stream.get_ref()),
++            TlsConn::Tls13(stream) => Stream::peer_addr(&**stream),
++        }
++    }
+ 
+     fn into_split(self: Box<Self>) -> (BoxRead, BoxWrite) {
+         match *self {
+diff --git a/crates/tls/src/record/mod.rs b/crates/tls/src/record/mod.rs
+index 175c5823..e87609e2 100644
+--- a/crates/tls/src/record/mod.rs
++++ b/crates/tls/src/record/mod.rs
+@@ -178,9 +178,11 @@ impl RecordStream {
+ }
+ 
+ impl concord_common::Stream for RecordStream {
+-    concord_common::stream_policy!(own: into_split;
++    concord_common::stream_policy!(io;
++        forward: peer_addr;
++        own: into_split;
+         default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer,
+-            tcp, peer_addr, needs_handshake, direct, into_tcp);
++            tcp, needs_handshake, direct, into_tcp);
+ 
+     fn into_split(self: Box<Self>) -> (BoxRead, BoxWrite) {
+         RecordStream::into_split(*self)
+diff --git a/crates/tls/src/record_io.rs b/crates/tls/src/record_io.rs
+index f2617365..0c966811 100644
+--- a/crates/tls/src/record_io.rs
++++ b/crates/tls/src/record_io.rs
+@@ -288,7 +288,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for RecordIo<S> {
+ }
+ 
+ impl<S: Stream> Stream for RecordIo<S> {
+-    concord_common::stream_policy!(default: all);
++    concord_common::stream_policy!(inner;
++        forward: peer_addr;
++        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, into_tcp, needs_handshake, direct, into_split);
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/tls/src/tls13/stream.rs b/crates/tls/src/tls13/stream.rs
+index 0cf62306..7542e919 100644
+--- a/crates/tls/src/tls13/stream.rs
++++ b/crates/tls/src/tls13/stream.rs
+@@ -92,6 +92,7 @@ impl AsyncWrite for Tls13Stream {
+ }
+ 
+ impl Stream for Tls13Stream {
+-    concord_common::stream_policy!(inner; forward: into_split;
+-        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, peer_addr, needs_handshake, direct, into_tcp);
++    concord_common::stream_policy!(inner;
++        forward: into_split, peer_addr;
++        default: read_requirements, write_requirements, poll_read_buffer, poll_write_buffer, tcp, needs_handshake, direct, into_tcp);
+ }
+diff --git a/crates/tunnel/Cargo.toml b/crates/tunnel/Cargo.toml
+index 272af825..cf66383d 100644
+--- a/crates/tunnel/Cargo.toml
++++ b/crates/tunnel/Cargo.toml
+@@ -31,6 +31,10 @@ aws-lc-rs = { workspace = true }
+ thiserror = { workspace = true }
+ rand = { workspace = true }
+ tracing = { workspace = true }
++serde = { workspace = true }
++serde_json = { workspace = true }
++time = { workspace = true }
++psl = { workspace = true }
+ 
+ [dev-dependencies]
+ concord-common = { workspace = true, features = ["io", "fuzzing"] }
+diff --git a/crates/tunnel/src/lib.rs b/crates/tunnel/src/lib.rs
+index ba7c8635..7727fe05 100644
+--- a/crates/tunnel/src/lib.rs
++++ b/crates/tunnel/src/lib.rs
+@@ -10,6 +10,7 @@ pub mod sniff;
+ pub mod table;
+ mod target;
+ mod tcp;
++pub mod traffic_stats;
+ mod udp;
+ mod upstream;
+ mod usage;
+diff --git a/crates/tunnel/src/table.rs b/crates/tunnel/src/table.rs
+index 1c311045..50aa60e1 100644
+--- a/crates/tunnel/src/table.rs
++++ b/crates/tunnel/src/table.rs
+@@ -12,6 +12,7 @@ use dashmap::DashMap;
+ use tokio::time::Instant;
+ use tokio_util::sync::CancellationToken;
+ 
++use crate::traffic_stats::{StatsOptions, TrafficRecorder};
+ use crate::usage::{UsageBytes, UsageKey, UsageLedger};
+ 
+ const REPORT_INTERVAL: Duration = Duration::from_secs(1);
+@@ -202,6 +203,9 @@ pub struct ConnTable {
+     usage: UsageLedger,
+     events: Arc<dyn EventSink>,
+     tasks: Tasks,
++    stats: Mutex<TrafficRecorder>,
++    stats_enabled: AtomicBool,
++    stats_timer: Mutex<Option<CancellationToken>>,
+ }
+ 
+ impl ConnTable {
+@@ -222,9 +226,87 @@ impl ConnTable {
+             usage: UsageLedger::default(),
+             events,
+             tasks,
++            stats: Mutex::new(TrafficRecorder::default()),
++            stats_enabled: AtomicBool::new(false),
++            stats_timer: Mutex::new(None),
+         })
+     }
+ 
++    pub fn load_stats(&self, home: Arc<concord_platform::HomeDir>) {
++        lock(&self.stats).load(home);
++    }
++
++    pub fn stats_running(self: &Arc<Self>, running: bool) {
++        let mut stats = lock(&self.stats);
++        let old_interval = stats.interval();
++        if !running && self.stats_enabled.load(Ordering::Acquire) {
++            stats.checkpoint(&self.snapshot());
++        }
++        stats.running(running);
++        self.sync_stats_timer(old_interval, stats.interval());
++    }
++
++    pub fn configure_stats(
++        self: &Arc<Self>,
++        options: StatsOptions,
++        screen_on: Option<bool>,
++        suspended: Option<bool>,
++    ) {
++        let mut stats = lock(&self.stats);
++        let old_interval = stats.interval();
++        self.stats_enabled.store(options.enable, Ordering::Release);
++        stats.configure(options, &self.snapshot());
++        if let Some(screen_on) = screen_on {
++            stats.screen_off = !screen_on;
++        }
++        if let Some(suspended) = suspended {
++            stats.suspended = suspended;
++        }
++        self.sync_stats_timer(old_interval, stats.interval());
++    }
++
++    fn sync_stats_timer(
++        self: &Arc<Self>,
++        old_interval: Option<Duration>,
++        interval: Option<Duration>,
++    ) {
++        if interval == old_interval {
++            return;
++        }
++        let mut timer = lock(&self.stats_timer);
++        if let Some(previous) = timer.take() {
++            previous.cancel();
++        }
++        if let Some(interval) = interval {
++            let cancel = CancellationToken::new();
++            *timer = Some(cancel.clone());
++            let table = Arc::downgrade(self);
++            self.tasks.spawn(async move {
++                loop {
++                    tokio::select! {
++                        biased;
++                        _ = cancel.cancelled() => break,
++                        _ = tokio::time::sleep(interval) => {}
++                    }
++                    let Some(table) = table.upgrade() else { break };
++                    let mut stats = lock(&table.stats);
++                    if cancel.is_cancelled() {
++                        break;
++                    }
++                    stats.checkpoint(&table.snapshot());
++                }
++            });
++        }
++    }
++
++    pub fn query_stats(&self, start: time::Date, end: time::Date, top: usize) -> serde_json::Value {
++        lock(&self.stats).query(start, end, top, &self.snapshot())
++    }
++
++    pub fn clear_stats(&self) -> std::io::Result<()> {
++        lock(&self.stats).clear(&self.snapshot())
++    }
++
+     /// Cancelled by the next `close_all`. A flow routes and dials under it, so a close that lands
+     /// before the flow registers ends the setup too; it reads this before [`closes`](Self::closes).
+     pub fn closing(&self) -> CancellationToken {
+@@ -325,6 +407,9 @@ impl ConnTable {
+         self.remove_open(&tracked.record);
+         if first {
+             self.remember_closed(&tracked.record);
++            if self.stats_enabled.load(Ordering::Acquire) {
++                lock(&self.stats).closed(&tracked.record);
++            }
+         }
+     }
+ 
+@@ -337,6 +422,9 @@ impl ConnTable {
+         }
+         if !*retired {
+             self.insert_open(tracked);
++            if self.stats_enabled.load(Ordering::Acquire) {
++                lock(&self.stats).opened(&tracked.record);
++            }
+         }
+         self.delivery.push(Note::Request(tracked.record.clone()));
+         if *retired {
+diff --git a/crates/tunnel/src/traffic_stats.rs b/crates/tunnel/src/traffic_stats.rs
+new file mode 100644
+index 00000000..e1ba3e57
+--- /dev/null
++++ b/crates/tunnel/src/traffic_stats.rs
+@@ -0,0 +1,537 @@
++use std::collections::{BTreeMap, HashMap};
++use std::sync::Arc;
++use std::sync::atomic::Ordering;
++use std::time::Duration;
++
++use concord_common::ConnRecord;
++use concord_platform::HomeDir;
++use serde::{Deserialize, Serialize};
++use serde_json::{Value, json};
++use time::{Date, OffsetDateTime, UtcOffset, macros::format_description};
++
++const FILE: &str = "traffic_stats_rust.json";
++const DATE: &[time::format_description::FormatItem<'static>] =
++    format_description!("[year]-[month]-[day]");
++const DIMENSIONS: [&str; 5] = ["hosts", "processes", "nodes", "profiles", "rules"];
++
++#[derive(Clone, Copy, Default, Serialize, Deserialize)]
++struct Bytes {
++    up: u64,
++    down: u64,
++}
++
++impl Bytes {
++    fn add(&mut self, other: Self) {
++        self.up = self.up.saturating_add(other.up);
++        self.down = self.down.saturating_add(other.down);
++    }
++
++    fn total(self) -> u64 {
++        self.up.saturating_add(self.down)
++    }
++
++    fn read(record: &ConnRecord) -> Self {
++        Self {
++            up: record.upload.load(Ordering::Relaxed),
++            down: record.download.load(Ordering::Relaxed),
++        }
++    }
++
++    fn since(self, previous: Self) -> Self {
++        Self {
++            up: self.up.saturating_sub(previous.up),
++            down: self.down.saturating_sub(previous.down),
++        }
++    }
++}
++
++#[derive(Clone, Default, Serialize, Deserialize)]
++struct Item {
++    #[serde(flatten)]
++    bytes: Bytes,
++    hits: u64,
++    path: String,
++    subs: BTreeMap<String, Bytes>,
++}
++
++impl Item {
++    fn merge(&mut self, other: &Self) {
++        self.bytes.add(other.bytes);
++        self.hits += other.hits;
++        if !other.path.is_empty() {
++            self.path.clone_from(&other.path);
++        }
++        for (name, bytes) in &other.subs {
++            self.subs.entry(name.clone()).or_default().add(*bytes);
++        }
++    }
++
++    fn to_json(&self, name: &str) -> Value {
++        let mut subs: Vec<_> = self.subs.iter().collect();
++        subs.sort_unstable_by_key(|(name, bytes)| (std::cmp::Reverse(bytes.total()), *name));
++        let subs: Vec<_> = subs
++            .into_iter()
++            .take(20)
++            .map(|(name, bytes)| json!({"name":name, "up":bytes.up, "down":bytes.down}))
++            .collect();
++        json!({"name":name, "up":self.bytes.up, "down":self.bytes.down,
++            "hits":self.hits, "path":self.path, "subs":subs})
++    }
++}
++
++#[derive(Default, Serialize, Deserialize)]
++struct Day {
++    running_ms: u64,
++    #[serde(default)]
++    rule_hits: u64,
++    total: Bytes,
++    proxy: Bytes,
++    hours: [Bytes; 24],
++    detail: [BTreeMap<String, Item>; DIMENSIONS.len()],
++}
++
++#[derive(Clone, Debug)]
++pub struct StatsOptions {
++    pub enable: bool,
++    pub detail: bool,
++    pub retention_months: u32,
++    pub tz_offset: i32,
++    pub profile: String,
++}
++
++impl Default for StatsOptions {
++    fn default() -> Self {
++        Self {
++            enable: false,
++            detail: true,
++            retention_months: 3,
++            tz_offset: 0,
++            profile: String::new(),
++        }
++    }
++}
++
++struct Cursor {
++    saved: Bytes,
++    profile: String,
++}
++
++#[derive(Default)]
++pub struct TrafficRecorder {
++    home: Option<Arc<HomeDir>>,
++    days: BTreeMap<String, Day>,
++    cursors: HashMap<u64, Cursor>,
++    options: StatsOptions,
++    running: bool,
++    since: Option<OffsetDateTime>,
++    dirty: bool,
++    pub screen_off: bool,
++    pub suspended: bool,
++}
++
++fn date_key(day: Date) -> String {
++    day.format(DATE).expect("a calendar date can be formatted")
++}
++
++fn rank(items: &BTreeMap<String, Item>, by_hits: bool) -> Vec<(&String, &Item)> {
++    let mut sorted: Vec<_> = items.iter().collect();
++    sorted.sort_unstable_by_key(|(name, item)| {
++        (
++            std::cmp::Reverse(if by_hits {
++                item.hits
++            } else {
++                item.bytes.total()
++            }),
++            *name,
++        )
++    });
++    sorted
++}
++
++impl TrafficRecorder {
++    pub fn load(&mut self, home: Arc<HomeDir>) {
++        if self
++            .home
++            .as_ref()
++            .is_some_and(|old| old.root() == home.root())
++        {
++            return;
++        }
++        self.days.clear();
++        self.home = Some(home);
++        self.dirty = false;
++    }
++
++    fn local(&self, now: OffsetDateTime) -> OffsetDateTime {
++        let offset = UtcOffset::from_whole_seconds(self.options.tz_offset.clamp(-840, 840) * 60)
++            .unwrap_or(UtcOffset::UTC);
++        now.to_offset(offset)
++    }
++
++    fn read_days(&self) -> BTreeMap<String, Day> {
++        self.home
++            .as_ref()
++            .and_then(|home| home.read(FILE).ok())
++            .and_then(|data| serde_json::from_slice(&data).ok())
++            .unwrap_or_default()
++    }
++
++    fn daily(&mut self, day: Date) -> &mut Day {
++        self.dirty = true;
++        let key = date_key(day);
++        if !self.days.contains_key(&key) {
++            let persisted = self.read_days().remove(&key).unwrap_or_default();
++            self.days.insert(key.clone(), persisted);
++        }
++        self.days.get_mut(&key).expect("the day was just inserted")
++    }
++
++    fn settle(&mut self, now: OffsetDateTime) {
++        let Some(start) = self.since else { return };
++        if now <= start {
++            return;
++        }
++        // Retention limits catch-up after a long sleep.
++        let end = self.local(now);
++        let first = self.first_retained_day(end.date());
++        let mut start = self
++            .local(start)
++            .max(first.midnight().assume_offset(end.offset()));
++        self.since = Some(now);
++        while start < end {
++            let midnight = start
++                .date()
++                .next_day()
++                .expect("current date has a successor")
++                .midnight()
++                .assume_offset(start.offset());
++            let until = midnight.min(end);
++            self.daily(start.date()).running_ms += (until - start).whole_milliseconds() as u64;
++            start = until;
++        }
++    }
++
++    pub fn running(&mut self, running: bool) {
++        let now = OffsetDateTime::now_utc();
++        self.settle(now);
++        self.running = running;
++        self.since = (running && self.options.enable).then_some(now);
++        if !running {
++            self.save();
++        }
++    }
++
++    pub fn configure(&mut self, options: StatsOptions, records: &[Arc<ConnRecord>]) {
++        let now = OffsetDateTime::now_utc();
++        self.settle(now);
++        self.sample(records, now);
++        let enable_changed = self.options.enable != options.enable;
++        self.dirty |= self.options.retention_months != options.retention_months;
++        self.options = options;
++        self.since = (self.running && self.options.enable).then_some(now);
++        if enable_changed {
++            self.cursors.clear();
++            if self.options.enable {
++                for record in records {
++                    self.cursors.insert(
++                        record.seq,
++                        Cursor {
++                            saved: Bytes::read(record),
++                            profile: self.options.profile.clone(),
++                        },
++                    );
++                }
++            }
++        }
++        self.prune(now);
++        self.save();
++    }
++
++    fn rule(record: &ConnRecord) -> String {
++        if record.rule_payload.is_empty() {
++            record.rule.to_string()
++        } else {
++            format!("{},{}", record.rule, record.rule_payload)
++        }
++    }
++
++    pub fn opened(&mut self, record: &ConnRecord) {
++        if !self.options.enable {
++            return;
++        }
++        if self.cursors.contains_key(&record.seq) {
++            return;
++        }
++        self.cursors.insert(
++            record.seq,
++            Cursor {
++                saved: Bytes::default(),
++                profile: self.options.profile.clone(),
++            },
++        );
++        if self.options.detail && !record.rule.is_empty() {
++            let now = self.local(OffsetDateTime::now_utc());
++            let day = self.daily(now.date());
++            day.rule_hits += 1;
++            let rules = &mut day.detail[4];
++            rules.entry(Self::rule(record)).or_default().hits += 1;
++            trim_items(rules, 100, true);
++        }
++    }
++
++    fn record(&mut self, record: &ConnRecord, now: OffsetDateTime) {
++        let Some(cursor) = self.cursors.get_mut(&record.seq) else {
++            return;
++        };
++        let current = Bytes::read(record);
++        let delta = current.since(cursor.saved);
++        cursor.saved = current;
++        if delta.total() == 0 {
++            return;
++        }
++        let profile = cursor.profile.clone();
++        let now = self.local(now);
++        let detail = self.options.detail;
++        let day = self.daily(now.date());
++        day.total.add(delta);
++        if !record.direct {
++            day.proxy.add(delta);
++        }
++        day.hours[usize::from(now.hour())].add(delta);
++        if !detail {
++            return;
++        }
++
++        let mut host = record.meta.host.to_string();
++        if host.is_empty() {
++            host = record.meta.sniff_host.to_string();
++        }
++        if host.is_empty() {
++            host = record
++                .meta
++                .dst_ip
++                .map(|ip| ip.to_string())
++                .unwrap_or_default();
++        }
++        let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
++        let domain = if host.parse::<std::net::IpAddr>().is_ok() {
++            host.as_str()
++        } else {
++            psl::domain_str(&host).unwrap_or(&host)
++        };
++        let exit = record.chains.first().map_or("", |name| name.as_ref());
++        let rule = Self::rule(record);
++        let names = [domain, &record.meta.process, exit, &profile, &rule];
++        for (index, name) in names.into_iter().enumerate() {
++            if name.is_empty() {
++                continue;
++            }
++            let items = &mut day.detail[index];
++            let item = items.entry(name.to_owned()).or_default();
++            item.bytes.add(delta);
++            if index == 0 && name != host {
++                item.subs.entry(host.clone()).or_default().add(delta);
++                if item.subs.len() > 25 {
++                    let mut list: Vec<_> = item.subs.iter().collect();
++                    list.sort_unstable_by_key(|(_, bytes)| bytes.total());
++                    let to_remove: Vec<_> = list
++                        .into_iter()
++                        .take(item.subs.len() - 20)
++                        .map(|(key, _)| key.clone())
++                        .collect();
++                    for key in to_remove {
++                        item.subs.remove(&key);
++                    }
++                }
++            }
++            if index == 1 {
++                item.path.clone_from(&record.meta.process_path);
++            }
++            trim_items(items, [200, 100, 100, 50, 100][index], index == 4);
++        }
++    }
++
++    pub fn closed(&mut self, record: &ConnRecord) {
++        self.record(record, OffsetDateTime::now_utc());
++        self.cursors.remove(&record.seq);
++    }
++
++    fn sample(&mut self, records: &[Arc<ConnRecord>], now: OffsetDateTime) {
++        if self.options.enable {
++            for record in records {
++                self.record(record, now);
++            }
++        }
++    }
++
++    fn cutoff(&self, now: OffsetDateTime) -> String {
++        date_key(self.first_retained_day(self.local(now).date()))
++    }
++
++    fn first_retained_day(&self, date: Date) -> Date {
++        let months = self.options.retention_months.clamp(1, 12) as i32;
++        let index = date.year() * 12 + i32::from(date.month() as u8) - months;
++        let month = time::Month::try_from(index.rem_euclid(12) as u8 + 1)
++            .expect("a month index is within the calendar year");
++        Date::from_calendar_date(index.div_euclid(12), month, 1).unwrap_or(Date::MIN)
++    }
++
++    fn prune(&mut self, now: OffsetDateTime) {
++        let cutoff = self.cutoff(now);
++        let previous = self.days.len();
++        self.days.retain(|key, _| key >= &cutoff);
++        self.dirty |= previous != self.days.len();
++    }
++
++    fn save(&mut self) {
++        if !self.dirty {
++            return;
++        }
++        let result = self.home.as_ref().map(|home| {
++            let mut days = self.read_days();
++            let cutoff = self.cutoff(OffsetDateTime::now_utc());
++            days.retain(|key, _| key >= &cutoff && !self.days.contains_key(key));
++            let days: BTreeMap<_, _> = days.iter().chain(self.days.iter()).collect();
++            let data = serde_json::to_vec(&days)?;
++            home.write_private(FILE, &data)?;
++            Ok::<_, std::io::Error>(())
++        });
++        match result {
++            Some(Ok(())) => {
++                self.dirty = false;
++                let current = date_key(self.local(OffsetDateTime::now_utc()).date());
++                self.days.retain(|key, _| key == &current);
++            }
++            Some(Err(error)) => tracing::warn!("traffic stats save failed: {error}"),
++            None => {}
++        }
++    }
++
++    pub fn interval(&self) -> Option<Duration> {
++        (self.options.enable && !self.suspended && self.running)
++            .then(|| Duration::from_secs(if self.screen_off { 900 } else { 300 }))
++    }
++
++    pub fn checkpoint(&mut self, records: &[Arc<ConnRecord>]) {
++        let now = OffsetDateTime::now_utc();
++        self.settle(now);
++        self.sample(records, now);
++        self.prune(now);
++        self.save();
++    }
++
++    pub fn clear(&mut self, records: &[Arc<ConnRecord>]) -> std::io::Result<()> {
++        if let Some(home) = &self.home {
++            match home.remove_file(FILE) {
++                Ok(()) => {}
++                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
++                Err(error) => return Err(error),
++            }
++        }
++        self.days.clear();
++        self.since = (self.running && self.options.enable).then(OffsetDateTime::now_utc);
++        self.dirty = false;
++        for record in records {
++            if let Some(cursor) = self.cursors.get_mut(&record.seq) {
++                cursor.saved = Bytes::read(record);
++            }
++        }
++        Ok(())
++    }
++
++    pub fn query(
++        &mut self,
++        start: Date,
++        end: Date,
++        top: usize,
++        records: &[Arc<ConnRecord>],
++    ) -> Value {
++        self.checkpoint(records);
++        let mut persisted = self.read_days();
++        let cutoff = self.cutoff(OffsetDateTime::now_utc());
++        persisted.retain(|key, _| key >= &cutoff);
++        let mut answer = Day::default();
++        let mut series = Vec::new();
++        let mut date = start;
++        while date <= end {
++            let key = date_key(date);
++            let day = self.days.get(&key).or_else(|| persisted.get(&key));
++            if let Some(day) = day {
++                answer.running_ms += day.running_ms;
++                answer.rule_hits += day.rule_hits;
++                answer.total.add(day.total);
++                answer.proxy.add(day.proxy);
++                for (target, source) in answer.detail.iter_mut().zip(&day.detail) {
++                    for (name, item) in source {
++                        target.entry(name.clone()).or_default().merge(item);
++                    }
++                }
++            }
++            if start == end {
++                for hour in 0..24 {
++                    let bytes = day.map_or(Bytes::default(), |day| day.hours[hour]);
++                    series.push(json!({"label":hour.to_string(),"up":bytes.up,"down":bytes.down}));
++                }
++            } else {
++                let bytes = day.map_or(Bytes::default(), |day| day.total);
++                let proxy = day.map_or(Bytes::default(), |day| day.proxy);
++                series.push(json!({"label":key,"up":bytes.up,"down":bytes.down,"proxy":proxy.up + proxy.down}));
++            }
++            let Some(next) = date.next_day() else { break };
++            date = next;
++        }
++
++        let mut output = json!({
++            "up": answer.total.up, "down": answer.total.down,
++            "proxy-up": answer.proxy.up, "proxy-down": answer.proxy.down,
++            "running-seconds": answer.running_ms / 1000, "series": series,
++            "rule-hits": answer.rule_hits,
++            "since": self.days.keys().next().into_iter().chain(persisted.keys().next()).min()
++                .map(String::as_str).unwrap_or_default(),
++        });
++        for (index, name) in DIMENSIONS.into_iter().enumerate() {
++            output[name] = Value::Array(
++                rank(&answer.detail[index], index == 4)
++                    .into_iter()
++                    .take(top)
++                    .map(|(name, item)| item.to_json(name))
++                    .collect(),
++            );
++        }
++        output
++    }
++}
++
++fn trim_items(items: &mut BTreeMap<String, Item>, max: usize, by_hits: bool) {
++    if items.len() > max + max / 4 {
++        let remove: Vec<_> = rank(items, by_hits)
++            .into_iter()
++            .skip(max)
++            .map(|(name, _)| name.clone())
++            .collect();
++        for name in remove {
++            items.remove(&name);
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use time::macros::datetime;
++
++    #[test]
++    fn sleep_is_counted_once_and_split_at_local_midnight() {
++        let mut stats = TrafficRecorder::default();
++        stats.options.enable = true;
++        stats.options.tz_offset = 480;
++        stats.since = Some(datetime!(2026-11-17 15:00 UTC));
++        let wake = datetime!(2026-11-17 20:00 UTC);
++        stats.settle(wake);
++        stats.settle(wake);
++        stats.settle(datetime!(2026-11-17 19:00 UTC));
++        stats.settle(datetime!(2026-11-17 21:00 UTC));
++        assert_eq!(stats.days["2026-11-17"].running_ms, 3_600_000);
++        assert_eq!(stats.days["2026-11-18"].running_ms, 18_000_000);
++    }
++}
+diff --git a/schema/api.json b/schema/api.json
+index 30e572f3..0e26cae8 100644
+--- a/schema/api.json
++++ b/schema/api.json
+@@ -806,6 +806,126 @@
+         "$ref": "#/$defs/MeshPingResult"
+       }
+     },
++    {
++      "name": "speedTest.start",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/SpeedTestParams"
++      },
++      "result": true
++    },
++    {
++      "name": "speedTest.probe",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/SpeedTestParams"
++      },
++      "result": true
++    },
++    {
++      "name": "speedTest.status",
++      "kind": "unary",
++      "exec": "inline",
++      "params": {
++        "$ref": "#/$defs/SpeedTestId"
++      },
++      "result": true
++    },
++    {
++      "name": "speedTest.cancel",
++      "kind": "unary",
++      "exec": "inline",
++      "params": {
++        "$ref": "#/$defs/SpeedTestId"
++      },
++      "result": {
++        "$ref": "#/$defs/Empty"
++      }
++    },
++    {
++      "name": "speedTest.servers",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/SpeedTestServerQuery"
++      },
++      "result": true
++    },
++    {
++      "name": "trafficStats.configure",
++      "kind": "unary",
++      "exec": "serial",
++      "params": {
++        "$ref": "#/$defs/TrafficStatsConfig"
++      },
++      "result": {
++        "$ref": "#/$defs/Empty"
++      }
++    },
++    {
++      "name": "trafficStats.get",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/TrafficStatsQuery"
++      },
++      "result": true
++    },
++    {
++      "name": "trafficStats.clear",
++      "kind": "unary",
++      "exec": "serial",
++      "params": {
++        "$ref": "#/$defs/Empty"
++      },
++      "result": {
++        "$ref": "#/$defs/Empty"
++      }
++    },
++    {
++      "name": "ip.cacheGet",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/IpCacheGet"
++      },
++      "result": true
++    },
++    {
++      "name": "ip.cacheSet",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/IpCacheSet"
++      },
++      "result": {
++        "$ref": "#/$defs/Empty"
++      }
++    },
++    {
++      "name": "ip.country",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/IpAddress"
++      },
++      "result": {
++        "type": "string"
++      }
++    },
++    {
++      "name": "profile.downloadDirect",
++      "kind": "unary",
++      "exec": "concurrent",
++      "params": {
++        "$ref": "#/$defs/ProfileDownloadDirectParams"
++      },
++      "result": {
++        "$ref": "#/$defs/ProfileDownloadDirectResult"
++      }
++    },
+     {
+       "name": "probe.outboundIp",
+       "kind": "unary",
+@@ -5690,6 +5810,233 @@
+       ],
+       "description": "How a ping reached its peer."
+     },
++    "SpeedTestParams": {
++      "type": "object",
++      "properties": {
++        "id": {
++          "type": "string"
++        },
++        "proxy": {
++          "type": "string"
++        },
++        "protocol": {
++          "type": "string"
++        },
++        "duration": {
++          "type": "integer",
++          "format": "uint64",
++          "minimum": 0
++        },
++        "streams": {
++          "type": "integer",
++          "format": "uint64",
++          "minimum": 0
++        },
++        "server": {
++          "default": null
++        }
++      },
++      "required": [
++        "id",
++        "proxy",
++        "protocol",
++        "duration",
++        "streams"
++      ]
++    },
++    "SpeedTestId": {
++      "type": "object",
++      "properties": {
++        "id": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "id"
++      ]
++    },
++    "SpeedTestServerQuery": {
++      "type": "object",
++      "properties": {
++        "id": {
++          "type": "string"
++        },
++        "proxy": {
++          "type": "string"
++        },
++        "search": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "id",
++        "proxy",
++        "search"
++      ]
++    },
++    "TrafficStatsConfig": {
++      "type": "object",
++      "properties": {
++        "enable": {
++          "type": "boolean"
++        },
++        "detail": {
++          "type": "boolean"
++        },
++        "retentionMonths": {
++          "type": "integer",
++          "format": "uint32",
++          "minimum": 0,
++          "default": 0
++        },
++        "tzOffset": {
++          "type": "integer",
++          "format": "int32"
++        },
++        "profile": {
++          "type": "string"
++        },
++        "screenOn": {
++          "type": [
++            "boolean",
++            "null"
++          ],
++          "default": null
++        },
++        "suspended": {
++          "type": [
++            "boolean",
++            "null"
++          ],
++          "default": null
++        }
++      },
++      "required": [
++        "enable",
++        "detail",
++        "tzOffset",
++        "profile"
++      ]
++    },
++    "TrafficStatsQuery": {
++      "type": "object",
++      "properties": {
++        "start": {
++          "type": "string"
++        },
++        "end": {
++          "type": "string"
++        },
++        "top": {
++          "type": "integer",
++          "format": "uint",
++          "minimum": 0,
++          "default": 0
++        }
++      },
++      "required": [
++        "start",
++        "end"
++      ]
++    },
++    "IpCacheGet": {
++      "type": "object",
++      "properties": {
++        "ip": {
++          "type": "string"
++        },
++        "source": {
++          "type": [
++            "string",
++            "null"
++          ],
++          "default": null
++        }
++      },
++      "required": [
++        "ip"
++      ]
++    },
++    "IpCacheSet": {
++      "type": "object",
++      "properties": {
++        "ip": {
++          "type": "string"
++        },
++        "source": {
++          "type": [
++            "string",
++            "null"
++          ],
++          "default": null
++        },
++        "data": true
++      },
++      "required": [
++        "ip",
++        "data"
++      ]
++    },
++    "IpAddress": {
++      "type": "object",
++      "properties": {
++        "ip": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "ip"
++      ]
++    },
++    "ProfileDownloadDirectParams": {
++      "type": "object",
++      "properties": {
++        "url": {
++          "type": "string"
++        },
++        "headers": {
++          "type": "object",
++          "additionalProperties": {
++            "type": "string"
++          },
++          "default": {}
++        },
++        "skipCertVerify": {
++          "type": "boolean",
++          "default": false
++        },
++        "timeoutMs": {
++          "type": "integer",
++          "format": "uint64",
++          "minimum": 0,
++          "default": 0
++        }
++      },
++      "required": [
++        "url"
++      ]
++    },
++    "ProfileDownloadDirectResult": {
++      "type": "object",
++      "properties": {
++        "headers": {
++          "type": "object",
++          "additionalProperties": {
++            "type": "array",
++            "items": {
++              "type": "string"
++            }
++          }
++        },
++        "body": {
++          "type": "string"
++        }
++      },
++      "required": [
++        "headers",
++        "body"
++      ]
++    },
+     "OutboundIpParams": {
+       "type": "object",
+       "properties": {
+diff --git a/xtask/src/layers.rs b/xtask/src/layers.rs
+index 64dc2b07..333a82da 100644
+--- a/xtask/src/layers.rs
++++ b/xtask/src/layers.rs
+@@ -153,6 +153,7 @@ const LAYERS: &[(&str, Opt, &[&str])] = &[
+             "concord-dns",
+             "concord-group",
+             "concord-tunnel",
++            "concord-quic",
+             "concord-inbound",
+             "concord-mesh",
+             "concord-tun",

@@ -11,9 +11,13 @@ import 'l10n_labels.dart';
 import 'app_ports.dart';
 import 'constant.dart';
 import 'keyboard.dart';
+import 'print.dart';
 import 'provider_reader.dart';
 import 'system.dart';
 import 'window.dart';
+
+/// Past about 40 rows macOS scrolls a menu; 100 is a submenu's usable limit.
+const trayGroupItemLimit = 100;
 
 @visibleForTesting
 bool Function()? isWindowsTaskbarDarkOverride;
@@ -89,6 +93,9 @@ class AppTray implements TrayPort {
     return isWindows ? 'ico' : 'png';
   }
 
+  @override
+  bool get listsGroups => isMacOS;
+
   bool _isTemplate(bool monochrome) => isMacOS && monochrome;
 
   String _trayIconDir(bool monochrome) {
@@ -144,7 +151,7 @@ class AppTray implements TrayPort {
     if (_isShutDown) {
       return;
     }
-    await Tray.instance.show(
+    final imageMissing = await Tray.instance.show(
       TraySpec(
         icon: TrayIcon.asset(
           getTrayIcon(
@@ -162,6 +169,12 @@ class AppTray implements TrayPort {
         menu: _buildMenu(trayState: trayState, read: read),
       ),
     );
+    if (imageMissing != null) {
+      commonPrint.log(
+        'Tray shown without its icon image: $imageMissing',
+        logLevel: LogLevel.error,
+      );
+    }
     await updateTitle(showTrayTitle: trayState.showTrayTitle, traffic: traffic);
   }
 
@@ -236,7 +249,7 @@ class AppTray implements TrayPort {
           },
         ),
       const TrayMenuSeparator(),
-      if (isMacOS) ..._buildGroupMenu(trayState: trayState, read: read),
+      if (listsGroups) ..._buildGroupMenu(trayState: trayState, read: read),
       if (trayState.isStart) ...[
         TrayMenuCheckbox(
           label: appLocalizations.tun,
@@ -301,13 +314,17 @@ class AppTray implements TrayPort {
       for (final group in trayState.groups)
         _buildGroupSubmenu(
           group,
-          selectedName: read(selectedProxyNameProvider(group.name)),
-          delays: delays[group.name] ?? const {},
+          selectedName: trayState.selectedNames[group.name],
+          delays: delays.of(group.name),
           onSelected: (proxyName) {
             proxiesAction.changeProxy(
               groupName: group.name,
               proxyName: proxyName,
             );
+          },
+          onShowAll: () {
+            window?.show();
+            read(currentPageLabelProvider.notifier).toPage(PageLabel.proxies);
           },
         ),
       TrayMenuAction(
@@ -326,20 +343,39 @@ class AppTray implements TrayPort {
     required String? selectedName,
     required Map<String, int> delays,
     required void Function(String proxyName) onSelected,
+    required VoidCallback onShowAll,
   }) {
+    final proxies = group.all;
+    final truncated = proxies.length > trayGroupItemLimit;
+    final shown = truncated ? proxies.sublist(0, trayGroupItemLimit) : proxies;
+    final pinned =
+        truncated &&
+            selectedName != null &&
+            !shown.any((proxy) => proxy.name == selectedName) &&
+            proxies.any((proxy) => proxy.name == selectedName)
+        ? selectedName
+        : null;
+    TrayMenuCheckbox proxyItem(String name) => TrayMenuCheckbox(
+      label: name,
+      checked: selectedName == name,
+      detail: _delayText(delays[name]),
+      onSelected: () {
+        onSelected(name);
+      },
+    );
     return TrayMenuSubmenu(
       label: group.name,
       detail: _delayText(delays[selectedName]),
       items: [
-        for (final proxy in group.all)
-          TrayMenuCheckbox(
-            label: proxy.name,
-            checked: selectedName == proxy.name,
-            detail: _delayText(delays[proxy.name]),
-            onSelected: () {
-              onSelected(proxy.name);
-            },
+        if (pinned != null) proxyItem(pinned),
+        for (final proxy in shown) proxyItem(proxy.name),
+        if (truncated) ...[
+          const TrayMenuSeparator(),
+          TrayMenuAction(
+            label: currentAppLocalizations.viewAllInApp(proxies.length),
+            onSelected: onShowAll,
           ),
+        ],
       ],
     );
   }

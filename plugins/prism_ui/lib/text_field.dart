@@ -10,7 +10,6 @@ import 'package:prism_ui/shape.dart';
 import 'package:prism_ui/text_loupe.dart';
 import 'package:prism_ui/text_selection_controls.dart';
 import 'package:prism_ui/text_selection_menu.dart';
-import 'package:prism_ui/theme_data.dart';
 import 'package:prism_ui/typography.dart';
 
 export 'package:prism_ui/input_border.dart';
@@ -34,9 +33,7 @@ class InputDecoration {
   const InputDecoration({
     this.hint,
     this.hintText,
-    this.hintStyle,
     this.hintMaxLines,
-    this.helperText,
     this.error,
     this.errorText,
     this.errorStyle,
@@ -46,17 +43,14 @@ class InputDecoration {
     this.counterStyle,
     this.prefix,
     this.prefixText,
-    this.prefixStyle,
     this.suffix,
     this.suffixText,
-    this.suffixStyle,
     this.prefixIcon,
     this.suffixIcon,
     this.prefixIconConstraints,
     this.suffixIconConstraints,
     this.constraints,
     this.contentPadding,
-    this.isDense,
     this.isCollapsed,
     this.filled,
     this.fillColor,
@@ -73,15 +67,13 @@ class InputDecoration {
   const InputDecoration.collapsed({
     required this.hintText,
     this.hint,
-    this.hintStyle,
     this.hintMaxLines,
     this.filled,
     this.fillColor,
     this.hoverColor,
     this.border = const NoInputBorder(),
     this.enabled = true,
-  }) : helperText = null,
-       error = null,
+  }) : error = null,
        errorText = null,
        errorStyle = null,
        errorMaxLines = null,
@@ -90,17 +82,14 @@ class InputDecoration {
        counterStyle = null,
        prefix = null,
        prefixText = null,
-       prefixStyle = null,
        suffix = null,
        suffixText = null,
-       suffixStyle = null,
        prefixIcon = null,
        suffixIcon = null,
        prefixIconConstraints = null,
        suffixIconConstraints = null,
        constraints = null,
        contentPadding = EdgeInsets.zero,
-       isDense = false,
        isCollapsed = true,
        enabledBorder = null,
        disabledBorder = null,
@@ -110,9 +99,7 @@ class InputDecoration {
 
   final Widget? hint;
   final String? hintText;
-  final TextStyle? hintStyle;
   final int? hintMaxLines;
-  final String? helperText;
   final Widget? error;
   final String? errorText;
   final TextStyle? errorStyle;
@@ -122,10 +109,8 @@ class InputDecoration {
   final TextStyle? counterStyle;
   final Widget? prefix;
   final String? prefixText;
-  final TextStyle? prefixStyle;
   final Widget? suffix;
   final String? suffixText;
-  final TextStyle? suffixStyle;
   final Widget? prefixIcon;
   final Widget? suffixIcon;
   final BoxConstraints? prefixIconConstraints;
@@ -134,7 +119,6 @@ class InputDecoration {
   /// Bounds the field along with its error and counter lines.
   final BoxConstraints? constraints;
   final EdgeInsetsGeometry? contentPadding;
-  final bool? isDense;
   final bool? isCollapsed;
   final bool? filled;
   final Color? fillColor;
@@ -150,9 +134,7 @@ class InputDecoration {
   InputDecoration copyWith({
     Widget? hint,
     String? hintText,
-    TextStyle? hintStyle,
     int? hintMaxLines,
-    String? helperText,
     Widget? error,
     String? errorText,
     TextStyle? errorStyle,
@@ -162,17 +144,14 @@ class InputDecoration {
     TextStyle? counterStyle,
     Widget? prefix,
     String? prefixText,
-    TextStyle? prefixStyle,
     Widget? suffix,
     String? suffixText,
-    TextStyle? suffixStyle,
     Widget? prefixIcon,
     Widget? suffixIcon,
     BoxConstraints? prefixIconConstraints,
     BoxConstraints? suffixIconConstraints,
     BoxConstraints? constraints,
     EdgeInsetsGeometry? contentPadding,
-    bool? isDense,
     bool? isCollapsed,
     bool? filled,
     Color? fillColor,
@@ -188,9 +167,7 @@ class InputDecoration {
     return InputDecoration(
       hint: hint ?? this.hint,
       hintText: hintText ?? this.hintText,
-      hintStyle: hintStyle ?? this.hintStyle,
       hintMaxLines: hintMaxLines ?? this.hintMaxLines,
-      helperText: helperText ?? this.helperText,
       error: error ?? this.error,
       errorText: errorText ?? this.errorText,
       errorStyle: errorStyle ?? this.errorStyle,
@@ -200,10 +177,8 @@ class InputDecoration {
       counterStyle: counterStyle ?? this.counterStyle,
       prefix: prefix ?? this.prefix,
       prefixText: prefixText ?? this.prefixText,
-      prefixStyle: prefixStyle ?? this.prefixStyle,
       suffix: suffix ?? this.suffix,
       suffixText: suffixText ?? this.suffixText,
-      suffixStyle: suffixStyle ?? this.suffixStyle,
       prefixIcon: prefixIcon ?? this.prefixIcon,
       suffixIcon: suffixIcon ?? this.suffixIcon,
       prefixIconConstraints:
@@ -212,7 +187,6 @@ class InputDecoration {
           suffixIconConstraints ?? this.suffixIconConstraints,
       constraints: constraints ?? this.constraints,
       contentPadding: contentPadding ?? this.contentPadding,
-      isDense: isDense ?? this.isDense,
       isCollapsed: isCollapsed ?? this.isCollapsed,
       filled: filled ?? this.filled,
       fillColor: fillColor ?? this.fillColor,
@@ -230,8 +204,6 @@ class InputDecoration {
   InputDecoration applyDefaults(InputDecorationThemeData theme) {
     return copyWith(
       contentPadding: contentPadding ?? theme.contentPadding,
-      isDense: isDense ?? theme.isDense,
-      isCollapsed: isCollapsed ?? theme.isCollapsed,
       filled: filled ?? theme.filled,
       fillColor: fillColor ?? theme.fillColor,
       hoverColor: hoverColor ?? theme.hoverColor,
@@ -248,8 +220,6 @@ class InputDecoration {
 class InputDecorationThemeData {
   const InputDecorationThemeData({
     this.contentPadding,
-    this.isDense = false,
-    this.isCollapsed = false,
     this.filled = false,
     this.fillColor,
     this.hoverColor,
@@ -262,8 +232,6 @@ class InputDecorationThemeData {
   });
 
   final EdgeInsetsGeometry? contentPadding;
-  final bool isDense;
-  final bool isCollapsed;
   final bool filled;
   final Color? fillColor;
   final Color? hoverColor;
@@ -276,8 +244,6 @@ class InputDecorationThemeData {
 
   InputDecorationThemeData copyWith({
     EdgeInsetsGeometry? contentPadding,
-    bool? isDense,
-    bool? isCollapsed,
     bool? filled,
     Color? fillColor,
     Color? hoverColor,
@@ -290,8 +256,6 @@ class InputDecorationThemeData {
   }) {
     return InputDecorationThemeData(
       contentPadding: contentPadding ?? this.contentPadding,
-      isDense: isDense ?? this.isDense,
-      isCollapsed: isCollapsed ?? this.isCollapsed,
       filled: filled ?? this.filled,
       fillColor: fillColor ?? this.fillColor,
       hoverColor: hoverColor ?? this.hoverColor,
@@ -410,11 +374,9 @@ class InputDecorator extends StatelessWidget {
         child: ConstrainedBox(
           constraints:
               constraints ??
-              Theme.of(context).visualDensity.effectiveConstraints(
-                const BoxConstraints(
-                  minWidth: _minFieldHeight,
-                  minHeight: _minFieldHeight,
-                ),
+              const BoxConstraints(
+                minWidth: _minFieldHeight,
+                minHeight: _minFieldHeight,
               ),
           child: IconTheme.merge(
             data: IconThemeData(color: color, size: 24),
@@ -456,18 +418,14 @@ class InputDecorator extends StatelessWidget {
                   collapsed: collapsed,
                   outline: border.isOutline,
                   filled: filled,
-                  dense: decoration.isDense == true,
                 ))
             .resolve(direction);
-    final density = collapsed
-        ? 0.0
-        : Theme.of(context).visualDensity.baseSizeAdjustment.dy;
     final align =
         textAlignVertical ??
         (border.isOutline ? TextAlignVertical.center : TextAlignVertical.top);
-    final vertical = padding.top + padding.bottom + density;
-    final top = align.y == 0 ? vertical / 2 : padding.top + density / 2;
-    final bottom = align.y == 0 ? vertical / 2 : padding.bottom + density / 2;
+    final vertical = padding.top + padding.bottom;
+    final top = align.y == 0 ? vertical / 2 : padding.top;
+    final bottom = align.y == 0 ? vertical / 2 : padding.bottom;
 
     final input = _input(context, decoration);
     final prefixIcon = decoration.prefixIcon;
@@ -484,9 +442,7 @@ class InputDecorator extends StatelessWidget {
           : null,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          minHeight: collapsed || decoration.isDense == true || expands
-              ? 0
-              : _minFieldHeight,
+          minHeight: collapsed || expands ? 0 : _minFieldHeight,
         ),
         child: Row(
           crossAxisAlignment: expands
@@ -566,21 +522,13 @@ class InputDecorator extends StatelessWidget {
             ? null
             : Text(
                 decoration.hintText!,
-                style: variant.merge(decoration.hintStyle),
+                style: variant,
                 textAlign: textAlign,
                 maxLines: decoration.hintMaxLines,
                 overflow: TextOverflow.ellipsis,
               ));
-    final prefix = _affix(
-      decoration.prefix,
-      decoration.prefixText,
-      variant.merge(decoration.prefixStyle),
-    );
-    final suffix = _affix(
-      decoration.suffix,
-      decoration.suffixText,
-      variant.merge(decoration.suffixStyle),
-    );
+    final prefix = _affix(decoration.prefix, decoration.prefixText, variant);
+    final suffix = _affix(decoration.suffix, decoration.suffixText, variant);
     final content = hintWidget == null
         ? child ?? const SizedBox.shrink()
         : Stack(
@@ -641,13 +589,6 @@ class InputDecorator extends StatelessWidget {
               maxLines: decoration.errorMaxLines,
             ),
           )
-        : decoration.helperText != null
-        ? Text(
-            decoration.helperText!,
-            style: variant,
-            textAlign: textAlign,
-            overflow: TextOverflow.ellipsis,
-          )
         : null;
     final counter =
         decoration.counter ??
@@ -689,23 +630,16 @@ class InputDecorator extends StatelessWidget {
     required bool collapsed,
     required bool outline,
     required bool filled,
-    required bool dense,
   }) {
     if (collapsed) {
       return EdgeInsetsDirectional.zero;
     }
     if (outline) {
-      return EdgeInsetsDirectional.fromSTEB(
-        12,
-        dense ? 16 : 20,
-        12,
-        dense ? 8 : 12,
-      );
+      return const EdgeInsetsDirectional.fromSTEB(12, 20, 12, 12);
     }
-    final vertical = dense ? 4.0 : 8.0;
     return EdgeInsetsDirectional.symmetric(
       horizontal: filled ? 12 : 0,
-      vertical: vertical,
+      vertical: 8,
     );
   }
 }
@@ -1401,7 +1335,6 @@ class TextFormField extends FormField<String> {
     TapRegionCallback? onTapOutside,
     VoidCallback? onEditingComplete,
     ValueChanged<String>? onFieldSubmitted,
-    super.onSaved,
     super.validator,
     super.errorBuilder,
     List<TextInputFormatter>? inputFormatters,

@@ -1,15 +1,36 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use super::PAC_PATH;
 
 const MAX_REQUEST_BYTES: usize = 16 * 1024;
+const MAX_CONCURRENT_REQUESTS: usize = 16;
 
 static SCRIPT: Mutex<String> = Mutex::new(String::new());
 static REVISION: AtomicU64 = AtomicU64::new(0);
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+struct RequestSlot;
+
+impl RequestSlot {
+    fn try_acquire() -> Option<Self> {
+        IN_FLIGHT
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                (current < MAX_CONCURRENT_REQUESTS).then_some(current + 1)
+            })
+            .ok()
+            .map(|_| Self)
+    }
+}
+
+impl Drop for RequestSlot {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 /// Serves `script` and returns its URL. The listener stays up for the life of
 /// the process; each call gets a fresh query so systems that cache a PAC file
@@ -38,9 +59,15 @@ fn listener_address() -> &'static Option<SocketAddr> {
 
 fn accept(listener: TcpListener) {
     for stream in listener.incoming().flatten() {
+        let Some(slot) = RequestSlot::try_acquire() else {
+            continue;
+        };
         let _ = std::thread::Builder::new()
             .name("system-proxy-pac-request".into())
-            .spawn(move || respond(stream));
+            .spawn(move || {
+                let _slot = slot;
+                respond(stream);
+            });
     }
 }
 

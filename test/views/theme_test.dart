@@ -13,6 +13,7 @@ import 'package:fl_clash/views/font_family.dart';
 import 'package:fl_clash/views/theme.dart';
 import 'package:fl_clash/views/theme_preview.dart';
 import 'package:fl_clash/widgets/widgets.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,13 +83,15 @@ void main() {
           widget is Semantics && widget.properties.label == Color(color).hex,
     );
 
-    testWidgets('starts on blue among the system colors', (tester) async {
+    testWidgets('starts on the default color among the presets', (
+      tester,
+    ) async {
       container
           .read(themeSettingProvider.notifier)
           .update((_) => defaultThemeProps);
       await pumpThemeView(tester);
 
-      expect(readTheme().primaryColor, 0xFF007AFF);
+      expect(readTheme().primaryColor, defaultPrimaryColor);
       for (final color in defaultPrimaryColors) {
         expect(swatch(color), findsOneWidget);
       }
@@ -243,6 +246,32 @@ void main() {
       expect(pad.left, 30);
       expect(pad.right, size.width - 30);
     });
+
+    testWidgets('resets customized colors and style back to defaults', (
+      tester,
+    ) async {
+      container
+          .read(themeSettingProvider.notifier)
+          .update(
+            (state) => state.copyWith(
+              primaryColors: const [0xFF123456, 0xFF007AFF],
+              primaryColor: 0xFF123456,
+              colorStyle: ColorStyle.soft,
+            ),
+          );
+      await pumpThemeView(tester);
+
+      expect(find.byTooltip('Reset'), findsOneWidget);
+      await tester.tap(find.byTooltip('Reset'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+
+      expect(readTheme().primaryColors, defaultPrimaryColors);
+      expect(readTheme().primaryColor, defaultPrimaryColor);
+      expect(readTheme().colorStyle, ColorStyle.vivid);
+      expect(find.byTooltip('Reset'), findsNothing);
+    });
   });
 
   group('sidebar blur', () {
@@ -262,6 +291,24 @@ void main() {
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(readTheme().sidebarBlur, isTrue);
+    });
+  });
+
+  group('filled prefix icons', () {
+    testWidgets('start off, and the toggle turns them on and back', (
+      tester,
+    ) async {
+      await pumpThemeView(tester);
+      final toggle = find.text('Filled icons');
+
+      expect(readTheme().filledPrefixIcons, isFalse);
+      expect(toggle, findsOneWidget);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(readTheme().filledPrefixIcons, isTrue);
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(readTheme().filledPrefixIcons, isFalse);
     });
   });
 
@@ -585,22 +632,45 @@ void main() {
       expect(readTheme().textScale.enable, isFalse);
     });
 
-    testWidgets('writes the scale only when the drag ends', (tester) async {
-      await pumpThemeView(tester);
-      await tester.tap(find.text('Custom'));
-      await tester.pumpAndSettle();
-      final before = readTheme().textScale.scale;
+    testWidgets(
+      'updates the percentage and preview live while dragging and commits on release',
+      (tester) async {
+        await pumpThemeView(tester);
+        await tester.tap(find.text('Custom'));
+        await tester.pumpAndSettle();
+        final before = readTheme().textScale.scale;
+        final previewQuery = find
+            .ancestor(
+              of: find.text('Aa').last,
+              matching: find.byType(MediaQuery),
+            )
+            .first;
 
-      final slider = find.byType(Slider);
-      final gesture = await tester.startGesture(tester.getCenter(slider));
-      await gesture.moveBy(const Offset(120, 0));
-      await tester.pump();
-      expect(readTheme().textScale.scale, before);
+        expect(find.text('100%'), findsOneWidget);
+        expect(
+          tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) /
+              10,
+          closeTo(1.0, 1e-6),
+        );
 
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect(readTheme().textScale.scale, isNot(before));
-    });
+        final slider = find.byType(Slider);
+        final gesture = await tester.startGesture(tester.getCenter(slider));
+        await gesture.moveBy(const Offset(120, 0));
+        await tester.pump();
+
+        final draftScale =
+            tester.widget<MediaQuery>(previewQuery).data.textScaler.scale(10) /
+            10;
+        expect(readTheme().textScale.scale, before);
+        expect(draftScale, greaterThan(1.0));
+        expect(find.text('100%'), findsNothing);
+        expect(find.text('${(draftScale * 100).round()}%'), findsOneWidget);
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(readTheme().textScale.scale, closeTo(draftScale, 1e-6));
+      },
+    );
 
     testWidgets('resets a custom scale to 100%', (tester) async {
       container
@@ -618,6 +688,65 @@ void main() {
 
       expect(readTheme().textScale.scale, 1);
       expect(find.text('100%'), findsOneWidget);
+    });
+
+    testWidgets('drops the shadow of the held text scale lens onto the card '
+        'under it', (tester) async {
+      const size = Size(400, 860);
+      container.read(viewSizeProvider.notifier).value = size;
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final key = GlobalKey();
+      debugDisableShadows = false;
+      try {
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: key,
+            child: UncontrolledProviderScope(
+              container: container,
+              child: const TestApp(
+                liquidGlass: LiquidGlassQuality.ultra,
+                themeMode: ThemeMode.light,
+                child: ThemeView(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final control = find.byType(SegmentedControl<bool>);
+        await tester.scrollUntilVisible(
+          control,
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await Scrollable.ensureVisible(tester.element(control), alignment: 0.4);
+        await tester.pumpAndSettle();
+        final box = tester.getRect(control);
+        final thumb = box.left + box.width / 4;
+        final gesture = await tester.startGesture(Offset(thumb, box.center.dy));
+        await tester.pumpAndSettle();
+
+        final image =
+            (key.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+                .toImageSync();
+        await tester.runAsync(() async {
+          final bytes = (await image.toByteData())!;
+          final y = (box.bottom + segmentedControlOverhangY + 2).round();
+          int redAt(double x) =>
+              bytes.getUint8((y * image.width + x.round()) * 4);
+          expect(
+            redAt(box.right - box.width / 4) - redAt(thumb),
+            greaterThan(6),
+          );
+        });
+        image.dispose();
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+      } finally {
+        debugDisableShadows = true;
+      }
     });
   });
 }

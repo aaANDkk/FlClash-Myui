@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/svg.dart';
 
 export 'package:fl_clash/plugins/app_icon.dart'
-    show appIconBodies, appIconIdOf, hostAppIconBody;
+    show appIconBodies, appIconBodyOf, appIconIdOf, appIconMarginOf;
 
 const _maxCachedIconBytes = 16 << 20;
 const _maxConcurrentIconDecodes = 4;
@@ -602,10 +602,10 @@ Future<void> _decodeAhead(Uint8List bytes, {required bool isSvg}) {
     completer.complete();
   }
 
-  listener = ImageStreamListener(
-    (_, _) => finish(),
-    onError: (_, _) => finish(),
-  );
+  listener = ImageStreamListener((info, _) {
+    info.dispose();
+    finish();
+  }, onError: (_, _) => finish());
   stream.addListener(listener);
   return completer.future;
 }

@@ -29,13 +29,10 @@ class BackupAction extends _$BackupAction {
         data = await restoreTask((
           archivePath: archivePath,
           stagingDirPath: stagingDirPath,
+          includeIconSets: option == RestoreOption.all,
         ));
       } on BackupException catch (e) {
-        throw MessageException(switch (e.failure) {
-          BackupFailure.invalid => currentAppLocalizations.invalidBackupFile,
-          BackupFailure.newerVersion =>
-            currentAppLocalizations.backupFromNewerVersion,
-        });
+        throw _backupError(e);
       }
       await applyRestore(data, option, stagingDirPath: stagingDirPath);
       return true;
@@ -61,6 +58,19 @@ class BackupAction extends _$BackupAction {
     await Directory(join(homeDirPath, 'restore')).safeDelete(recursive: true);
   }
 
+  MessageException _backupError(BackupException error) {
+    return MessageException(switch (error.failure) {
+      BackupFailure.invalid => currentAppLocalizations.invalidBackupFile,
+      BackupFailure.newerVersion =>
+        currentAppLocalizations.backupFromNewerVersion,
+      BackupFailure.tooManyEntries =>
+        currentAppLocalizations.backupTooManyFiles(maxBackupEntries),
+      BackupFailure.tooLarge => currentAppLocalizations.backupTooLarge(
+        maxBackupExtractedBytes ~/ (1024 * 1024),
+      ),
+    });
+  }
+
   Future<String> _createArchive(String workDir) async {
     final databaseSnapshotPath = join(workDir, backupDatabaseName);
     await database.customStatement('VACUUM INTO ?', [databaseSnapshotPath]);
@@ -70,21 +80,29 @@ class BackupAction extends _$BackupAction {
       database.clashProvidersDao.query().get(),
       database.mitmModulesDao.query().get(),
     ).wait;
-    final configMap = ref.read(configProvider).toJson();
+    final configMap = ref
+        .read(configProvider)
+        .copyWith
+        .tailscale(authKey: '')
+        .toJson();
     configMap['version'] = await preferences.getVersion();
     final archivePath = join(workDir, 'backup.zip');
-    await backupTask((
-      archivePath: archivePath,
-      configMap: configMap,
-      databaseSnapshotPath: databaseSnapshotPath,
-      homeDirPath: await appPath.homeDirPath,
-      entries: BackupEntries.of(
-        profileIds: profileIds,
-        scriptIds: scriptIds,
-        providers: providers,
-        mitmModules: mitmModules,
-      ),
-    ));
+    try {
+      await backupTask((
+        archivePath: archivePath,
+        configMap: configMap,
+        databaseSnapshotPath: databaseSnapshotPath,
+        homeDirPath: await appPath.homeDirPath,
+        entries: BackupEntries.of(
+          profileIds: profileIds,
+          scriptIds: scriptIds,
+          providers: providers,
+          mitmModules: mitmModules,
+        ),
+      ));
+    } on BackupException catch (e) {
+      throw _backupError(e);
+    }
     return archivePath;
   }
 
@@ -98,36 +116,36 @@ class BackupAction extends _$BackupAction {
     final config = option == RestoreOption.onlyProfiles || configMap == null
         ? null
         : Config.fromJson(configMap);
-    final isOverride =
-        ref.read(appSettingProvider).restoreStrategy ==
-        RestoreStrategy.override;
-    final previousProviders = await database.clashProvidersDao.query().get();
-    final putBack = stagingDirPath == null
-        ? null
-        : await _copyStagedFiles(data, stagingDirPath);
-    try {
-      await database.restore(
-        data.profiles,
-        data.scripts,
-        data.rules,
-        data.disabledRules,
-        data.proxyGroups,
-        clashProviders: data.clashProviders,
-        customProxies: data.customProxies,
-        proxyDialers: data.proxyDialers,
-        mitmModules: data.mitmModules,
-        isOverride: isOverride,
-      );
-    } catch (_) {
-      await putBack?.call();
-      rethrow;
+    if (data.snapshot case final snapshot?) {
+      final strategy = ref.read(appSettingProvider).restoreStrategy;
+      final previousProviders = await database.clashProvidersDao.query().get();
+      final putBack = stagingDirPath == null
+          ? null
+          : await _copyStagedFiles(snapshot, stagingDirPath);
+      try {
+        await database.restore(
+          snapshot,
+          isOverride: strategy == RestoreStrategy.override,
+        );
+      } catch (_) {
+        await putBack?.call();
+        rethrow;
+      }
+      await _clearReplacedProviderCaches(previousProviders);
     }
-    await _clearReplacedProviderCaches(previousProviders);
-    await _clearOutdatedCompiledRuleSets(data.clashProviders);
-    if (config == null) {
-      await _restoreMitmModules();
-      return;
+    if (config != null) {
+      _restoreSettings(config, configMap?['patchClashConfig']);
     }
+    if (data.snapshot == null) return;
+    final action = ref.read(mitmModulesActionProvider.notifier);
+    await action.recheckConsent();
+    await action.clean();
+    if (ref.mounted) {
+      unawaited(ref.read(resourcesActionProvider.notifier).autoUpdateModules());
+    }
+  }
+
+  void _restoreSettings(Config config, Object? patchJson) {
     // A desktop backup carries no package lists; the apps picked here stay.
     final accessControlProps = config.vpnProps.accessControlProps.hasPackages
         ? config.vpnProps.accessControlProps
@@ -136,61 +154,70 @@ class BackupAction extends _$BackupAction {
       ref,
       config.copyWith(
         davProps: config.davProps ?? ref.read(davSettingProvider),
+        // A backup carries no auth key; the one entered here stays.
+        tailscale: config.tailscale.copyWith(
+          authKey: ref.read(tailscaleSettingProvider).authKey,
+        ),
         vpnProps: config.vpnProps.copyWith(
           accessControlProps: accessControlProps,
         ),
       ),
     );
-    if (unusableMixedPort(configMap?['patchClashConfig']) case final value?) {
+    if (unusableMixedPort(patchJson) case final value?) {
       dialogs.showMixedPortReset(value, config.patchClashConfig.mixedPort);
-    }
-    await _restoreMitmModules();
-  }
-
-  Future<void> _restoreMitmModules() async {
-    final action = ref.read(mitmModulesActionProvider.notifier);
-    await action.recheckConsent();
-    await action.clean();
-    if (ref.mounted) {
-      unawaited(action.autoUpdate());
     }
   }
 
   /// The files go in before the rows that name them, so the returned callback
   /// is how a restore whose rows fail takes them back out.
   Future<Future<void> Function()> _copyStagedFiles(
-    MigrationData data,
+    DatabaseSnapshot snapshot,
     String stagingDirPath,
   ) async {
     final homeDirPath = await appPath.homeDirPath;
     final replacedDirPath = join(stagingDirPath, 'replaced');
-    final copied = <String, bool>{};
+    final changes = <String, File?>{};
+    for (final entry in BackupEntries.ofData(snapshot)) {
+      final staged = File(BackupEntries.resolve(stagingDirPath, entry));
+      if (await staged.exists()) changes[entry] = staged;
+    }
+    final sources = {
+      if (snapshot.mitmModules.any((module) => module.isRemote))
+        for (final row in await database.mitmModulesDao.query().get())
+          row.id: row.url,
+    };
+    for (final module in snapshot.mitmModules) {
+      if (module.isRemote && sources[module.id] == module.url) continue;
+      // A module's filename identifies its id, not the source granted consent.
+      changes.putIfAbsent(BackupEntries.mitmModule(module), () => null);
+    }
+
+    Future<void> replace(File target, File? source) async {
+      if (source == null) {
+        await target.safeDelete();
+      } else {
+        await source.safeCopy(target.path);
+      }
+    }
+
+    final originals = <File, File?>{};
     Future<void> putBack() async {
-      for (final MapEntry(key: entry, value: replaced) in copied.entries) {
-        final target = BackupEntries.resolve(homeDirPath, entry);
-        if (replaced) {
-          await File(
-            BackupEntries.resolve(replacedDirPath, entry),
-          ).safeCopy(target);
-        } else {
-          await File(target).safeDelete();
-        }
+      for (final MapEntry(key: target, value: original) in originals.entries) {
+        await replace(target, original);
       }
     }
 
     try {
-      for (final entry in BackupEntries.ofData(data)) {
-        final staged = File(BackupEntries.resolve(stagingDirPath, entry));
-        if (!await staged.exists()) {
-          continue;
-        }
+      for (final MapEntry(key: entry, value: staged) in changes.entries) {
         final target = File(BackupEntries.resolve(homeDirPath, entry));
-        final replaced = await target.exists();
-        if (replaced) {
-          await target.safeCopy(BackupEntries.resolve(replacedDirPath, entry));
+        if (await target.exists()) {
+          final original = File(BackupEntries.resolve(replacedDirPath, entry));
+          await target.safeCopy(original.path);
+          originals[target] = original;
+        } else if (staged != null) {
+          originals[target] = null;
         }
-        copied[entry] = replaced;
-        await staged.safeCopy(target.path);
+        await replace(target, staged);
       }
     } catch (_) {
       await putBack();
@@ -208,18 +235,7 @@ class BackupAction extends _$BackupAction {
         continue;
       }
       await File(await provider.path).safeDelete();
-      await File(await provider.compiledPath).safeDelete();
-    }
-  }
-
-  /// A restored source outdates the mrs compiled from the one it replaced.
-  Future<void> _clearOutdatedCompiledRuleSets(
-    List<ClashProvider> restored,
-  ) async {
-    for (final provider in restored) {
-      if (!provider.isRemote) {
-        await File(await provider.compiledPath).safeDelete();
-      }
+      await File(await provider.legacyCompiledPath).safeDelete();
     }
   }
 }

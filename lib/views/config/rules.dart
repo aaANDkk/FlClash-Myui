@@ -20,6 +20,7 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
   final _searchTexts = Expando<String>();
 
   List<Rule> _visibleRules(List<Rule> rules) {
+    if (_query.isEmpty) return rules;
     return rules
         .whereMatches(_query, (rule) => rule.searchFields, texts: _searchTexts)
         .toList();
@@ -35,7 +36,11 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
     final exits = customExitsOf(ref.read(globalRulesProvider).value ?? []);
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(rule: rule, exits: exits),
+      builder: (_) => RuleForm(
+        rule: rule,
+        exits: exits,
+        meshOutbounds: ref.read(meshOutboundsProvider),
+      ),
     );
     if (res == null || !mounted) {
       return;
@@ -98,8 +103,53 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
     final rulesState = ref.watch(globalRulesProvider);
     final rules = _visibleRules(rulesState.value ?? []);
     final isSearching = _query.isNotEmpty;
-    final selectedRules = ref.watch(itemsProvider(_key));
-    final isSelecting = selectedRules.isNotEmpty;
+    return Consumer(
+      builder: _buildScaffold,
+      child: NullStatusSwitcher(
+        isLoading: rulesState.isLoading,
+        isEmpty: rules.isEmpty,
+        isSearching: isSearching,
+        nullStatus: NullStatus(
+          label: appLocalizations.nullTip(appLocalizations.rule),
+          illustration: NullStatusIllustration.rules,
+        ),
+        child: Builder(
+          builder: (context) => isSearching
+              ? PrismListView(
+                  padding: _listPadding(context),
+                  itemBuilder: (_, index) => _buildRuleItem(rules, index),
+                  itemExtent: ruleItemHeight,
+                  itemCount: rules.length,
+                )
+              : PrismReorderableListView(
+                  padding: _listPadding(context),
+                  itemBuilder: (_, index) => ReorderDragStartListener(
+                    key: ObjectKey(rules[index]),
+                    index: index,
+                    child: _buildRuleItem(rules, index),
+                  ),
+                  proxyDecorator: (child, index, animation) =>
+                      commonProxyDecorator(
+                        _buildRuleItem(rules, index),
+                        index,
+                        animation,
+                      ),
+                  itemExtent: ruleItemHeight,
+                  itemCount: rules.length,
+                  onReorderItem: (oldIndex, newIndex) => ref
+                      .read(globalRulesProvider.notifier)
+                      .order(oldIndex, newIndex),
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context, WidgetRef ref, Widget? body) {
+    final appLocalizations = context.appLocalizations;
+    final isSelecting = ref.watch(
+      itemsProvider(_key).select((selected) => selected.isNotEmpty),
+    );
     final selectionActions = [
       IconButtonData(
         glyph: AppGlyphs.delete,
@@ -139,44 +189,7 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
             ),
         ],
         selectionActions: isSelecting ? selectionActions : const [],
-        body: NullStatusSwitcher(
-          isLoading: rulesState.isLoading,
-          isEmpty: rules.isEmpty,
-          isSearching: isSearching,
-          nullStatus: NullStatus(
-            label: appLocalizations.nullTip(appLocalizations.rule),
-            illustration: NullStatusIllustration.rules,
-          ),
-          child: Builder(
-            builder: (context) => isSearching
-                ? PrismListView(
-                    padding: _listPadding(context),
-                    itemBuilder: (_, index) =>
-                        _buildRuleItem(rules, index, selectedRules),
-                    itemExtent: ruleItemHeight,
-                    itemCount: rules.length,
-                  )
-                : PrismReorderableListView(
-                    padding: _listPadding(context),
-                    itemBuilder: (_, index) => ReorderDragStartListener(
-                      key: ObjectKey(rules[index]),
-                      index: index,
-                      child: _buildRuleItem(rules, index, selectedRules),
-                    ),
-                    proxyDecorator: (child, index, animation) =>
-                        commonProxyDecorator(
-                          _buildRuleItem(rules, index, selectedRules),
-                          index,
-                          animation,
-                        ),
-                    itemExtent: ruleItemHeight,
-                    itemCount: rules.length,
-                    onReorderItem: (oldIndex, newIndex) => ref
-                        .read(globalRulesProvider.notifier)
-                        .order(oldIndex, newIndex),
-                  ),
-          ),
-        ),
+        body: body!,
       ),
     );
   }
@@ -188,20 +201,25 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
     16 + context.bottomInset,
   );
 
-  Widget _buildRuleItem(List<Rule> rules, int index, Set<dynamic> selected) {
+  Widget _buildRuleItem(List<Rule> rules, int index) {
     final rule = rules[index];
     return ItemPositionProvider(
       key: ObjectKey(rule),
       position: ItemPosition.get(index, rules.length),
-      child: RuleItem(
-        isEditing: selected.isNotEmpty,
-        rule: rule,
-        isSelected: selected.contains(rule.id),
-        onSelected: () {
-          _handleSelected(rule.id);
-        },
-        onEdit: (Rule rule) {
-          _handleAddOrUpdate(rule);
+      child: Consumer(
+        builder: (_, ref, _) {
+          final (editing, checked) = ref.watch(
+            itemsProvider(_key).select(
+              (selected) => (selected.isNotEmpty, selected.contains(rule.id)),
+            ),
+          );
+          return RuleItem(
+            isEditing: editing,
+            rule: rule,
+            isSelected: checked,
+            onSelected: () => _handleSelected(rule.id),
+            onEdit: _handleAddOrUpdate,
+          );
         },
       ),
     );

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/tray.dart';
 import 'package:fl_clash/common/window.dart';
@@ -30,36 +29,28 @@ class _TrayManagerState extends ConsumerState<TrayManager> {
   void initState() {
     super.initState();
     _subscription = Tray.instance.events.listen(_handleTrayEvent);
-    ref.listenManual(trayStateProvider, (prev, next) {
-      if (prev != next) {
-        _requestUpdate();
-      }
-    });
+    ref.listenManual(trayStateProvider, (_, _) => _requestUpdate());
     ref.listenManual(loadedLocaleProvider, (prev, next) {
-      if (prev != null && prev != next) {
+      if (prev != null) {
         _requestUpdate();
       }
     });
+    if (trayPort?.listsGroups ?? false) {
+      ref.listenManual(trayDelaysProvider, (_, _) => _requestUpdate());
+    }
     ref.listenManual(systemBrightnessProvider, (prev, next) {
       if (prev != next) {
         _requestUpdate();
       }
     });
     if (system.isMacOS) {
-      ref.listenManual(trayDelaysProvider, (prev, next) {
-        if (!const DeepCollectionEquality().equals(prev, next)) {
-          _requestUpdate();
-        }
-      });
-      ref.listenManual(trayTitleStateProvider, (prev, next) {
-        if (prev != next) {
-          _reportFailure(
-            appTray?.updateTitle(
-              showTrayTitle: next.showTrayTitle,
-              traffic: next.traffic,
-            ),
-          );
-        }
+      ref.listenManual(trayTitleStateProvider, (_, next) {
+        _reportFailure(
+          appTray?.updateTitle(
+            showTrayTitle: next.showTrayTitle,
+            traffic: next.traffic,
+          ),
+        );
       });
     }
   }

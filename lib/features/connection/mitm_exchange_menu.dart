@@ -1,10 +1,11 @@
 import 'dart:convert';
+import 'package:fl_clash/core/core.dart';
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/mitm_body.dart';
 import 'package:fl_clash/common/mitm_export.dart';
-import 'package:fl_clash/common/mitm_module.dart';
+import 'package:fl_clash/common/mitm_module_file.dart';
 import 'package:fl_clash/features/mitm/module_editor.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/core.dart';
@@ -173,6 +174,7 @@ Future<MitmBody?> _body(WidgetRef ref, MitmExchange exchange, bool response) {
   }
   return ref
       .read(coreHandlerProvider)
+      .api
       .getMitmBody(exchange.id, response: response);
 }
 

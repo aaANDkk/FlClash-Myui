@@ -33,9 +33,11 @@ case $1 in
     cert=$3
     # The manager overwrites a pending update, so its CA is kept aside to be
     # taken out of the mounted copy.
-    work=/data/local/tmp/flclash-root
+    mkdir -p -m 700 /data/adb
+    work=/data/adb/.flclash-root.$$
     rm -rf "$work"
     mkdir -m 700 "$work"
+    trap 'rm -rf "$work"' EXIT
     stale=
     count=0
     for old in "$module"/cacert/* "$pending"/cacert/*; do

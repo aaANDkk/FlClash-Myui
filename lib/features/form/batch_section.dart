@@ -39,6 +39,7 @@ class BatchSection<T> extends StatelessWidget {
             maxLines: null,
             keyboardType: TextInputType.multiline,
             autocorrect: false,
+            enableIMEPersonalizedLearning: false,
             onChanged: onChanged,
             decoration: InputDecoration.collapsed(
               border: const NoInputBorder(),

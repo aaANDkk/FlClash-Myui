@@ -138,17 +138,23 @@ void main() {
   group('WindowHeaderBar on Windows', () {
     late ValueNotifier<WindowCaptionState> caption;
     late List<String> events;
+    late List<double> captionWidths;
 
     setUp(() {
       caption = ValueNotifier(const WindowCaptionState());
       events = [];
+      captionWidths = [];
     });
 
     tearDown(() {
       caption.dispose();
     });
 
-    Future<void> pumpBar(WidgetTester tester, {double? width}) async {
+    Future<void> pumpBar(
+      WidgetTester tester, {
+      double? width,
+      Widget? actions,
+    }) async {
       if (width != null) {
         tester.view.physicalSize = Size(width, 600);
         tester.view.devicePixelRatio = 1;
@@ -174,14 +180,17 @@ void main() {
               WindowHeaderBar(
                 height: _windowsHeaderHeight,
                 onDragStart: () => events.add('drag'),
+                onActionsWidthChanged: captionWidths.add,
                 onDoubleTap: () => events.add('maximize'),
-                actions: WindowHeaderActions(
-                  state: caption,
-                  onPin: () => events.add('pin'),
-                  onMinimize: () => events.add('minimize'),
-                  onMaximize: () => events.add('maximize'),
-                  onClose: () => events.add('close'),
-                ),
+                actions:
+                    actions ??
+                    WindowHeaderActions(
+                      state: caption,
+                      onPin: () => events.add('pin'),
+                      onMinimize: () => events.add('minimize'),
+                      onMaximize: () => events.add('maximize'),
+                      onClose: () => events.add('close'),
+                    ),
               ),
             ],
           ),
@@ -230,6 +239,24 @@ void main() {
         reason: 'the buttons spill over the page below the bar',
       );
       expect(actions.right, bar.right);
+    });
+
+    testWidgets('the caption buttons report each width they take once', (
+      tester,
+    ) async {
+      await pumpBar(tester, width: 900);
+
+      final actions = tester.getRect(find.byType(WindowHeaderActions));
+      expect(actions.right, barRect(tester).right);
+      expect(captionWidths, [actions.width]);
+
+      await pumpBar(tester, width: 700);
+      expect(captionWidths, [actions.width]);
+
+      final wider = SizedBox(width: actions.width + 46);
+      await pumpBar(tester, width: 700, actions: wider);
+      await pumpBar(tester, width: 900, actions: wider);
+      expect(captionWidths, [actions.width, actions.width + 46]);
     });
 
     testWidgets('every caption button is drawn inside the bar', (tester) async {

@@ -59,6 +59,43 @@ void main() {
     expect(received, isEmpty);
   });
 
+  test(
+    'an install-config link with a share link delivers it for confirmation',
+    () async {
+      await listen();
+      const share = 'ss://YWVzLTI1Ni1nY206cGFzcw@1.2.3.4:8388#node';
+
+      await emit(
+        'clash://install-config?url=${Uri.encodeQueryComponent(share)}',
+      );
+      await emit(
+        'flclash://install-config?url=${Uri.encodeQueryComponent('vless://uuid@example.com:443#v')}',
+      );
+
+      expect(received, [share, 'vless://uuid@example.com:443#v']);
+    },
+  );
+
+  test(
+    'an install-config link with a non-http or control-char url is ignored',
+    () async {
+      await listen();
+
+      await emit('flclash://install-config?url=file:///etc/passwd');
+      await emit(
+        'flclash://install-config?url=https://example.com/a.yaml%0Aevil',
+      );
+      await emit(
+        'flclash://install-config?url=${Uri.encodeQueryComponent('ss://abc@1.2.3.4:443\x07#bad')}',
+      );
+      await emit(
+        'flclash://install-config?url=${Uri.encodeQueryComponent('vless://a@b:443#\u202Ertl')}',
+      );
+
+      expect(received, isEmpty);
+    },
+  );
+
   test('a link for another host is ignored', () async {
     await listen();
 
@@ -177,6 +214,12 @@ void main() {
           'vmess://eyJhZGQiOiIxLjIuMy40In0=',
         ]),
         'vmess://eyJhZGQiOiIxLjIuMy40In0=',
+      );
+      expect(
+        profileUrlFromQrCodes([
+          'clash://install-config?url=${Uri.encodeQueryComponent('ss://abc@1.2.3.4:443#n')}',
+        ]),
+        'ss://abc@1.2.3.4:443#n',
       );
     });
 

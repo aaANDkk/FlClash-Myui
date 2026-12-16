@@ -18,7 +18,7 @@ const _changesKept = 8192;
 
 enum ConnectionChangeKind { opened, changed, closed, removed }
 
-typedef ConnectionChange = ({ConnectionChangeKind kind, String id});
+typedef ConnectionChange = ({ConnectionChangeKind kind, int id});
 
 class _Entry {
   /// Traffic as of the last write here; the log's arrays hold the latest.
@@ -27,27 +27,36 @@ class _Entry {
 
   final int seq;
 
+  _Entry? prev;
+  _Entry? next;
+  _Entry? activePrev;
+  _Entry? activeNext;
+
   _Entry(this.info, this.slot, this.seq);
 }
 
 class _Entries {
-  final byId = <String, _Entry>{};
-  final closedOrder = Queue<String>();
+  final byId = <int, _Entry>{};
+  final closedOrder = Queue<int>();
+  _Entry? tail;
+  _Entry? activeTail;
 
   /// Never before the latest start held.
   DateTime? latestStart;
 
   /// As each was last held, oldest first.
-  final trimmed = <String, TrackerInfo>{};
+  final trimmed = <int, TrackerInfo>{};
 
   var upload = Int64List(0);
   var download = Int64List(0);
   var uploadSpeed = Int64List(0);
   var downloadSpeed = Int64List(0);
+  var rankSpeed = Float64List(0);
   var open = Uint8List(0);
   var generations = Int32List(0);
   var listedIn = Int32List(0);
   var polls = 0;
+  var samples = TrackerSamples.empty;
   final bySlot = <_Entry?>[];
   final freeSlots = <int>[];
   var slots = 0;
@@ -59,7 +68,7 @@ class _Entries {
 
   var changesFrom = 0;
   var changeCount = 0;
-  ({int dnsQueryId, int changeCount, List<String> ids})? resolved;
+  ({int dnsQueryId, int changeCount, List<int> ids})? resolved;
 }
 
 /// The connections of this run in the order they opened: every open one, and
@@ -83,30 +92,69 @@ class ConnectionLog {
 
   int get length => _entries.byId.length;
 
+  /// Active connections newest-first without materializing [list].
+  ({List<TrackerInfo> active, int tcpCount, int udpCount}) activeSnapshot() {
+    final out = <TrackerInfo>[];
+    var tcp = 0;
+    for (
+      var entry = _entries.activeTail;
+      entry != null;
+      entry = entry.activePrev
+    ) {
+      final info = _infoOf(entry);
+      out.add(info);
+      if (info.metadata.network.toLowerCase() == 'tcp') {
+        tcp++;
+      }
+    }
+    return (active: out, tcpCount: tcp, udpCount: out.length - tcp);
+  }
+
+  List<TrackerInfo> recentReversed(int limit) {
+    if (limit <= 0 || _entries.tail == null) return const [];
+    final out = <TrackerInfo>[];
+    for (
+      var entry = _entries.tail;
+      entry != null && out.length < limit;
+      entry = entry.prev
+    ) {
+      out.add(_infoOf(entry));
+    }
+    return out;
+  }
+
   /// A poll's slots hold only within one lineage.
   Object get lineage => _entries;
-
-  /// A slot freed and taken again holds another connection.
-  Int32List get slotGenerations =>
-      Int32List.sublistView(_entries.generations, 0, _entries.slots).sublist(0);
 
   int get activeCount => _entries.byId.length - _entries.closedOrder.length;
 
   int get failedCount => _entries.failed;
 
-  TrackerInfo? operator [](String id) {
+  TrackerInfo? operator [](int id) {
     final entry = _entries.byId[id];
     return entry == null ? null : _infoOf(entry);
   }
 
+  int? totalOf(int id) {
+    final slot = _entries.byId[id]?.slot;
+    return slot == null
+        ? null
+        : _entries.upload[slot] + _entries.download[slot];
+  }
+
+  double rankSpeedOf(int id) {
+    final slot = _entries.byId[id]?.slot;
+    return slot == null ? 0 : _entries.rankSpeed[slot];
+  }
+
   /// [id] as held, or as last held if the log has since trimmed it.
-  TrackerInfo? lastOf(String id) => this[id] ?? _entries.trimmed[id];
+  TrackerInfo? lastOf(int id) => this[id] ?? _entries.trimmed[id];
 
   /// When every connection the log no longer knows had closed by.
   DateTime? get forgottenBy => _entries.trimmed.values.firstOrNull?.closedAt;
 
   /// The connections DNS query [dnsQueryId] resolved for, newest first.
-  List<String> resolvedBy(int dnsQueryId) {
+  List<int> resolvedBy(int dnsQueryId) {
     final entries = _entries;
     final last = entries.resolved;
     if (last != null &&
@@ -114,7 +162,7 @@ class ConnectionLog {
         last.changeCount == entries.changeCount) {
       return last.ids;
     }
-    final found = List<String>.unmodifiable(
+    final found = List<int>.unmodifiable(
       [
         for (final entry in entries.byId.values)
           if (entry.info.dnsQueries.contains(dnsQueryId)) entry.info.id,
@@ -123,7 +171,7 @@ class ConnectionLog {
     final ids =
         last != null &&
             last.dnsQueryId == dnsQueryId &&
-            const ListEquality<String>().equals(last.ids, found)
+            const ListEquality<int>().equals(last.ids, found)
         ? last.ids
         : found;
     entries.resolved = (
@@ -135,7 +183,7 @@ class ConnectionLog {
   }
 
   /// Orders connections that opened at the same instant.
-  int? seqOf(String id) => _entries.byId[id]?.seq;
+  int? seqOf(int id) => _entries.byId[id]?.seq;
 
   /// What changed after [revision] other than traffic, oldest first, or null
   /// when the changes no longer reach that far back.
@@ -174,7 +222,7 @@ class ConnectionLog {
   ConnectionLog _next() =>
       ConnectionLog._(closedCapacity, _entries, revision + 1);
 
-  void _record(ConnectionChangeKind kind, String id) {
+  void _record(ConnectionChangeKind kind, int id) {
     _entries.changeCount++;
     final changes = _entries.changes;
     changes.add((revision + 1, (kind: kind, id: id)));
@@ -217,7 +265,7 @@ class ConnectionLog {
     return true;
   }
 
-  ConnectionLog updateTraffic(Map<String, RequestTraffic> traffic) {
+  ConnectionLog updateTraffic(Map<int, RequestTraffic> traffic) {
     final entries = _entries;
     var changed = false;
     traffic.forEach((id, traffic) {
@@ -234,10 +282,14 @@ class ConnectionLog {
     return changed ? _next() : this;
   }
 
-  ConnectionLog close(Iterable<String> ids, DateTime at) {
+  ConnectionLog close(
+    Iterable<int> ids,
+    DateTime at, {
+    Map<int, ConnectionEnd> ends = const {},
+  }) {
     var changed = false;
     for (final id in ids) {
-      changed = _close(id, at) || changed;
+      changed = _close(id, at, ends[id]) || changed;
     }
     if (!changed) {
       return this;
@@ -251,56 +303,24 @@ class ConnectionLog {
       if (entry.info.isActive) entry.info.id,
   ], at);
 
-  /// [requestedAt] is when [open] was asked for: a connection opened after
-  /// it is missing from the snapshot however late the answer comes.
-  ConnectionLog sync(List<TrackerInfo> open, DateTime requestedAt) {
+  /// The open connections read at [readAt], with the hashes of their details
+  /// as they opened; only those new since the last poll, or whose details
+  /// moved, are taken in full.
+  ConnectionLog poll(
+    List<TrackerInfo> open,
+    Int64List details,
+    DateTime readAt,
+  ) {
     final entries = _entries;
     final byId = entries.byId;
     final placed = byId.length;
-    final trimmed = entries.trimmed;
-    final listed = <String>{};
-    var changed = false;
-    var late = false;
-    for (final trackerInfo in open) {
-      listed.add(trackerInfo.id);
-      final entry = byId[trackerInfo.id];
-      if (entry == null) {
-        if (trimmed.containsKey(trackerInfo.id)) {
-          continue;
-        }
-        late = _appendWasLate(trackerInfo) || late;
-        changed = true;
-      } else if (entry.info.isActive) {
-        changed = _takeSnapshot(entry, trackerInfo) || changed;
-      }
-    }
-    final settled = requestedAt.subtract(_openingGrace);
-    final gone = [
-      for (final entry in byId.values)
-        if (entry.info.isActive &&
-            !listed.contains(entry.info.id) &&
-            entry.info.start.isBefore(settled))
-          entry.info.id,
-    ];
-    for (final id in gone) {
-      changed = _close(id, requestedAt) || changed;
-    }
-    if (!changed) {
-      return this;
-    }
-    if (late) {
-      _placeLate(placed);
-    }
-    _trim();
-    return _next();
-  }
-
-  /// Like [sync], from what changed since the poll [poll] was taken after;
-  /// the slots it learns are written back into its samples for the next.
-  ConnectionLog poll(ConnectionPoll poll, DateTime requestedAt) {
-    final entries = _entries;
-    final byId = entries.byId;
-    final placed = byId.length;
+    final poll = pollTrackerInfos(
+      open,
+      entries.samples,
+      readAt,
+      generations: Int32List.sublistView(entries.generations, 0, entries.slots),
+      details: details,
+    );
     final samples = poll.samples;
     var changed = false;
     var late = false;
@@ -325,7 +345,6 @@ class ConnectionLog {
     for (var index = 0; index < samples.length; index++) {
       final slot = samples.slots[index];
       if (slot >= 0 &&
-          entries.generations[slot] == samples.generations[index] &&
           entries.open[slot] == 1 &&
           entries.listedIn[slot] != stamp) {
         entries.listedIn[slot] = stamp;
@@ -334,7 +353,7 @@ class ConnectionLog {
       }
     }
     if (listedOpen < activeCount) {
-      final settled = requestedAt.subtract(_openingGrace);
+      final settled = readAt.subtract(_openingGrace);
       final gone = [
         for (var slot = 0; slot < entries.slots; slot++)
           if (entries.open[slot] == 1 && entries.listedIn[slot] != stamp)
@@ -343,9 +362,10 @@ class ConnectionLog {
               entry,
       ]..sort(_inLogOrder);
       for (final entry in gone) {
-        changed = _close(entry.info.id, requestedAt) || changed;
+        changed = _close(entry.info.id, readAt) || changed;
       }
     }
+    entries.samples = samples;
     if (!changed) {
       return this;
     }
@@ -367,24 +387,25 @@ class ConnectionLog {
     final download = samples.downloadAt(index);
     final uploadSpeed = samples.uploadSpeedAt(index);
     final downloadSpeed = samples.downloadSpeedAt(index);
+    final rankSpeed = samples.rankSpeeds[index];
     if (entries.upload[slot] == upload &&
         entries.download[slot] == download &&
         entries.uploadSpeed[slot] == uploadSpeed &&
-        entries.downloadSpeed[slot] == downloadSpeed) {
+        entries.downloadSpeed[slot] == downloadSpeed &&
+        entries.rankSpeed[slot] == rankSpeed) {
       return false;
     }
     entries.upload[slot] = upload;
     entries.download[slot] = download;
     entries.uploadSpeed[slot] = uploadSpeed;
     entries.downloadSpeed[slot] = downloadSpeed;
+    entries.rankSpeed[slot] = rankSpeed;
     return true;
   }
 
   bool _takeSnapshot(_Entry entry, TrackerInfo snapshot) {
     final entries = _entries;
     final slot = entry.slot;
-    final ranked =
-        snapshot.uploadSpeed != null || snapshot.downloadSpeed != null;
     var moved = false;
     if (entries.upload[slot] != snapshot.upload ||
         entries.download[slot] != snapshot.download) {
@@ -392,15 +413,13 @@ class ConnectionLog {
       entries.download[slot] = snapshot.download;
       moved = true;
     }
-    if (ranked) {
-      final uploadSpeed = snapshot.uploadSpeed ?? _noSpeed;
-      final downloadSpeed = snapshot.downloadSpeed ?? _noSpeed;
-      if (entries.uploadSpeed[slot] != uploadSpeed ||
-          entries.downloadSpeed[slot] != downloadSpeed) {
-        entries.uploadSpeed[slot] = uploadSpeed;
-        entries.downloadSpeed[slot] = downloadSpeed;
-        moved = true;
-      }
+    final uploadSpeed = snapshot.uploadSpeed ?? _noSpeed;
+    final downloadSpeed = snapshot.downloadSpeed ?? _noSpeed;
+    if (entries.uploadSpeed[slot] != uploadSpeed ||
+        entries.downloadSpeed[slot] != downloadSpeed) {
+      entries.uploadSpeed[slot] = uploadSpeed;
+      entries.downloadSpeed[slot] = downloadSpeed;
+      moved = true;
     }
     final known = _infoOf(entry);
     final next = _keepingKnown(snapshot, known);
@@ -412,36 +431,75 @@ class ConnectionLog {
     return true;
   }
 
-  /// An unranked snapshot keeps the last speeds, and one without DNS queries,
-  /// as a dev Core's always is, keeps those its opening event named.
-  static TrackerInfo _keepingKnown(TrackerInfo next, TrackerInfo known) {
-    final ranked = next.uploadSpeed != null || next.downloadSpeed != null;
-    final keepsQueries = next.dnsQueries.isEmpty && known.dnsQueries.isNotEmpty;
-    if (ranked && !keepsQueries) {
-      return next;
-    }
-    return next.copyWith(
-      uploadSpeed: ranked ? next.uploadSpeed : known.uploadSpeed,
-      downloadSpeed: ranked ? next.downloadSpeed : known.downloadSpeed,
-      dnsQueries: keepsQueries ? known.dnsQueries : next.dnsQueries,
-    );
-  }
+  /// A poll without DNS queries, as a dev Core's always is, keeps those its
+  /// opening event named.
+  static TrackerInfo _keepingKnown(TrackerInfo next, TrackerInfo known) =>
+      next.dnsQueries.isEmpty && known.dnsQueries.isNotEmpty
+      ? next.copyWith(dnsQueries: known.dnsQueries)
+      : next;
 
-  bool _close(String id, DateTime at) {
+  bool _close(int id, DateTime at, [ConnectionEnd? end]) {
     final entry = _entries.byId[id];
     if (entry == null || !entry.info.isActive) {
       return false;
     }
+    final info = _infoOf(entry);
     _replace(
       entry,
-      _infoOf(
-        entry,
-      ).copyWith(closedAt: at, uploadSpeed: null, downloadSpeed: null),
+      info.copyWith(
+        closedAt: at,
+        end: end ?? info.end,
+        uploadSpeed: null,
+        downloadSpeed: null,
+      ),
     );
     _entries.closedOrder.add(id);
     _entries.open[entry.slot] = 0;
+    _unlinkActive(entry);
     _record(ConnectionChangeKind.closed, id);
     return true;
+  }
+
+  void _linkAll(_Entry entry) {
+    final prev = _entries.tail;
+    entry.prev = prev;
+    entry.next = null;
+    prev?.next = entry;
+    _entries.tail = entry;
+  }
+
+  void _unlinkAll(_Entry entry) {
+    final prev = entry.prev;
+    final next = entry.next;
+    prev?.next = next;
+    if (next == null) {
+      _entries.tail = prev;
+    } else {
+      next.prev = prev;
+    }
+    entry.prev = null;
+    entry.next = null;
+  }
+
+  void _linkActive(_Entry entry) {
+    final prev = _entries.activeTail;
+    entry.activePrev = prev;
+    entry.activeNext = null;
+    prev?.activeNext = entry;
+    _entries.activeTail = entry;
+  }
+
+  void _unlinkActive(_Entry entry) {
+    final prev = entry.activePrev;
+    final next = entry.activeNext;
+    prev?.activeNext = next;
+    if (next == null) {
+      _entries.activeTail = prev;
+    } else {
+      next.activePrev = prev;
+    }
+    entry.activePrev = null;
+    entry.activeNext = null;
   }
 
   void _replace(_Entry entry, TrackerInfo info) {
@@ -471,6 +529,7 @@ class ConnectionLog {
     while (closedOrder.length > closedCapacity) {
       final id = closedOrder.removeFirst();
       final entry = entries.byId.remove(id)!;
+      _unlinkAll(entry);
       trimmed[id] = _infoOf(entry);
       if (trimmed.length > closedCapacity) {
         trimmed.remove(trimmed.keys.first);
@@ -506,6 +565,7 @@ class ConnectionLog {
       entries.download = grown(entries.download);
       entries.uploadSpeed = grown(entries.uploadSpeed);
       entries.downloadSpeed = grown(entries.downloadSpeed);
+      entries.rankSpeed = Float64List(capacity)..setAll(0, entries.rankSpeed);
       entries.open = Uint8List(capacity)..setAll(0, entries.open);
       entries.generations = Int32List(capacity)..setAll(0, entries.generations);
       entries.listedIn = Int32List(capacity)..setAll(0, entries.listedIn);
@@ -520,6 +580,11 @@ class ConnectionLog {
     entries.byId[trackerInfo.id] = entry;
     entries.bySlot[entry.slot] = entry;
     entries.open[entry.slot] = trackerInfo.isActive ? 1 : 0;
+    _linkAll(entry);
+    if (trackerInfo.isActive) {
+      _linkActive(entry);
+    }
+    entries.rankSpeed[entry.slot] = 0;
     _writeTraffic(entry.slot, trackerInfo);
     if (trackerInfo.failure != null) {
       entries.failed++;
@@ -537,7 +602,8 @@ class ConnectionLog {
   }
 
   void _placeLate(int placed) {
-    final byId = _entries.byId;
+    final entries = _entries;
+    final byId = entries.byId;
     final all = byId.values.toList(growable: false);
     int byStart(_Entry a, _Entry b) => a.info.start.compareTo(b.info.start);
     final appended = all.sublist(placed);
@@ -549,11 +615,28 @@ class ConnectionLog {
     }
     final moved = [...all.sublist(from, placed), ...appended];
     mergeSort(moved, compare: byStart);
-    for (final entry in all.skip(from)) {
+    _Entry? firstMovedActive;
+    for (var i = from; i < all.length; i++) {
+      final entry = all[i];
+      if (firstMovedActive == null && entries.open[entry.slot] == 1) {
+        firstMovedActive = entry;
+      }
       byId.remove(entry.info.id);
+    }
+    final keptTail = from > 0 ? all[from - 1] : null;
+    keptTail?.next = null;
+    entries.tail = keptTail;
+    if (firstMovedActive != null) {
+      final keptActiveTail = firstMovedActive.activePrev;
+      keptActiveTail?.activeNext = null;
+      entries.activeTail = keptActiveTail;
     }
     for (final entry in moved) {
       byId[entry.info.id] = entry;
+      _linkAll(entry);
+      if (entries.open[entry.slot] == 1) {
+        _linkActive(entry);
+      }
     }
   }
 

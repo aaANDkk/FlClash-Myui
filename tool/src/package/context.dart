@@ -11,7 +11,6 @@ class PackageContext {
     required this.root,
     required this.os,
     required this.arch,
-    required this.line,
     required this.version,
     required this.channel,
     required this.commit,
@@ -23,7 +22,6 @@ class PackageContext {
   final String root;
   final ReleaseOs os;
   final ReleaseArch arch;
-  final ReleaseLine line;
   final String version;
   final String channel;
   final String commit;

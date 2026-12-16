@@ -58,6 +58,23 @@ class ClashProvidersDao extends DatabaseAccessor<Database>
     );
   }
 
+  Future<ClashProvider?> refresh(ClashProvider source, RuleSetInfo info) async {
+    final update = clashProviders.update()
+      ..where(
+        (t) =>
+            _isRuleProvider(t) &
+            t.id.equals(source.id) &
+            t.url.equals(source.url),
+      );
+    final rows = await update.writeReturning(
+      ClashProvidersCompanion(
+        behavior: Value(info.behavior),
+        format: Value(info.format),
+      ),
+    );
+    return rows.singleOrNull?.toClashProvider();
+  }
+
   Future<void> putAll(Iterable<ClashProvidersCompanion> items) async {
     await batch((b) {
       b.insertAllOnConflictUpdate(clashProviders, items);

@@ -1,18 +1,14 @@
-import 'dart:ffi';
 import 'dart:io';
 
-import 'package:ffi/ffi.dart';
-import 'package:fl_clash/common/boot_record.dart';
-import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/common/system_dns.dart';
-import 'package:fl_clash/core/desktop/helper_client.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/plugins/app.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' show dirname, join;
-import 'package:prism_ui/banner.dart';
 import 'package:rust_api/rust_api.dart' as rust_api;
+
+export 'package:fl_clash/core/desktop/privilege.dart' show Windows;
 
 typedef ProcessRunner =
     Future<ProcessResult> Function(String executable, List<String> arguments);
@@ -21,7 +17,6 @@ class System {
   static System? _instance;
   bool _isTV = false;
 
-  @visibleForTesting
   ProcessRunner runProcess = Process.run;
 
   System._internal();
@@ -45,73 +40,15 @@ class System {
 
   /// The OS major version: the API level on Android, the macOS major
   /// version, 10 on Windows 10 and 11 alike, and 0 elsewhere.
-  Future<int> init() async {
+  Future<int> init(
+    Future<({int sdkInt, bool isTelevision})> Function() androidDevice,
+  ) async {
     if (isAndroid) {
-      final info = await app!.getDeviceInfo();
+      final info = await androidDevice();
       _isTV = info.isTelevision;
       return info.sdkInt;
     }
     return rust_api.osMajorVersion();
-  }
-
-  Future<AppExitInfo?> lastExitInfo() async {
-    if (!isAndroid) return null;
-    return app?.getLastExitInfo();
-  }
-
-  /// [corePath] is handed to `Process.run` as an argv entry, so it must stay
-  /// verbatim. Shell-quoting or escaping it here reaches `stat` as part of the
-  /// file name and turns every path containing a space into a miss.
-  @visibleForTesting
-  static List<String> statArguments(String corePath, {required bool isMacOS}) {
-    return isMacOS
-        ? ['-f', '%Su:%Sg %Sp', corePath]
-        : ['-c', '%U:%G %A', corePath];
-  }
-
-  /// Execute for others fails it, so an older `+sx` Core is re-authorized.
-  @visibleForTesting
-  static bool isPrivilegedStatOutput(
-    String output, {
-    required String ownerPrefix,
-  }) {
-    final trimmed = output.trim();
-    if (!trimmed.startsWith(ownerPrefix)) {
-      return false;
-    }
-    final mode = trimmed.split(RegExp(r'\s+')).last;
-    return mode.length >= 10 &&
-        mode[3] == 's' &&
-        mode[9] != 'x' &&
-        mode[9] != 't';
-  }
-
-  @visibleForTesting
-  static String macOSElevationShell(String corePath) {
-    final path = _shellEscape(corePath);
-    return 'chown root:admin $path && chmod 4750 $path';
-  }
-
-  @visibleForTesting
-  static String linuxElevationShell(String corePath) {
-    final path = _shellEscape(corePath);
-    return 'group=\$(id -g "\${PKEXEC_UID:-\$SUDO_UID}") && '
-        'chown "root:\$group" $path && '
-        'chmod 4750 $path';
-  }
-
-  Future<bool> _isInAdminGroup() async {
-    try {
-      final result = await runProcess('id', ['-Gn']);
-      return result.exitCode == 0 &&
-          result.stdout
-              .toString()
-              .trim()
-              .split(RegExp(r'\s+'))
-              .contains('admin');
-    } on ProcessException {
-      return false;
-    }
   }
 
   /// A read-only nosuid mount at a path that changes every run: no elevation sticks.
@@ -123,31 +60,24 @@ class System {
   bool get hasHelperService =>
       isWindows || (isLinux && !isAppImage && _hasSystemd);
 
-  Future<bool> checkIsAdmin() async {
-    if (hasHelperService) {
-      return await helperClient.readiness() == HelperReadiness.ready;
+  /// `SERVICE_DISABLED`, the service start type no start request can override.
+  static const _serviceDisabled = 4;
+
+  /// Says nothing of whether it runs; a registration this account cannot
+  /// read, or one the SCM has marked for deletion, counts as none.
+  bool get helperServiceInstalled {
+    if (Platform.isLinux) {
+      return File(helperUnitPath).existsSync();
     }
-    if (system.isMacOS) {
-      final result = await runProcess(
-        'stat',
-        statArguments(appPath.corePath, isMacOS: true),
-      );
-      return isPrivilegedStatOutput(
-        result.stdout.toString(),
-        ownerPrefix: 'root:admin',
-      );
+    if (Platform.isWindows) {
+      int? read(String value) =>
+          rust_api.readLocalMachineDword(key: helperServiceKey, value: value);
+      final start = read('Start');
+      return start != null &&
+          start != _serviceDisabled &&
+          read('DeleteFlag') != 1;
     }
-    if (system.isLinux) {
-      final result = await runProcess(
-        'stat',
-        statArguments(appPath.corePath, isMacOS: false),
-      );
-      return isPrivilegedStatOutput(
-        result.stdout.toString(),
-        ownerPrefix: 'root:',
-      );
-    }
-    return true;
+    return false;
   }
 
   static const _inheritedAclPermissions =
@@ -191,67 +121,6 @@ class System {
     }
   }
 
-  static String _shellEscape(String value) {
-    return "'${value.replaceAll("'", "'\\''")}'";
-  }
-
-  Future<AuthorizeCode> authorizeCore() async {
-    if (system.isAndroid) {
-      return AuthorizeCode.error;
-    }
-    if (system.isWindows) {
-      return await windows?.registerService() ?? AuthorizeCode.error;
-    }
-    if (hasHelperService) {
-      return await linux?.registerService() ?? AuthorizeCode.error;
-    }
-    if (isAppImage) {
-      commonPrint.log(
-        'TUN cannot be authorized inside an AppImage: '
-        'the bundled Core is on a read-only nosuid mount',
-        logLevel: LogLevel.error,
-      );
-      return AuthorizeCode.error;
-    }
-    final isAdmin = await checkIsAdmin();
-    if (isAdmin) {
-      return AuthorizeCode.none;
-    }
-
-    if (system.isMacOS) {
-      if (!await _isInAdminGroup()) {
-        commonPrint.log(
-          'TUN needs an administrator account: only the admin group may run '
-          'the elevated Core',
-          logLevel: LogLevel.error,
-        );
-        return AuthorizeCode.error;
-      }
-      final shell = macOSElevationShell(appPath.corePath);
-      final arguments = [
-        '-e',
-        'do shell script "$shell" with administrator privileges',
-      ];
-      final result = await runProcess('osascript', arguments);
-      if (result.exitCode != 0) {
-        return AuthorizeCode.error;
-      }
-      return AuthorizeCode.success;
-    } else if (system.isLinux) {
-      final elevated = await linuxElevation.elevate([
-        '/bin/sh',
-        '-c',
-        linuxElevationShell(appPath.corePath),
-      ]);
-      return elevated ? AuthorizeCode.success : AuthorizeCode.error;
-    }
-    return AuthorizeCode.error;
-  }
-
-  Future<void> back() async {
-    await app?.moveTaskToBack();
-  }
-
   Future<void> exit() async {
     if (system.isAndroid) {
       await SystemNavigator.pop();
@@ -260,393 +129,6 @@ class System {
 }
 
 final system = System();
-
-class Windows {
-  static Windows? _instance;
-  static const _swHide = 0;
-  static const _swShowNormal = 1;
-  late DynamicLibrary _shell32;
-
-  Windows._internal() {
-    _shell32 = DynamicLibrary.open('shell32.dll');
-  }
-
-  factory Windows() {
-    _instance ??= Windows._internal();
-    return _instance!;
-  }
-
-  bool runas(String command, String arguments, {bool showWindow = true}) {
-    final commandPtr = command.toNativeUtf16();
-    final argumentsPtr = arguments.toNativeUtf16();
-    final operationPtr = 'runas'.toNativeUtf16();
-
-    final shellExecute = _shell32
-        .lookupFunction<
-          Int32 Function(
-            Pointer<Utf16> hwnd,
-            Pointer<Utf16> lpOperation,
-            Pointer<Utf16> lpFile,
-            Pointer<Utf16> lpParameters,
-            Pointer<Utf16> lpDirectory,
-            Int32 nShowCmd,
-          ),
-          int Function(
-            Pointer<Utf16> hwnd,
-            Pointer<Utf16> lpOperation,
-            Pointer<Utf16> lpFile,
-            Pointer<Utf16> lpParameters,
-            Pointer<Utf16> lpDirectory,
-            int nShowCmd,
-          )
-        >('ShellExecuteW');
-
-    final result = shellExecute(
-      nullptr,
-      operationPtr,
-      commandPtr,
-      argumentsPtr,
-      nullptr,
-      showWindow ? _swShowNormal : _swHide,
-    );
-
-    calloc.free(commandPtr);
-    calloc.free(argumentsPtr);
-    calloc.free(operationPtr);
-
-    commonPrint.log(
-      'windows runas: $command $arguments resultCode:$result',
-      logLevel: LogLevel.warning,
-    );
-
-    if (result <= 32) {
-      return false;
-    }
-    return true;
-  }
-
-  bool get isUserAnAdmin {
-    final isUserAnAdmin = _shell32
-        .lookupFunction<Int32 Function(), int Function()>('IsUserAnAdmin');
-    return isUserAnAdmin() != 0;
-  }
-
-  static String _escapeXml(String value) {
-    return value
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&apos;');
-  }
-
-  /// Builds the Windows Task Scheduler XML for logon autostart with
-  /// `HighestAvailable` privileges, matching Bettbox's task configuration.
-  @visibleForTesting
-  static String buildAutostartTaskXml({
-    required String taskName,
-    required String executablePath,
-    required String workingDirectory,
-  }) {
-    final escapedTaskName = _escapeXml(taskName);
-    final escapedExecutablePath = _escapeXml(executablePath);
-    final escapedWorkingDirectory = _escapeXml(workingDirectory);
-    return '''<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo>
-    <Description>Launch $escapedTaskName automatically at logon</Description>
-    <URI>\\$escapedTaskName</URI>
-  </RegistrationInfo>
-  <Principals>
-    <Principal id="Author">
-      <LogonType>InteractiveToken</LogonType>
-      <RunLevel>HighestAvailable</RunLevel>
-    </Principal>
-  </Principals>
-  <Triggers>
-    <LogonTrigger>
-      <Enabled>true</Enabled>
-    </LogonTrigger>
-  </Triggers>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <AllowHardTerminate>false</AllowHardTerminate>
-    <StartWhenAvailable>true</StartWhenAvailable>
-    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
-    <IdleSettings>
-      <StopOnIdleEnd>false</StopOnIdleEnd>
-      <RestartOnIdle>false</RestartOnIdle>
-    </IdleSettings>
-    <AllowStartOnDemand>true</AllowStartOnDemand>
-    <Enabled>true</Enabled>
-    <Hidden>false</Hidden>
-    <RunOnlyIfIdle>false</RunOnlyIfIdle>
-    <WakeToRun>false</WakeToRun>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>6</Priority>
-  </Settings>
-  <Actions Context="Author">
-    <Exec>
-      <Command>"$escapedExecutablePath"</Command>
-      <WorkingDirectory>$escapedWorkingDirectory</WorkingDirectory>
-    </Exec>
-  </Actions>
-</Task>''';
-  }
-
-  Future<bool> hasTask(String taskName) async {
-    try {
-      final result = await system.runProcess('schtasks', [
-        '/Query',
-        '/TN',
-        taskName,
-      ]);
-      return result.exitCode == 0;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<bool> _waitForTaskState(
-    String taskName, {
-    required bool expected,
-    Duration timeout = const Duration(seconds: 4),
-  }) async {
-    const interval = Duration(milliseconds: 150);
-    final stopwatch = Stopwatch()..start();
-    while (true) {
-      if (await hasTask(taskName) == expected) {
-        return true;
-      }
-      final remaining = timeout - stopwatch.elapsed;
-      if (remaining <= Duration.zero) {
-        return false;
-      }
-      await Future.delayed(remaining < interval ? remaining : interval);
-    }
-  }
-
-  Future<bool> registerTask(String taskName) async {
-    final executablePath = Platform.resolvedExecutable;
-    final workingDirectory = dirname(executablePath);
-    final taskXml = buildAutostartTaskXml(
-      taskName: taskName,
-      executablePath: executablePath,
-      workingDirectory: workingDirectory,
-    );
-    final taskFile = File(
-      join(await appPath.tempPath, 'flclash_autostart_task.xml'),
-    );
-    await taskFile.create(recursive: true);
-    await taskFile.writeAsBytes(taskXml.encodeUtf16LeWithBom, flush: true);
-    try {
-      if (isUserAnAdmin) {
-        try {
-          final result = await system.runProcess('schtasks', [
-            '/Create',
-            '/TN',
-            taskName,
-            '/XML',
-            taskFile.path,
-            '/F',
-          ]);
-          if (result.exitCode == 0) {
-            return true;
-          }
-          commonPrint.log(
-            'schtasks /Create failed (${result.exitCode}): ${result.stderr}',
-            logLevel: LogLevel.warning,
-          );
-        } catch (error) {
-          commonPrint.log(
-            'schtasks /Create error: ${compactError(error)}',
-            logLevel: LogLevel.warning,
-          );
-        }
-      }
-      final launched = runas(
-        'schtasks',
-        '/Create /TN "$taskName" /XML "${taskFile.path}" /F',
-        showWindow: false,
-      );
-      if (!launched) {
-        return false;
-      }
-      return await _waitForTaskState(taskName, expected: true);
-    } finally {
-      try {
-        if (await taskFile.exists()) {
-          await taskFile.delete();
-        }
-      } catch (_) {}
-    }
-  }
-
-  Future<bool> unregisterTask(String taskName) async {
-    if (isUserAnAdmin) {
-      try {
-        final result = await system.runProcess('schtasks', [
-          '/Delete',
-          '/TN',
-          taskName,
-          '/F',
-        ]);
-        if (result.exitCode == 0 || !await hasTask(taskName)) {
-          return true;
-        }
-        commonPrint.log(
-          'schtasks /Delete failed (${result.exitCode}): ${result.stderr}',
-          logLevel: LogLevel.warning,
-        );
-      } catch (error) {
-        commonPrint.log(
-          'schtasks /Delete error: ${compactError(error)}',
-          logLevel: LogLevel.warning,
-        );
-      }
-    }
-    final launched = runas(
-      'schtasks',
-      '/Delete /TN "$taskName" /F',
-      showWindow: false,
-    );
-    if (!launched) {
-      return false;
-    }
-    return _waitForTaskState(taskName, expected: false);
-  }
-
-  /// The installer may be another administrator, so this process names the owner.
-  @visibleForTesting
-  static String installArguments(int ownerPid) =>
-      'install --owner-pid $ownerPid';
-
-  Future<AuthorizeCode> registerService() {
-    return registerHelperService(
-      () async =>
-          runas(appPath.helperPath, installArguments(pid), showWindow: false),
-    );
-  }
-}
-
-typedef ElevatedHelperInstaller = Future<bool> Function();
-
-@visibleForTesting
-Future<AuthorizeCode> registerHelperService(
-  ElevatedHelperInstaller install,
-) async {
-  final readiness = await helperClient.readiness();
-  switch (readiness) {
-    case HelperReadiness.ready:
-      commonPrint.log('helper service is ready');
-      return AuthorizeCode.none;
-    case HelperReadiness.manifestMissing:
-      commonPrint.log(
-        'Core manifest is missing or invalid; Helper service unavailable, '
-        'falling back to direct Core',
-        logLevel: LogLevel.warning,
-      );
-      dialogs.showBanner(
-        currentAppLocalizations.helperCorruptTip,
-        level: BannerLevel.error,
-      );
-      return AuthorizeCode.error;
-    case HelperReadiness.notReady:
-      break;
-  }
-
-  commonPrint.log(
-    'helper service is unavailable, requesting elevated installation',
-    logLevel: LogLevel.warning,
-  );
-  if (!await install()) {
-    commonPrint.log(
-      'failed to launch elevated helper installation',
-      logLevel: LogLevel.error,
-    );
-    return AuthorizeCode.error;
-  }
-
-  final isRunning = await _waitForHelperService();
-  commonPrint.log(
-    isRunning
-        ? 'helper service installation completed'
-        : 'helper service did not become ready after installation',
-    logLevel: isRunning ? LogLevel.info : LogLevel.error,
-  );
-  return isRunning ? AuthorizeCode.success : AuthorizeCode.error;
-}
-
-Future<bool> _waitForHelperService({
-  Duration timeout = const Duration(seconds: 6),
-}) async {
-  const interval = Duration(seconds: 1);
-  final stopwatch = Stopwatch()..start();
-  while (true) {
-    final remaining = timeout - stopwatch.elapsed;
-    if (remaining <= Duration.zero) return false;
-    final isRunning =
-        await helperClient.readiness(timeout: remaining, logFailure: false) ==
-        HelperReadiness.ready;
-    if (isRunning) return true;
-    final delay = timeout - stopwatch.elapsed;
-    if (delay <= Duration.zero) return false;
-    await Future.delayed(delay < interval ? delay : interval);
-  }
-}
-
-final windows = system.isWindows ? Windows() : null;
-
-class Linux {
-  static Linux? _instance;
-
-  Linux._internal();
-
-  factory Linux() {
-    _instance ??= Linux._internal();
-    return _instance!;
-  }
-
-  /// An autostarted session can beat systemd to starting the installed Helper.
-  Future<AuthorizeCode> registerService() async {
-    if (await _isHelperStillStarting()) {
-      commonPrint.log(
-        'waiting for the helper service to start with the system',
-      );
-      if (await _waitForHelperService(timeout: const Duration(seconds: 30))) {
-        commonPrint.log('helper service started with the system');
-        return AuthorizeCode.success;
-      }
-    }
-    return registerHelperService(installService);
-  }
-
-  Future<bool> _isHelperStillStarting() async {
-    if (!File(helperUnitPath).existsSync() ||
-        FileSystemEntity.typeSync(helperSocketPath) !=
-            FileSystemEntityType.notFound) {
-      return false;
-    }
-    try {
-      final result = await Process.run('systemctl', ['is-system-running']);
-      final state = result.stdout.toString().trim();
-      return state == 'starting' || state == 'initializing';
-    } catch (_) {
-      return false;
-    }
-  }
-
-  /// pkexec and sudo both name the requesting user to the installer, which is
-  /// where the unit takes the account it grants the Helper socket to.
-  @visibleForTesting
-  Future<bool> installService() {
-    return linuxElevation.elevate([appPath.helperPath, 'install']);
-  }
-}
-
-final linux = system.isLinux && system.hasHelperService ? Linux() : null;
 
 class MacOS implements SystemDnsPort {
   static MacOS? _instance;

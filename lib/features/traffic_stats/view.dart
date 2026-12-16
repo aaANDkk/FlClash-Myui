@@ -121,14 +121,19 @@ class _TrafficStatsViewState extends ConsumerState<TrafficStatsView>
   }
 
   Future<void> _openSettings() async {
-    await showFormSheet<void>(
-      context: context,
-      props: nestedPagedSheetProps,
-      builder: (_) => NestedPagedSheet(
-        builder: (_) =>
-            TrafficStatsSettingsView(onCleared: () => unawaited(_refresh())),
-      ),
-    );
+    Widget buildSettings(BuildContext _) =>
+        TrafficStatsSettingsView(onCleared: () => unawaited(_refresh()));
+    if (isSheetPage(context)) {
+      await Navigator.of(
+        context,
+      ).push(PagedSheetRoute<void>(builder: buildSettings));
+    } else {
+      await showFormSheet<void>(
+        context: context,
+        props: nestedPagedSheetProps,
+        builder: (_) => NestedPagedSheet(builder: buildSettings),
+      );
+    }
     if (mounted) {
       unawaited(_refresh());
     }
@@ -160,128 +165,127 @@ class _TrafficStatsViewState extends ConsumerState<TrafficStatsView>
     final hasData = _hasAnyData(result);
     final showEmptyDisabled = !settings.enable && !hasData;
 
-    return TrafficStatsScope(
-      child: Scaffold(
-        title: l.trafficStats,
-        iconActions: [
-          IconButtonData(
-            glyph: AppGlyphs.sync,
-            tooltip: l.trafficStatsRefresh,
-            isLoading: _refreshing,
-            onPressed: _refreshing ? null : () => unawaited(_refresh(manual: true)),
-          ),
-          IconButtonData(
-            glyph: AppGlyphs.sliders,
-            tooltip: l.settings,
-            onPressed: _openSettings,
-          ),
-        ],
-        body: Builder(
-          builder: (context) => NullStatusSwitcher(
-            isLoading: (_loading && _result == null) || store.isLoading,
-            isEmpty: false,
-            loadingStatus: const Center(child: ActivityIndicator.page()),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                const sidePadding = 16.0;
-                const horizontalInsets = EdgeInsets.symmetric(
-                  horizontal: sidePadding,
-                );
-                final isWide = constraints.maxWidth >= 760;
-                final verticalPadding = EdgeInsets.only(
-                  top: context.contentTopPadding,
-                  bottom: 24 + context.bottomInset,
-                );
+    return Scaffold(
+      title: l.trafficStats,
+      iconActions: [
+        IconButtonData(
+          glyph: AppGlyphs.sync,
+          tooltip: l.trafficStatsRefresh,
+          isLoading: _refreshing,
+          onPressed: _refreshing ? null : () => unawaited(_refresh(manual: true)),
+        ),
+        IconButtonData(
+          glyph: AppGlyphs.sliders,
+          tooltip: l.settings,
+          onPressed: _openSettings,
+        ),
+      ],
+      body: Builder(
+        builder: (context) => NullStatusSwitcher(
+          isLoading: (_loading && _result == null) || store.isLoading,
+          isEmpty: false,
+          loadingStatus: const Center(child: ActivityIndicator.page()),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              const sidePadding = 16.0;
+              const horizontalInsets = EdgeInsets.symmetric(
+                horizontal: sidePadding,
+              );
+              final isWide = constraints.maxWidth >= 760;
+              final verticalPadding = EdgeInsets.only(
+                top: context.contentTopPadding,
+                bottom: 24 + context.bottomInset,
+              );
 
-                if (showEmptyDisabled) {
-                  return ListView(
-                    padding: verticalPadding.add(horizontalInsets),
-                    children: [
-                      Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 460),
-                          child: TrafficStatsDisabledCard(onEnable: _enable),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-
-                Widget padded(Widget child) =>
-                    Padding(padding: horizontalInsets, child: child);
-
+              if (showEmptyDisabled) {
                 return ListView(
-                  padding: verticalPadding,
+                  padding: verticalPadding.add(horizontalInsets),
                   children: [
-                    padded(
-                      TrafficStatsPeriodBar(
-                        period: _period,
-                        anchor: _anchor,
-                        onPeriodChanged: _changePeriod,
-                        onStep: _stepAnchor,
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 460),
+                        child: TrafficStatsDisabledCard(onEnable: _enable),
                       ),
                     ),
-                    if (!settings.enable) ...[
-                      const SizedBox(height: 12),
-                      padded(TrafficStatsDisabledBanner(onEnable: _enable)),
-                    ],
-                    const SizedBox(height: 12),
-                    if (isWide)
-                      padded(
-                        IntrinsicHeight(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                flex: 4,
-                                child: TrafficStatsOverviewCard(
-                                  result: result,
-                                  fillHeight: true,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                flex: 6,
-                                child: TrafficStatsTrendCard(
-                                  points: result.series,
-                                  period: _period,
-                                  fillHeight: true,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else ...[
-                      padded(TrafficStatsOverviewCard(result: result)),
-                      const SizedBox(height: 12),
-                      padded(
-                        TrafficStatsTrendCard(
-                          points: result.series,
-                          period: _period,
-                        ),
-                      ),
-                    ],
-                    if (result.rules.isNotEmpty)
-                      TrafficStatsRuleHitsSection(
-                        rules: result.rules,
-                        totalHits: result.ruleHits,
-                        horizontalPadding: sidePadding,
-                      ),
-                    padded(
-                      TrafficStatsRankingSection(
-                        result: result,
-                        settings: settings,
-                        tab: _rankTab,
-                        onTabChanged: (tab) => setState(() => _rankTab = tab),
-                      ),
-                    ),
-                    if (result.since.isNotEmpty)
-                      padded(ListFooter(text: l.trafficStatsSince(result.since))),
                   ],
                 );
-              },
-            ),
+              }
+
+              Widget padded(Widget child) =>
+                  Padding(padding: horizontalInsets, child: child);
+
+              return ListView(
+                padding: verticalPadding,
+                children: [
+                  padded(
+                    TrafficStatsPeriodBar(
+                      period: _period,
+                      anchor: _anchor,
+                      onPeriodChanged: _changePeriod,
+                      onStep: _stepAnchor,
+                    ),
+                  ),
+                  if (!settings.enable) ...[
+                    const SizedBox(height: 12),
+                    padded(TrafficStatsDisabledBanner(onEnable: _enable)),
+                  ],
+                  const SizedBox(height: 12),
+                  if (isWide)
+                    padded(
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: TrafficStatsOverviewCard(
+                                result: result,
+                                fillHeight: true,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              flex: 6,
+                              child: TrafficStatsTrendCard(
+                                points: result.series,
+                                period: _period,
+                                fillHeight: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else ...[
+                    padded(TrafficStatsOverviewCard(result: result)),
+                    const SizedBox(height: 12),
+                    padded(
+                      TrafficStatsTrendCard(
+                        points: result.series,
+                        period: _period,
+                      ),
+                    ),
+                  ],
+                  if (result.rules.isNotEmpty)
+                    TrafficStatsRuleHitsSection(
+                      rules: result.rules,
+                      totalHits: result.ruleHits,
+                      horizontalPadding: sidePadding,
+                    ),
+                  padded(
+                    TrafficStatsRankingSection(
+                      result: result,
+                      settings: settings,
+                      tab: _rankTab,
+                      scope: trafficStatsPeriodLabel(_period, _anchor),
+                      onTabChanged: (tab) => setState(() => _rankTab = tab),
+                    ),
+                  ),
+                  if (result.since.isNotEmpty)
+                    padded(ListFooter(text: l.trafficStatsSince(result.since))),
+                ],
+              );
+            },
           ),
         ),
       ),

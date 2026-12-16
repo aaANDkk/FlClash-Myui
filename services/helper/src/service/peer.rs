@@ -1,20 +1,16 @@
-use crate::service::hub::{
-    ensure_core_sha256_configured, log_message, release_managed_core_on_shutdown, routes,
-};
+use crate::service::core::{ensure_core_sha256_configured, release_managed_core_on_shutdown};
+use crate::service::hub::serve_incoming;
+use crate::service::logs::log_message;
 use crate::service::owner::{client_pid, same_sid, TcpConnection};
 
 use std::ffi::c_void;
 use std::future::Future;
 use std::io::{Error, Result as IoResult};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::pin::Pin;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::time::Sleep;
-use tokio_stream::Stream;
 use windows_sys::Win32::Foundation::{
     CloseHandle, LocalFree, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, NO_ERROR,
 };
@@ -34,8 +30,8 @@ use windows_sys::Win32::System::Threading::{
 const AF_INET: u32 = 2;
 /// Hyper-V and WinNAT reserve ranges that can cover any fixed port; only admins
 /// write this volatile key under the service's own, and a reboot clears it.
-const PORT_KEY: &str = r"SYSTEM\CurrentControlSet\Services\FlClashHelperService\Runtime";
-const PORT_VALUE: &str = "Port";
+const PORT_KEY: &str = env!("HELPER_PORT_KEY");
+const PORT_VALUE: &str = env!("HELPER_PORT_VALUE");
 const TABLE_ATTEMPTS: usize = 5;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_secs(1);
 
@@ -52,18 +48,11 @@ impl Drop for Handle {
     }
 }
 
-pub fn process_sid(pid: u32) -> IoResult<String> {
-    // SAFETY: both handles are owned by a Handle; the u64 buffer gives the
-    // pointer-bearing TOKEN_USER the alignment it needs.
+fn process_handle_sid(process: HANDLE) -> IoResult<String> {
+    // SAFETY: `token` closes with its `Handle`; the u64 buffer aligns `TOKEN_USER`.
     unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process == 0 {
-            return Err(Error::last_os_error());
-        }
-        let process = Handle(process);
-
-        let mut token: HANDLE = 0;
-        if OpenProcessToken(process.0, TOKEN_QUERY, &mut token) == 0 {
+        let mut token: HANDLE = null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
             return Err(Error::last_os_error());
         }
         let token = Handle(token);
@@ -89,7 +78,22 @@ pub fn process_sid(pid: u32) -> IoResult<String> {
     }
 }
 
-unsafe fn sid_to_string(sid: *mut c_void) -> IoResult<String> {
+fn open_process_for_query(pid: u32) -> IoResult<Handle> {
+    // SAFETY: OpenProcess takes no pointers; a non-null result is owned by the `Handle`.
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if raw.is_null() {
+        Err(Error::last_os_error())
+    } else {
+        Ok(Handle(raw))
+    }
+}
+
+pub fn process_sid(pid: u32) -> IoResult<String> {
+    let process = open_process_for_query(pid)?;
+    process_handle_sid(process.0)
+}
+
+pub(crate) unsafe fn sid_to_string(sid: *mut c_void) -> IoResult<String> {
     let mut wide: *mut u16 = null_mut();
     if ConvertSidToStringSidW(sid, &mut wide) == 0 {
         return Err(Error::last_os_error());
@@ -160,47 +164,39 @@ fn is_owner_connection(stream: &TcpStream, owner_sid: &str) -> bool {
     let Some(pid) = client_pid(&connections, client, server) else {
         return false;
     };
-    matches!(process_sid(pid), Ok(sid) if same_sid(&sid, owner_sid))
+    // The open handle keeps `pid` from being reused before the table is read again.
+    let Ok(process) = open_process_for_query(pid) else {
+        return false;
+    };
+    let Ok(rechecked) = tcp_connections() else {
+        return false;
+    };
+    if client_pid(&rechecked, client, server) != Some(pid) {
+        return false;
+    }
+    matches!(process_handle_sid(process.0), Ok(sid) if same_sid(&sid, owner_sid))
 }
 
 /// Loopback TCP has no peer credential, so the TCP table names the process
 /// holding the client end, and that process must run as the account the Helper
 /// was installed for.
-struct AuthorizedIncoming {
-    listener: TcpListener,
-    owner_sid: String,
-    retry: Option<Pin<Box<Sleep>>>,
-}
-
-impl Stream for AuthorizedIncoming {
-    type Item = IoResult<TcpStream>;
-
-    /// hyper ends the whole server on an accept error, so retry after a pause.
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        loop {
-            if let Some(retry) = self.retry.as_mut() {
-                match retry.as_mut().poll(context) {
-                    Poll::Ready(()) => self.retry = None,
-                    Poll::Pending => return Poll::Pending,
+async fn accept_authorized(listener: &TcpListener, owner_sid: &str) -> Option<TcpStream> {
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                if is_owner_connection(&stream, owner_sid) {
+                    return Some(stream);
+                }
+                if !REJECTION_LOGGED.swap(true, Ordering::Relaxed) {
+                    log_message(
+                        "Helper refused a connection from an account other than its owner"
+                            .to_string(),
+                    );
                 }
             }
-            match self.listener.poll_accept(context) {
-                Poll::Ready(Ok((stream, _))) => {
-                    if is_owner_connection(&stream, &self.owner_sid) {
-                        return Poll::Ready(Some(Ok(stream)));
-                    }
-                    if !REJECTION_LOGGED.swap(true, Ordering::Relaxed) {
-                        log_message(
-                            "Helper refused a connection from an account other than its owner"
-                                .to_string(),
-                        );
-                    }
-                }
-                Poll::Ready(Err(error)) => {
-                    log_message(format!("Helper could not accept a connection: {error}"));
-                    self.retry = Some(Box::pin(tokio::time::sleep(ACCEPT_RETRY_DELAY)));
-                }
-                Poll::Pending => return Poll::Pending,
+            Err(error) => {
+                log_message(format!("Helper could not accept a connection: {error}"));
+                tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
             }
         }
     }
@@ -219,7 +215,7 @@ impl PublishedPort {
         let data = u32::from(port).to_le_bytes();
         // SAFETY: the buffers outlive the calls, and the opened key is closed.
         let status = unsafe {
-            let mut key: HKEY = 0;
+            let mut key: HKEY = null_mut();
             let status = RegCreateKeyExW(
                 HKEY_LOCAL_MACHINE,
                 key_path.as_ptr(),
@@ -282,16 +278,9 @@ where
     let published = PublishedPort::publish(port)
         .map_err(|error| anyhow::anyhow!("publish helper server port: {error}"))?;
     on_started()?;
-    let incoming = AuthorizedIncoming {
-        listener,
-        owner_sid,
-        retry: None,
-    };
-    warp::serve(routes())
-        .serve_incoming_with_graceful_shutdown(incoming, shutdown)
-        .await;
-    drop(published);
+    serve_incoming(|| accept_authorized(&listener, &owner_sid), shutdown).await;
     release_managed_core_on_shutdown();
+    drop(published);
 
     Ok(())
 }
@@ -299,6 +288,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, RRF_RT_REG_DWORD};
 
     fn v4(address: SocketAddr) -> SocketAddrV4 {
         match address {
@@ -321,6 +311,38 @@ mod tests {
             client_pid(&connections, client, server),
             Some(std::process::id())
         );
+    }
+
+    fn port_the_app_reads() -> Option<u32> {
+        let key = wide(env!("HELPER_PORT_KEY"));
+        let value = wide(env!("HELPER_PORT_VALUE"));
+        let mut port = 0u32;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: the names are NUL-terminated and the out pointers outlive the call.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_DWORD,
+                null_mut(),
+                (&mut port as *mut u32).cast(),
+                &mut size,
+            )
+        };
+        (status == ERROR_SUCCESS).then_some(port)
+    }
+
+    #[test]
+    #[ignore = "writes HKLM, where an installed Helper publishes: needs an elevated, disposable machine"]
+    fn publishes_the_port_under_the_names_the_app_reads() {
+        assert_eq!(port_the_app_reads(), None, "a Helper is already publishing");
+
+        let published = PublishedPort::publish(40000).unwrap();
+        assert_eq!(port_the_app_reads(), Some(40000));
+
+        drop(published);
+        assert_eq!(port_the_app_reads(), None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import 'package:fl_clash/core/interface.dart';
+import 'package:fl_clash/core/api/core_api.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +24,7 @@ abstract class TrafficStatsClient {
 class _CoreTrafficStatsClient implements TrafficStatsClient {
   const _CoreTrafficStatsClient(this.core);
 
-  final CoreHandlerInterface core;
+  final CoreApi core;
 
   @override
   Future<void> configure(
@@ -53,5 +53,5 @@ class _CoreTrafficStatsClient implements TrafficStatsClient {
 }
 
 final trafficStatsClientProvider = Provider.autoDispose<TrafficStatsClient>(
-  (ref) => _CoreTrafficStatsClient(ref.watch(coreHandlerProvider)),
+  (ref) => _CoreTrafficStatsClient(ref.watch(coreHandlerProvider).api),
 );

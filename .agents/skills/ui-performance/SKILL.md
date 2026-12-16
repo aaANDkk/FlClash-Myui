@@ -22,9 +22,12 @@ description: Use when a FlClash page, sheet, list, menu, or transition drops fra
    rank variants.
 4. Fix by cause with the components the rules name. Change an algorithm, then compare it against the old one copied
    into the probe under an `old_` prefix on random data, which catches more than the existing tests.
-5. Measure the same probe on the base and on the change. Pin a count that matters in a widget test; never pin a time.
-6. Stop where the numbers do. A change that moves timings only within noise, or saves under a millisecond at the
-   largest data, is reported and left out.
+5. Measure the same probe on the base and on the change. Where counts decide (UI Frame Budget in `.agents/rules.md`),
+   pin the one that matters in a test committed under `test/` and show it fails with the fix reverted; the scratch
+   probe below only finds and compares. Never pin a time.
+6. Stop where the evidence UI Frame Budget in `.agents/rules.md` asks for does: the pinned counts of step 5, or, for
+   the costs it sends to a phone, the phone's missed vsyncs. A variant that removes none and saves under a millisecond
+   at the largest data is reported and left out.
 
 ## Probes
 
@@ -47,7 +50,7 @@ another session may share the checkout.
   with a counting wrapper around the generated function. A riverpod 3 observer subclass is a `final class`.
 - Queries: a real drift database on `NativeDatabase.memory().interceptWith(...)` or `createInBackground` over a temp
   file, counting `QueryInterceptor.runSelect` per table. Seed inside `tester.runAsync`.
-- Glass: `flutter test --enable-impeller` and `LiquidGlassHost.debugLastCapture`, reset to null before every pump, since
+- Glass: `flutter test --enable-impeller` and `LiquidGlassDebug.lastCapture`, reset to null before every pump, since
   a retained frame keeps the last record.
 - Frames: pump 16 ms at a time and record each frame's rebuilds and a `Stopwatch`; the frame index maps to the
   transition's first frame, first visible paint, end of motion, and settle. `getCpuSamples` through `vm_service` with
@@ -58,12 +61,16 @@ compilation, so warm up with a throwaway test; a single long `pump` advances one
 inside the counted window, so pump frame by frame past them first; `pumpAndSettle` never returns on a page with a
 running indicator; a fling needs `createGesture` with `moveBy` and timestamps to carry velocity; the test host is
 not mobile, so a touch drag on the editor selects text, and scrolling there takes a trackpad `panZoom` gesture; Timer creation under FakeAsync samples a stack, so
-Timer cost in a profile is an artifact.
+Timer cost in a profile is an artifact; `flutter_test` sets `debugDisableShadows`, so shadows paint as solid unblurred
+bands and a test measuring one sets it false and restores it true at the end of the test body, not in `tearDown`, where
+the invariant check fails; real asynchronous work in a test, such as `toImage` or reading a font file, goes in
+`tester.runAsync`, and awaiting it outside hangs the run; `tester.view.physicalSize` is in physical pixels, so at a
+device pixel ratio of 2 the logical viewport is half of it.
 
 ### Device numbers
 
-`flutter test` is JIT on the host. A case near the budget, raster cost, and anything glass-related are settled on a
-profile build:
+Counts decide by default. A profile build on a device is for the costs UI Frame Budget in `.agents/rules.md` lists as
+ones counts cannot show:
 
 - Android: `flutter build apk --profile` keeps the release package name, so install it on an emulator or a device
   without the user's release build, or give it a suffix temporarily and restore the build file at once. Read frames
@@ -87,5 +94,6 @@ profile build:
 
 ## Reporting
 
-Report counts and times as base and change at the same data, say which numbers are JIT, name the device and backend
-for the rest, and list what was measured and left alone with the reason.
+Report what decided the change, base against change at the same data: counts with the test that pins them, and
+times only where a variant was chosen on them or a device was used, saying which numbers are JIT and naming the
+backend and refresh rate for the rest. List what was measured and left alone with the reason.

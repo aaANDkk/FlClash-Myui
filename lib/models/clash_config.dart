@@ -1,7 +1,8 @@
+import 'dart:isolate';
+
 import 'package:collection/collection.dart';
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/models/core.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:yaml/yaml.dart';
 
@@ -35,8 +36,6 @@ const defaultGeoXUrl = {
       'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@release/geoip.metadb',
   GeoResource.ASN:
       'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@release/GeoLite2-ASN.mmdb',
-  GeoResource.GEOIP:
-      'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@release/geoip.dat',
   GeoResource.GEOSITE:
       'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@release/geosite.dat',
 };
@@ -48,13 +47,7 @@ const minTunMtu = 1280;
 const maxTunMtu = 65535;
 const defaultCongestionController = 'cubic';
 
-// The congestion controls mipstack registers, cubic first as its default.
-const congestionControllers = [
-  defaultCongestionController,
-  'reno',
-  'bbr',
-  'bbr3',
-];
+const congestionControllers = [defaultCongestionController, 'reno', 'bbr'];
 const defaultDnsHijack = ['any:53'];
 const defaultTunUdpTimeout = 300;
 
@@ -97,6 +90,7 @@ abstract class ProxyGroup with _$ProxyGroup {
     @JsonKey(name: 'exclude-type') String? excludeType,
     @JsonKey(name: 'expected-status') String? expectedStatus,
     int? tolerance,
+    @JsonKey(name: 'policy-priority') String? policyPriority,
     LoadBalanceStrategy? strategy,
     @JsonKey(name: 'hash-key') String? hashKey,
     @JsonKey(name: 'default-selected') String? defaultSelected,
@@ -143,8 +137,11 @@ extension ProxyGroupExt on ProxyGroup {
       if (includeAllProviders == true) 'include-all-providers': true,
       if (hidden != null) 'hidden': hidden,
       if (icon?.isNotEmpty == true) 'icon': icon,
-      if (type == GroupType.URLTest && tolerance != null)
+      if ((type == GroupType.URLTest || type == GroupType.Smart) &&
+          tolerance != null)
         'tolerance': tolerance,
+      if (type == GroupType.Smart && policyPriority?.isNotEmpty == true)
+        'policy-priority': policyPriority,
       if (type == GroupType.Selector && defaultSelected?.isNotEmpty == true)
         'default-selected': defaultSelected,
       if (type == GroupType.LoadBalance && strategy != null)
@@ -162,7 +159,8 @@ extension ProxyGroupExt on ProxyGroup {
     final count = proxies?.length ?? 0;
     final positions = {
       for (final name in use ?? const <String>[])
-        if (usePosition?[name] case final position? when position < count)
+        if (usePosition?[name] case final position?
+            when count > 0 && position < count)
           name: position < 0 ? 0 : position,
     };
     return positions.isEmpty ? null : positions;
@@ -217,6 +215,7 @@ const proxyGroupTextKeys = [
   'exclude-type',
   'expected-status',
   'hash-key',
+  'policy-priority',
   'default-selected',
   'empty-fallback',
   'icon',
@@ -261,11 +260,11 @@ const customProxyTypes = [
   'ssh',
   'mieru',
   'anytls',
+  'naive',
   'sudoku',
   'masque',
   'trusttunnel',
   'openvpn',
-  'tailscale',
   'zerotier',
   'easytier',
 ];
@@ -308,6 +307,109 @@ const _ssrCiphers = [
   'chacha20',
   'none',
 ];
+
+const _openVpnCiphers = [
+  'AES-128-GCM',
+  'AES-192-GCM',
+  'AES-256-GCM',
+  'AES-128-CBC',
+  'AES-192-CBC',
+  'AES-256-CBC',
+  'CHACHA20-POLY1305',
+];
+
+const _clientFingerprints = [
+  'chrome',
+  'firefox',
+  'safari',
+  'ios',
+  'android',
+  'edge',
+  '360',
+  'qq',
+  'random',
+  'chrome120',
+  'firefox120',
+  'safari16',
+  'none',
+];
+
+const _pluginCrypts = [
+  'aes',
+  'aes-128',
+  'aes-192',
+  'aes-128-gcm',
+  'salsa20',
+  'blowfish',
+  'twofish',
+  'cast5',
+  '3des',
+  'tea',
+  'xtea',
+  'xor',
+  'none',
+  'null',
+];
+
+const _multiplexingLevels = [
+  'MULTIPLEXING_DEFAULT',
+  'MULTIPLEXING_OFF',
+  'MULTIPLEXING_LOW',
+  'MULTIPLEXING_MIDDLE',
+  'MULTIPLEXING_HIGH',
+];
+
+const _handshakeModes = [
+  'HANDSHAKE_DEFAULT',
+  'HANDSHAKE_STANDARD',
+  'HANDSHAKE_NO_WAIT',
+];
+
+const _openVpnAuths = ['SHA256', 'SHA1', 'SHA384', 'SHA512', 'MD5'];
+
+const _certPinningTypes = {
+  'socks5',
+  'http',
+  'vmess',
+  'vless',
+  'trojan',
+  'anytls',
+  'hysteria',
+  'hysteria2',
+  'tuic',
+  'gost-relay',
+};
+
+const _echTypes = {
+  'vmess',
+  'vless',
+  'trojan',
+  'anytls',
+  'hysteria',
+  'hysteria2',
+  'tuic',
+  'naive',
+};
+
+const _tlsCoverTypes = {'vmess', 'vless', 'trojan', 'anytls'};
+
+/// The core takes `smux` on any type; only these have servers that speak it.
+const _smuxTypes = {'ss', 'vmess', 'vless', 'trojan'};
+
+const _websocketPluginKeys = {
+  'mode',
+  'host',
+  'path',
+  'tls',
+  'mux',
+  'skip-cert-verify',
+  'fingerprint',
+  'certificate',
+  'private-key',
+  'name-cert-verify',
+  'headers',
+  'ech-opts',
+};
 
 const _choiceEquality = ListEquality<String>();
 
@@ -372,6 +474,20 @@ abstract class CustomProxy with _$CustomProxy {
   }
 }
 
+/// Types can name one key differently, and only one of those fields may judge
+/// its value: the first of [readers] to read the key says which.
+bool _judgesKey(ProxyField field, List<Set<ProxyField>> readers) {
+  for (final reader in readers) {
+    final named = reader.where(
+      (other) => stringListEquality.equals(other.path, field.path),
+    );
+    if (named.isNotEmpty) {
+      return named.contains(field);
+    }
+  }
+  return true;
+}
+
 extension CustomProxyExt on CustomProxy {
   String get name => definition['name']?.toString() ?? '';
 
@@ -417,70 +533,73 @@ extension CustomProxyExt on CustomProxy {
     'tuic' ||
     'shadowquic' ||
     'gost-relay' ||
+    'naive' ||
     'trusttunnel' => const {'server', 'port'},
     _ => const {},
   };
 
-  /// The rows the form always shows: the credentials and [requiredKeys].
-  List<ProxyField> get fields => switch (type) {
-    'ss' => const [ProxyField.cipher, ProxyField.password],
-    'ssr' => const [
-      ProxyField.cipher,
-      ProxyField.protocol,
-      ProxyField.obfs,
-      ProxyField.password,
-    ],
-    'vmess' => const [ProxyField.cipher, ProxyField.alterId, ProxyField.uuid],
-    'vless' => const [ProxyField.uuid],
-    'tuic' => const [ProxyField.uuid, ProxyField.password],
-    'trojan' || 'anytls' || 'hysteria2' => const [ProxyField.password],
-    'hysteria' => const [ProxyField.up, ProxyField.down, ProxyField.authStr],
-    'snell' => const [ProxyField.psk],
-    'sudoku' => const [ProxyField.key],
-    'wireguard' ||
-    'masque' => const [ProxyField.privateKey, ProxyField.publicKey],
-    'mieru' => const [
-      ProxyField.transport,
-      ProxyField.username,
-      ProxyField.password,
-    ],
-    'socks5' ||
-    'http' ||
-    'ssh' ||
-    'shadowquic' ||
-    'trusttunnel' ||
-    'gost-relay' ||
-    'openvpn' => const [ProxyField.username, ProxyField.password],
-    _ => const [],
-  };
+  ({List<ProxyField> fields, List<ProxyField> account}) get _protocol =>
+      switch (type) {
+        'ss' => const (fields: [.cipher, .password], account: [.password]),
+        'ssr' => const (
+          fields: [.cipher, .protocol, .obfs, .password],
+          account: [.password],
+        ),
+        'vmess' => const (fields: [.cipher, .alterId, .uuid], account: [.uuid]),
+        'vless' => const (fields: [.uuid], account: [.uuid]),
+        'tuic' => const (
+          fields: [.uuid, .password],
+          account: [.uuid, .password, .token],
+        ),
+        'trojan' ||
+        'anytls' ||
+        'hysteria2' => const (fields: [.password], account: [.password]),
+        'hysteria' => const (
+          fields: [.up, .down, .authStr],
+          account: [.authStr, .hysteriaAuth],
+        ),
+        'snell' => const (fields: [.psk], account: [.psk, .userkey]),
+        'sudoku' => const (fields: [.key], account: [.key]),
+        'wireguard' => const (
+          fields: [.privateKey, .publicKey],
+          account: [.privateKey, .preSharedKey],
+        ),
+        'masque' => const (
+          fields: [.privateKey, .publicKey],
+          account: [.privateKey],
+        ),
+        'mieru' => const (
+          fields: [.transport, .username, .password],
+          account: [.username, .password],
+        ),
+        'socks5' ||
+        'http' ||
+        'shadowquic' ||
+        'trusttunnel' ||
+        'gost-relay' ||
+        'naive' => const (
+          fields: [.username, .password],
+          account: [.username, .password],
+        ),
+        'ssh' => const (
+          fields: [.username, .password],
+          account: [
+            .username,
+            .password,
+            .sshPrivateKey,
+            .privateKeyPassphrase,
+          ],
+        ),
+        'openvpn' => const (
+          fields: [.ca, .username, .password],
+          account: [.username, .password, .openVpnCert, .openVpnKey],
+        ),
+        _ => const (fields: [], account: []),
+      };
 
-  /// The username, password and UUID among [fields], which tell one account
-  /// on a server from another.
-  List<ProxyField> get credentials => [
-    for (final field in fields)
-      if (const {
-        ProxyField.username,
-        ProxyField.password,
-        ProxyField.uuid,
-      }.contains(field))
-        field,
-  ];
+  List<ProxyField> get fields => _protocol.fields;
 
-  /// What tells one account on a server from another, in a type that has no
-  /// [credentials] the key it signs in with.
-  List<ProxyField> get accountKeys => [
-    for (final field in fields)
-      if (const {
-        ProxyField.username,
-        ProxyField.password,
-        ProxyField.uuid,
-        ProxyField.psk,
-        ProxyField.key,
-        ProxyField.privateKey,
-        ProxyField.authStr,
-      }.contains(field))
-        field,
-  ];
+  List<ProxyField> get accountKeys => _protocol.account;
 
   /// The keys the form adds one at a time, each left to the core's default
   /// until then.
@@ -492,180 +611,387 @@ extension CustomProxyExt on CustomProxy {
     ];
   }
 
-  bool _offers(ProxyField field) {
-    final type = this.type;
-    return switch (field) {
-      ProxyField.username ||
-      ProxyField.password ||
-      ProxyField.uuid ||
-      ProxyField.psk ||
-      ProxyField.key ||
-      ProxyField.publicKey ||
-      ProxyField.authStr ||
-      ProxyField.cipher ||
-      ProxyField.alterId ||
-      ProxyField.transport => false,
-      ProxyField.privateKey || ProxyField.privateKeyPassphrase => type == 'ssh',
-      ProxyField.preSharedKey || ProxyField.allowedIps => type == 'wireguard',
-      ProxyField.obfs ||
-      ProxyField.up ||
-      ProxyField.down => type == 'hysteria2',
-      ProxyField.obfsPassword =>
-        type == 'hysteria2' && valueOf(ProxyField.obfs) != null,
-      ProxyField.protocol || ProxyField.obfsSecret => type == 'hysteria',
-      ProxyField.network => choicesOf(field).isNotEmpty,
-      ProxyField.flow => type == 'vless',
-      ProxyField.wsPath ||
-      ProxyField.wsHost ||
-      ProxyField.wsHeaders ||
-      ProxyField.wsMaxEarlyData ||
-      ProxyField.wsEarlyDataHeaderName ||
-      ProxyField.wsHttpUpgrade => _usesNetwork('ws'),
-      ProxyField.wsHttpUpgradeFastOpen =>
-        _usesNetwork('ws') && valueOf(ProxyField.wsHttpUpgrade) == true,
-      ProxyField.httpMethod ||
-      ProxyField.httpPath ||
-      ProxyField.httpHost ||
-      ProxyField.httpHeaders => _usesNetwork('http'),
-      ProxyField.h2Host || ProxyField.h2Path => _usesNetwork('h2'),
-      ProxyField.grpcServiceName => _usesNetwork('grpc'),
-      ProxyField.xhttpPath || ProxyField.xhttpHost => _usesNetwork('xhttp'),
-      ProxyField.mkcpSeed || ProxyField.mkcpHeader => _usesNetwork('mkcp'),
-      ProxyField.mekyaUrl => _usesNetwork('mekya'),
-      ProxyField.headers => type == 'http',
-      ProxyField.tls => const {
-        'socks5',
-        'http',
-        'vmess',
-        'vless',
-        'gost-relay',
-      }.contains(type),
-      ProxyField.sni => const {
-        'http',
-        'trojan',
-        'hysteria',
-        'hysteria2',
-        'tuic',
-        'shadowquic',
-        'gost-relay',
-        'anytls',
-        'masque',
-        'trusttunnel',
-      }.contains(type),
-      ProxyField.servername => type == 'vmess' || type == 'vless',
-      ProxyField.alpn => const {
-        'vmess',
-        'vless',
-        'trojan',
-        'hysteria',
-        'hysteria2',
-        'tuic',
-        'shadowquic',
-        'anytls',
-        'trusttunnel',
-      }.contains(type),
-      ProxyField.skipCertVerify => const {
-        'socks5',
-        'http',
-        'vmess',
-        'vless',
-        'trojan',
-        'hysteria',
-        'hysteria2',
-        'tuic',
-        'gost-relay',
-        'anytls',
-        'masque',
-        'trusttunnel',
-      }.contains(type),
-      ProxyField.clientFingerprint => const {
-        'ss',
-        'vmess',
-        'vless',
-        'snell',
-        'trojan',
-        'gost-relay',
-        'anytls',
-        'trusttunnel',
-      }.contains(type),
-      ProxyField.realityPublicKey || ProxyField.realityShortId => const {
-        'vmess',
-        'vless',
-        'trojan',
-      }.contains(type),
-      ProxyField.plugin || ProxyField.udpOverTcp => type == 'ss',
-      ProxyField.pluginMode ||
-      ProxyField.pluginHost ||
-      ProxyField.pluginPath ||
-      ProxyField.pluginUsername ||
-      ProxyField.pluginPassword ||
-      ProxyField.pluginVersion ||
-      ProxyField.pluginVersionHint ||
-      ProxyField.pluginRestlsScript ||
-      ProxyField.pluginKey ||
-      ProxyField.pluginCrypt ||
-      ProxyField.pluginTls ||
-      ProxyField.pluginMux ||
-      ProxyField.pluginSkipCertVerify =>
-        type == 'ss' && _pluginReads(field.path.last),
-      ProxyField.protocolParam || ProxyField.obfsParam => type == 'ssr',
-      ProxyField.obfsMode ||
-      ProxyField.obfsHost ||
-      ProxyField.version => type == 'snell',
-      ProxyField.ports ||
-      ProxyField.hopInterval => type == 'hysteria' || type == 'hysteria2',
-      ProxyField.congestionController => const {
-        'tuic',
-        'shadowquic',
-        'masque',
-        'trusttunnel',
-      }.contains(type),
-      ProxyField.udpRelayMode || ProxyField.reduceRtt => type == 'tuic',
-      ProxyField.ip ||
-      ProxyField.ipv6 ||
-      ProxyField.dns ||
-      ProxyField.remoteDnsResolve ||
-      ProxyField.mtu => type == 'wireguard' || type == 'masque',
-      ProxyField.tfo || ProxyField.mptcp => !const {
-        'dns',
-        'reject',
-        'rematch',
-        'hysteria',
-        'hysteria2',
-        'tuic',
-        'wireguard',
-        'shadowquic',
-        'masque',
-        'tailscale',
-        'zerotier',
-        'easytier',
-      }.contains(type),
-      ProxyField.interfaceName ||
-      ProxyField.routingMark ||
-      ProxyField.ipVersion => !const {
-        'dns',
-        'reject',
-        'rematch',
-      }.contains(type),
-    };
-  }
+  bool _offers(ProxyField field) =>
+      _offersProtocolKey(field) ??
+      _offersTransportKey(field) ??
+      _offersTlsKey(field) ??
+      _offersObfuscationKey(field) ??
+      _offersQuicKey(field) ??
+      _offersConnectionKey(field) ??
+      false;
+
+  bool? _offersProtocolKey(ProxyField field) => switch (field) {
+    ProxyField.cipher ||
+    ProxyField.openVpnProto ||
+    ProxyField.openVpnAuth ||
+    ProxyField.keyDirection ||
+    ProxyField.compLzo ||
+    ProxyField.dataCiphers ||
+    ProxyField.dataCiphersFallback ||
+    ProxyField.ping ||
+    ProxyField.pingRestart ||
+    ProxyField.tranWindow ||
+    ProxyField.openVpnCert ||
+    ProxyField.openVpnKey ||
+    ProxyField.tlsAuth ||
+    ProxyField.tlsCrypt ||
+    ProxyField.tlsCryptV2 ||
+    ProxyField.peerInfo => type == 'openvpn',
+    ProxyField.token ||
+    ProxyField.serverIp ||
+    ProxyField.disableSni ||
+    ProxyField.heartbeatInterval ||
+    ProxyField.requestTimeout ||
+    ProxyField.maxUdpRelayPacketSize => type == 'tuic',
+    ProxyField.hysteriaAuth ||
+    ProxyField.upSpeed ||
+    ProxyField.downSpeed ||
+    ProxyField.obfsProtocol => type == 'hysteria',
+    ProxyField.userkey ||
+    ProxyField.reuse ||
+    ProxyField.snellMode => type == 'snell',
+    ProxyField.sshPrivateKey ||
+    ProxyField.privateKeyPassphrase => type == 'ssh',
+    ProxyField.preSharedKey => type == 'wireguard',
+    ProxyField.obfs => type == 'hysteria2',
+    ProxyField.up ||
+    ProxyField.down => type == 'hysteria2' || type == 'shadowquic',
+    ProxyField.obfsPassword =>
+      type == 'hysteria2' && valueOf(ProxyField.obfs) != null,
+    ProxyField.obfsMinPacketSize || ProxyField.obfsMaxPacketSize =>
+      type == 'hysteria2' && valueOf(ProxyField.obfs) == 'gecko',
+    ProxyField.protocol || ProxyField.obfsSecret => type == 'hysteria',
+    ProxyField.flow || ProxyField.encryption => type == 'vless',
+    ProxyField.packetEncoding ||
+    ProxyField.xudp ||
+    ProxyField.packetAddr => type == 'vmess' || type == 'vless',
+    ProxyField.globalPadding ||
+    ProxyField.authenticatedLength => type == 'vmess',
+    ProxyField.idleSessionCheckInterval ||
+    ProxyField.idleSessionTimeout ||
+    ProxyField.minIdleSession ||
+    ProxyField.clientMetadata ||
+    ProxyField.disableReuse => type == 'anytls',
+    ProxyField.portRange ||
+    ProxyField.multiplexing ||
+    ProxyField.handshakeMode ||
+    ProxyField.trafficPattern => type == 'mieru',
+    ProxyField.hostKey || ProxyField.hostKeyAlgorithms => type == 'ssh',
+    ProxyField.gostForward || ProxyField.gostMux => type == 'gost-relay',
+    ProxyField.targetRematchName ||
+    ProxyField.targetSubRule => type == 'rematch',
+    _ => null,
+  };
+
+  bool? _offersTransportKey(ProxyField field) => switch (field) {
+    ProxyField.network => choicesOf(field).isNotEmpty,
+    ProxyField.wsPath ||
+    ProxyField.wsHost ||
+    ProxyField.wsHeaders ||
+    ProxyField.wsMaxEarlyData ||
+    ProxyField.wsEarlyDataHeaderName ||
+    ProxyField.wsHttpUpgrade => _usesNetwork('ws'),
+    ProxyField.wsHttpUpgradeFastOpen =>
+      _usesNetwork('ws') && valueOf(ProxyField.wsHttpUpgrade) == true,
+    ProxyField.httpMethod ||
+    ProxyField.httpPath ||
+    ProxyField.httpHost ||
+    ProxyField.httpHeaders => _usesNetwork('http'),
+    ProxyField.h2Host || ProxyField.h2Path => _usesNetwork('h2'),
+    ProxyField.grpcServiceName ||
+    ProxyField.grpcUserAgent ||
+    ProxyField.grpcPingInterval ||
+    ProxyField.grpcMaxConnections ||
+    ProxyField.grpcMinStreams ||
+    ProxyField.grpcMaxStreams => _usesNetwork('grpc'),
+    ProxyField.xhttpPath ||
+    ProxyField.xhttpHost ||
+    ProxyField.xhttpMode ||
+    ProxyField.xhttpHeaders ||
+    ProxyField.xhttpNoGrpcHeader ||
+    ProxyField.xhttpPaddingBytes ||
+    ProxyField.xhttpPaddingObfsMode ||
+    ProxyField.xhttpPaddingKey ||
+    ProxyField.xhttpPaddingHeader ||
+    ProxyField.xhttpPaddingPlacement ||
+    ProxyField.xhttpPaddingMethod ||
+    ProxyField.xhttpUplinkMethod ||
+    ProxyField.xhttpSessionPlacement ||
+    ProxyField.xhttpSessionKey ||
+    ProxyField.xhttpSessionTable ||
+    ProxyField.xhttpSessionLength ||
+    ProxyField.xhttpSeqPlacement ||
+    ProxyField.xhttpSeqKey ||
+    ProxyField.xhttpUplinkDataPlacement ||
+    ProxyField.xhttpUplinkDataKey ||
+    ProxyField.xhttpUplinkChunkSize ||
+    ProxyField.xhttpMaxPostBytes ||
+    ProxyField.xhttpMinPostsInterval ||
+    ProxyField.xhttpReuse => _usesNetwork('xhttp'),
+    ProxyField.masqueNetwork || ProxyField.masqueUri => type == 'masque',
+    ProxyField.mkcpSeed || ProxyField.mkcpHeader => _usesNetwork('mkcp'),
+    ProxyField.mekyaUrl => _usesNetwork('mekya'),
+    ProxyField.headers => type == 'http' || type == 'naive',
+    _ => null,
+  };
+
+  bool? _offersTlsKey(ProxyField field) => switch (field) {
+    ProxyField.tls => const {
+      'socks5',
+      'http',
+      'vmess',
+      'vless',
+      'gost-relay',
+    }.contains(type),
+    ProxyField.sni => const {
+      'naive',
+      'http',
+      'trojan',
+      'hysteria',
+      'hysteria2',
+      'tuic',
+      'shadowquic',
+      'gost-relay',
+      'anytls',
+      'masque',
+      'trusttunnel',
+    }.contains(type),
+    ProxyField.servername => type == 'vmess' || type == 'vless',
+    ProxyField.alpn => const {
+      'vmess',
+      'vless',
+      'trojan',
+      'hysteria',
+      'hysteria2',
+      'tuic',
+      'shadowquic',
+      'anytls',
+      'trusttunnel',
+    }.contains(type),
+    ProxyField.skipCertVerify => const {
+      'naive',
+      'socks5',
+      'http',
+      'vmess',
+      'vless',
+      'trojan',
+      'hysteria',
+      'hysteria2',
+      'tuic',
+      'gost-relay',
+      'anytls',
+      'masque',
+      'trusttunnel',
+    }.contains(type),
+    ProxyField.fingerprint || ProxyField.nameCertVerify =>
+      type == 'naive' || _certPinningTypes.contains(type),
+    ProxyField.certificate ||
+    ProxyField.clientPrivateKey => _certPinningTypes.contains(type),
+    ProxyField.ech => _echTypes.contains(type),
+    ProxyField.echConfig || ProxyField.echQueryServerName =>
+      _echTypes.contains(type) && valueOf(ProxyField.ech) == true,
+    ProxyField.shadowTlsPassword ||
+    ProxyField.shadowTlsVersion ||
+    ProxyField.jlsUsername ||
+    ProxyField.jlsPassword => _tlsCoverTypes.contains(type),
+    ProxyField.clientFingerprint => const {
+      'ss',
+      'vmess',
+      'vless',
+      'snell',
+      'trojan',
+      'gost-relay',
+      'anytls',
+      'trusttunnel',
+    }.contains(type),
+    ProxyField.realityPublicKey ||
+    ProxyField.realityShortId ||
+    ProxyField.realityMlkem => const {
+      'vmess',
+      'vless',
+      'trojan',
+    }.contains(type),
+    _ => null,
+  };
+
+  bool? _offersObfuscationKey(ProxyField field) => switch (field) {
+    ProxyField.plugin => type == 'ss',
+    ProxyField.udpOverTcp => type == 'ss' || type == 'naive',
+    ProxyField.udpOverTcpVersion =>
+      (type == 'ss' || type == 'naive') &&
+          valueOf(ProxyField.udpOverTcp) == true,
+    ProxyField.trojanSs => type == 'trojan',
+    ProxyField.trojanSsMethod || ProxyField.trojanSsPassword =>
+      type == 'trojan' && valueOf(ProxyField.trojanSs) == true,
+    ProxyField.pluginMode ||
+    ProxyField.pluginHost ||
+    ProxyField.pluginPath ||
+    ProxyField.pluginUsername ||
+    ProxyField.pluginPassword ||
+    ProxyField.pluginVersion ||
+    ProxyField.pluginVersionHint ||
+    ProxyField.pluginRestlsScript ||
+    ProxyField.pluginKey ||
+    ProxyField.pluginCrypt ||
+    ProxyField.pluginTls ||
+    ProxyField.pluginMux ||
+    ProxyField.pluginSkipCertVerify ||
+    ProxyField.pluginFingerprint ||
+    ProxyField.pluginCertificate ||
+    ProxyField.pluginPrivateKey ||
+    ProxyField.pluginNameCertVerify ||
+    ProxyField.pluginAlpn ||
+    ProxyField.pluginHeaders ||
+    ProxyField.pluginHttpUpgrade ||
+    ProxyField.pluginEch => _readsPluginOption(field),
+    ProxyField.pluginHttpUpgradeFastOpen =>
+      _readsPluginOption(field) &&
+          valueOf(ProxyField.pluginHttpUpgrade) == true,
+    ProxyField.pluginEchConfig || ProxyField.pluginEchQueryServerName =>
+      _readsPluginOption(field) && valueOf(ProxyField.pluginEch) == true,
+    ProxyField.protocolParam || ProxyField.obfsParam => type == 'ssr',
+    ProxyField.obfsMode ||
+    ProxyField.obfsHost ||
+    ProxyField.version => type == 'snell',
+    ProxyField.obfsOptsUsername => _usesObfs(const {'jls'}),
+    ProxyField.obfsOptsPassword ||
+    ProxyField.obfsOptsAlpn => _usesObfs(const {'shadow-tls', 'jls'}),
+    ProxyField.obfsOptsVersion ||
+    ProxyField.obfsOptsFingerprint ||
+    ProxyField.obfsOptsCertificate ||
+    ProxyField.obfsOptsPrivateKey ||
+    ProxyField.obfsOptsNameCertVerify ||
+    ProxyField.obfsOptsSkipCertVerify => _usesObfs(const {'shadow-tls'}),
+    _ => null,
+  };
+
+  bool? _offersQuicKey(ProxyField field) => switch (field) {
+    ProxyField.quic ||
+    ProxyField.streamReceiveWindow ||
+    ProxyField.insecureConcurrency => type == 'naive',
+    ProxyField.quicCongestionControl || ProxyField.quicSessionReceiveWindow =>
+      type == 'naive' && valueOf(ProxyField.quic) == true,
+    ProxyField.ports ||
+    ProxyField.hopInterval => type == 'hysteria' || type == 'hysteria2',
+    ProxyField.congestionController => const {
+      'tuic',
+      'shadowquic',
+      'masque',
+      'trusttunnel',
+    }.contains(type),
+    ProxyField.udpRelayMode => type == 'tuic',
+    ProxyField.cwnd || ProxyField.bbrProfile => const {
+      'hysteria2',
+      'tuic',
+      'shadowquic',
+      'masque',
+    }.contains(type),
+    ProxyField.udpOverStream ||
+    ProxyField.maxOpenStreams ||
+    ProxyField.maxDatagramFrameSize => type == 'tuic' || type == 'shadowquic',
+    ProxyField.udpOverStreamVersion =>
+      type == 'tuic' && valueOf(ProxyField.udpOverStream) == true,
+    ProxyField.fastOpen => type == 'tuic' || type == 'hysteria',
+    ProxyField.recvWindowConn ||
+    ProxyField.recvWindow ||
+    ProxyField.disableMtuDiscovery => const {
+      'hysteria',
+      'tuic',
+      'shadowquic',
+    }.contains(type),
+    ProxyField.handshakeTimeout => const {
+      'hysteria2',
+      'masque',
+      'openvpn',
+    }.contains(type),
+    ProxyField.keepAliveInterval ||
+    ProxyField.quicVersions => type == 'shadowquic',
+    ProxyField.initialStreamWindow ||
+    ProxyField.maxStreamWindow ||
+    ProxyField.initialConnectionWindow ||
+    ProxyField.maxConnectionWindow ||
+    ProxyField.udpMtu ||
+    ProxyField.realm => type == 'hysteria2',
+    ProxyField.realmServerUrl ||
+    ProxyField.realmToken ||
+    ProxyField.realmId ||
+    ProxyField.realmStunServers ||
+    ProxyField.realmSni ||
+    ProxyField.realmAlpn ||
+    ProxyField.realmSkipCertVerify ||
+    ProxyField.realmFingerprint ||
+    ProxyField.realmCertificate ||
+    ProxyField.realmPrivateKey ||
+    ProxyField.realmNameCertVerify =>
+      type == 'hysteria2' && valueOf(ProxyField.realm) == true,
+    _ => null,
+  };
+
+  bool? _offersConnectionKey(ProxyField field) => switch (field) {
+    ProxyField.ip || ProxyField.ipv6 => type == 'wireguard' || type == 'masque',
+    ProxyField.dns ||
+    ProxyField.remoteDnsResolve ||
+    ProxyField.mtu ||
+    ProxyField.ipStackCongestion => const {
+      'wireguard',
+      'masque',
+      'openvpn',
+    }.contains(type),
+    ProxyField.persistentKeepalive ||
+    ProxyField.refreshServerIpInterval ||
+    ProxyField.amneziaWg => type == 'wireguard',
+    ProxyField.smux => _smuxTypes.contains(type),
+    ProxyField.smuxProtocol ||
+    ProxyField.smuxMaxConnections ||
+    ProxyField.smuxMinStreams ||
+    ProxyField.smuxMaxStreams ||
+    ProxyField.smuxPadding ||
+    ProxyField.smuxOnlyTcp ||
+    ProxyField.smuxStatistic ||
+    ProxyField.smuxBrutal => _usesSmux,
+    ProxyField.smuxBrutalUp || ProxyField.smuxBrutalDown =>
+      _usesSmux && valueOf(ProxyField.smuxBrutal) == true,
+    ProxyField.tfo || ProxyField.mptcp => !const {
+      'dns',
+      'reject',
+      'rematch',
+      'hysteria',
+      'hysteria2',
+      'tuic',
+      'wireguard',
+      'shadowquic',
+      'masque',
+      'zerotier',
+      'easytier',
+    }.contains(type),
+    ProxyField.interfaceName ||
+    ProxyField.routingMark ||
+    ProxyField.ipVersion => !const {'dns', 'reject', 'rematch'}.contains(type),
+    _ => null,
+  };
+
+  bool _readsPluginOption(ProxyField field) =>
+      type == 'ss' && _pluginReads(field.path[1]);
 
   bool _pluginReads(String key) => switch (valueOf(ProxyField.plugin)) {
     'obfs' => key == 'mode' || key == 'host',
-    'v2ray-plugin' || 'gost-plugin' => const {
-      'mode',
-      'host',
-      'path',
-      'tls',
-      'mux',
-      'skip-cert-verify',
-    }.contains(key),
+    'v2ray-plugin' =>
+      key.startsWith('v2ray-http-upgrade') ||
+          _websocketPluginKeys.contains(key),
+    'gost-plugin' =>
+      _websocketPluginKeys.contains(key) &&
+          (key != 'ech-opts' || valueOf(ProxyField.pluginTls) == true),
     'kcptun' => const {'mode', 'key', 'crypt'}.contains(key),
     'shadow-tls' => const {
       'host',
       'password',
       'version',
       'skip-cert-verify',
+      'fingerprint',
+      'certificate',
+      'private-key',
+      'name-cert-verify',
+      'alpn',
     }.contains(key),
     'restls' => const {
       'host',
@@ -674,9 +1000,15 @@ extension CustomProxyExt on CustomProxy {
       'restls-script',
       'skip-cert-verify',
     }.contains(key),
-    'jls' => const {'host', 'username', 'password'}.contains(key),
+    'jls' => const {'host', 'username', 'password', 'alpn'}.contains(key),
     _ => false,
   };
+
+  bool _usesObfs(Set<String> modes) =>
+      type == 'snell' && modes.contains(valueOf(ProxyField.obfsMode));
+
+  bool get _usesSmux =>
+      _smuxTypes.contains(type) && valueOf(ProxyField.smux) == true;
 
   bool _usesNetwork(String network) =>
       valueOf(ProxyField.network) == network &&
@@ -695,6 +1027,7 @@ extension CustomProxyExt on CustomProxy {
         'none',
         'zero',
       ],
+      'openvpn' => _openVpnCiphers,
       _ => const [],
     },
     ProxyField.protocol => switch (type) {
@@ -729,21 +1062,8 @@ extension CustomProxyExt on CustomProxy {
       _ => const [],
     },
     ProxyField.flow => const ['xtls-rprx-vision'],
-    ProxyField.clientFingerprint => const [
-      'chrome',
-      'firefox',
-      'safari',
-      'ios',
-      'android',
-      'edge',
-      '360',
-      'qq',
-      'random',
-      'chrome120',
-      'firefox120',
-      'safari16',
-      'none',
-    ],
+    ProxyField.quicCongestionControl => const ['cubic', 'bbr', 'reno'],
+    ProxyField.clientFingerprint => _clientFingerprints,
     ProxyField.plugin => const [
       'obfs',
       'v2ray-plugin',
@@ -753,23 +1073,14 @@ extension CustomProxyExt on CustomProxy {
       'jls',
       'kcptun',
     ],
+    ProxyField.pluginMode => switch (valueOf(ProxyField.plugin)) {
+      'obfs' => const ['http', 'tls'],
+      'v2ray-plugin' || 'gost-plugin' => const ['websocket'],
+      'kcptun' => const ['fast', 'fast2', 'fast3', 'normal', 'manual'],
+      _ => const [],
+    },
     ProxyField.pluginVersionHint => const ['tls13', 'tls12'],
-    ProxyField.pluginCrypt => const [
-      'aes',
-      'aes-128',
-      'aes-192',
-      'aes-128-gcm',
-      'salsa20',
-      'blowfish',
-      'twofish',
-      'cast5',
-      '3des',
-      'tea',
-      'xtea',
-      'xor',
-      'none',
-      'null',
-    ],
+    ProxyField.pluginCrypt => _pluginCrypts,
     ProxyField.mkcpHeader => const [
       'none',
       'srtp',
@@ -787,6 +1098,30 @@ extension CustomProxyExt on CustomProxy {
       'bbr_meta_v2',
     ],
     ProxyField.udpRelayMode => const ['native', 'quic'],
+    ProxyField.packetEncoding => const ['xudp', 'packetaddr'],
+    ProxyField.xhttpMode => const [
+      'auto',
+      'stream-one',
+      'stream-up',
+      'packet-up',
+    ],
+    ProxyField.masqueNetwork => const ['h2', 'h3-l4proxy'],
+    ProxyField.trojanSsMethod => const [
+      'aes-128-gcm',
+      'aes-256-gcm',
+      'chacha20-ietf-poly1305',
+    ],
+    ProxyField.snellMode => const ['default', 'unshaped', 'unsafe-raw'],
+    ProxyField.bbrProfile => const ['standard', 'conservative', 'aggressive'],
+    ProxyField.multiplexing => _multiplexingLevels,
+    ProxyField.handshakeMode => _handshakeModes,
+    ProxyField.ipStackCongestion => const ['cubic', 'reno', 'bbr'],
+    ProxyField.openVpnProto => const ['udp', 'tcp'],
+    ProxyField.openVpnAuth => _openVpnAuths,
+    ProxyField.keyDirection => const ['0', '1'],
+    ProxyField.compLzo => const ['no', 'yes', 'adaptive'],
+    ProxyField.dataCiphersFallback => _openVpnCiphers,
+    ProxyField.smuxProtocol => const ['h2mux', 'smux', 'yamux'],
     ProxyField.ipVersion => [
       for (final version in IpVersion.values) version.value,
     ],
@@ -819,7 +1154,16 @@ extension CustomProxyExt on CustomProxy {
         );
       }
     }
-    return next;
+    return field == ProxyField.plugin ? next._withPluginMode() : next;
+  }
+
+  /// The core refuses obfs, v2ray-plugin and gost-plugin without a known mode.
+  CustomProxy _withPluginMode() {
+    final modes = choicesOf(ProxyField.pluginMode);
+    if (modes.isEmpty || modes.contains(valueOf(ProxyField.pluginMode))) {
+      return this;
+    }
+    return withField(ProxyField.pluginMode, modes.first);
   }
 
   /// Keeps the values the new type reads alike and fills the ones nearly
@@ -829,9 +1173,13 @@ extension CustomProxyExt on CustomProxy {
       return this;
     }
     var next = withValue('type', type);
+    final readers = [
+      {...fields, ...options},
+      {...next.fields, ...next.options},
+    ];
     for (final field in ProxyField.values) {
       final value = next.valueOf(field);
-      if (value == null) {
+      if (value == null || !_judgesKey(field, readers)) {
         continue;
       }
       final choices = next.choicesOf(field);
@@ -1143,7 +1491,6 @@ abstract class Tun with _$Tun {
   const factory Tun({
     @Default(false) bool enable,
     @Default(appName) String device,
-    @Default(TunStack.mips) TunStack stack,
     @JsonKey(name: 'route-address') @Default([]) List<String> routeAddress,
     @JsonKey(fromJson: _mtuFromJson) @Default(defaultTunMtu) int mtu,
     @JsonKey(
@@ -1186,7 +1533,7 @@ int _mtuFromJson(int value) =>
     value > 0 ? value.clamp(minTunMtu, maxTunMtu) : defaultTunMtu;
 
 String _congestionControllerFromJson(String value) =>
-    value.isEmpty ? defaultCongestionController : value;
+    congestionControllers.contains(value) ? value : defaultCongestionController;
 
 extension TunExt on Tun {
   List<String> excludedRoutes({required bool bypassPrivateRoute}) => [
@@ -1199,24 +1546,22 @@ extension TunExt on Tun {
   }) async {
     final excluded = excludedRoutes(bypassPrivateRoute: bypassPrivateRoute);
     if (routeAddress.isEmpty && excluded.isEmpty) {
-      return const [];
+      return const ['0.0.0.0/0', '::/0'];
     }
     return subtractCidrsTask(routeAddress, excluded, wholeWhenEmpty: true);
   }
 
-  Map<String, Object?> get coreJson {
-    final json = toJson();
-    return {
-      for (final key in const ['enable', 'device', 'stack']) key: json[key],
-      'auto-route': true,
-    };
-  }
+  Map<String, Object?> get coreJson => {
+    'enable': enable,
+    'device': device,
+    'auto-route': true,
+  };
 }
 
 @freezed
 abstract class FallbackFilter with _$FallbackFilter {
   const factory FallbackFilter({
-    @Default(true) bool geoip,
+    @Default(false) bool geoip,
     @Default('') @JsonKey(name: 'geoip-code') String geoipCode,
     @Default([]) List<String> geosite,
     @Default([]) List<String> ipcidr,
@@ -1563,7 +1908,10 @@ abstract class ProfileTun with _$ProfileTun {
   const factory ProfileTun({
     @Default(defaultTunMtu) int mtu,
     @Default(defaultCongestionController)
-    @JsonKey(name: 'congestion-controller')
+    @JsonKey(
+      name: 'congestion-controller',
+      fromJson: _congestionControllerFromJson,
+    )
     String congestionController,
     @Default(false) @JsonKey(name: 'strict-route') bool strictRoute,
     @Default([]) @JsonKey(name: 'route-address') List<String> routeAddress,
@@ -1577,7 +1925,6 @@ abstract class ProfileTun with _$ProfileTun {
     @Default(false)
     @JsonKey(name: 'disable-icmp-forwarding')
     bool disableIcmpForwarding,
-    @Default(false) bool gso,
     @Default([])
     @JsonKey(name: 'include-interface')
     List<String> includeInterface,
@@ -1668,6 +2015,8 @@ abstract class ProfileOverrides with _$ProfileOverrides {
     @Default({})
     @JsonKey(name: 'proxy-providers')
     Map<String, ProxyProviderOptions> proxyProviders,
+    @JsonKey(name: 'tailscale-dialer-proxy', includeIfNull: false)
+    String? tailscaleDialerProxy,
   }) = _ProfileOverrides;
 
   factory ProfileOverrides.fromJson(Map<String, Object?> json) =>
@@ -1819,9 +2168,19 @@ abstract class Rule with _$Rule {
   }
 
   // Mirrors mihomo's ParseRulePayload with needTarget set.
-  factory Rule.parse(String value, {int? id}) {
+  factory Rule.parse(
+    String value, {
+    int? id,
+    String? Function(String)? resolve,
+  }) {
     id ??= snowflake.id;
-    final fields = value.split(',').map((item) => item.trim()).toList();
+    final raw = value.split(',');
+    final fields = raw.map((item) => item.trim()).toList();
+    String? targetAt(int index) => index >= raw.length || fields[index].isEmpty
+        ? null
+        : resolve?.call(raw[index]) ??
+              resolve?.call(fields[index]) ??
+              fields[index];
     final type = fields.first.toUpperCase();
     if (type.isEmpty) {
       return Rule(
@@ -1839,19 +2198,18 @@ abstract class Rule with _$Rule {
     String? target;
     var params = const <String>[];
     if (action == RuleAction.MATCH) {
-      target = rest.firstOrNull;
+      target = targetAt(1);
     } else if (action.hasCommaPayload) {
-      target = rest.lastOrNull;
+      target = rest.isEmpty ? null : targetAt(raw.length - 1);
       payload = rest.length > 1
           ? rest.sublist(0, rest.length - 1).join(',')
           : null;
     } else {
       payload = rest.elementAtOrNull(0);
-      target = rest.elementAtOrNull(1);
+      target = targetAt(2);
       params = rest.skip(2).toList();
     }
     payload = payload?.isNotEmpty == true ? payload : null;
-    target = target?.isNotEmpty == true ? target : null;
 
     return Rule(
       id: id,
@@ -1971,14 +2329,31 @@ String _ruleScalar(String value) {
 
 final _rulesHeader = RegExp(r'^rules\s*[:：]$', caseSensitive: false);
 
-List<({int line, Rule rule})> decodeRuleList(
+/// Decodes on another isolate; new rules take their ids back here, since each
+/// isolate keeps its own [snowflake] sequence and two could hand out one id.
+Future<List<({int line, Rule rule})>> decodeRuleList(
   String content, {
   Iterable<Rule> previous = const [],
-}) {
+}) async {
   final unusedIds = <String, List<int>>{};
   for (final rule in previous) {
     unusedIds.putIfAbsent(rule.rawValue, () => []).add(rule.id);
   }
+  final decoded = await Isolate.run(() => _decodeRuleList(content, unusedIds));
+  return [
+    for (final entry in decoded)
+      entry.rule.id == _unassignedId
+          ? (line: entry.line, rule: entry.rule.copyWith(id: snowflake.id))
+          : entry,
+  ];
+}
+
+const _unassignedId = -1;
+
+List<({int line, Rule rule})> _decodeRuleList(
+  String content,
+  Map<String, List<int>> unusedIds,
+) {
   return [
     for (final (index, line) in content.split('\n').indexed)
       if (line.trim() case final text
@@ -2014,7 +2389,7 @@ Rule _ruleAt(String value, int line, Map<String, List<int>> unusedIds) {
   if (!RuleAction.values.any((action) => action.value == type)) {
     throw RuleLineException(line);
   }
-  final rule = Rule.parse(value);
+  final rule = Rule.parse(value, id: _unassignedId);
   final ids = unusedIds[rule.rawValue];
   return ids == null || ids.isEmpty ? rule : rule.copyWith(id: ids.removeAt(0));
 }
@@ -2090,9 +2465,12 @@ Map<GeoResource, String> _geoXUrlFromJson(Map<String, Object?>? json) {
   if (json == null) {
     return defaultGeoXUrl;
   }
-  return json.map(
-    (key, value) => MapEntry(GeoResource.fromJson(key), value as String),
-  );
+  return {
+    for (final MapEntry(:key, :value) in json.entries)
+      // Saved configs from before the core stopped reading GeoIP.dat.
+      if (key != 'geoip' && key != 'geo-ip')
+        GeoResource.fromJson(key): value as String,
+  };
 }
 
 Map<String, String> _geoXUrlToJson(Map<GeoResource, String> value) {
@@ -2111,7 +2489,6 @@ const _legacyForcedGeneralKeys = [
   GeneralOverrideKey.unifiedDelay,
   GeneralOverrideKey.tcpConcurrent,
   GeneralOverrideKey.ipv6,
-  GeneralOverrideKey.geodataLoader,
 ];
 
 Map<String, Object?> _withLegacyGeneralOverrideKeys(Map<String, Object?> json) {
@@ -2182,14 +2559,14 @@ abstract class PatchClashConfig with _$PatchClashConfig {
       toJson: _geoXUrlToJson,
     )
     Map<GeoResource, String> geoXUrl,
-    @Default(GeodataLoader.memconservative)
-    @JsonKey(name: 'geodata-loader')
-    GeodataLoader geodataLoader,
     @JsonKey(name: 'global-ua') String? globalUa,
     @Default(ExternalControllerStatus.close)
     @JsonKey(name: 'external-controller')
     ExternalControllerStatus externalController,
     @Default('') String secret,
+    @Default(true)
+    @JsonKey(name: 'external-controller-cors')
+    bool externalControllerCors,
     @Default({}) Map<String, String> hosts,
     @Default(true) @JsonKey(name: 'geo-auto-update') bool geoAutoUpdate,
     @Default(24) @JsonKey(name: 'geo-update-interval') int geoUpdateInterval,
@@ -2238,44 +2615,17 @@ abstract class Mitm with _$Mitm {
   factory Mitm.fromJson(Map<String, Object?> json) => _$MitmFromJson(json);
 }
 
-/// A body rewrite holds about ten times the body, a script on JSON twenty.
-const _desktopMitmLimits = {
-  'max-body-size': 4 << 20,
-  'body-buffer': 32 << 20,
-  'certificate-cache': 1024,
-  'script-concurrency': 4,
-  'script-memory': 256 << 20,
-  'capture-entries': 2000,
-  'capture-bytes': 64 << 20,
-};
-
-const _androidMitmLimits = {
-  'max-body-size': 2 << 20,
-  'body-buffer': 8 << 20,
-  'certificate-cache': 256,
-  'max-sessions': 256,
-  'script-concurrency': 2,
-  'script-memory': 64 << 20,
-  'capture-entries': 500,
-  'capture-bytes': 16 << 20,
-};
+/// The Core's default, which it does not report: shown until the user picks a
+/// limit, and never sent.
+const _coreMitmCaptureEntries = 2000;
 
 /// Past the top option the byte limit drops records before the count does.
-const _desktopMitmCaptureOptions = [500, 1000, 2000, 5000, 10000, 20000];
-const _androidMitmCaptureOptions = [200, 500, 1000, 2000, 5000];
-
-List<int> mitmCaptureOptions({required bool isAndroid}) =>
-    isAndroid ? _androidMitmCaptureOptions : _desktopMitmCaptureOptions;
-
-Map<String, Object> _mitmLimits({required bool isAndroid}) =>
-    isAndroid ? _androidMitmLimits : _desktopMitmLimits;
+const mitmCaptureOptions = [500, 1000, 2000, 5000, 10000, 20000];
 
 extension MitmExt on Mitm {
   bool get capturesHttp => enable && capture;
 
-  int captureLimit({required bool isAndroid}) =>
-      captureEntries ??
-      _mitmLimits(isAndroid: isAndroid)['capture-entries']! as int;
+  int get captureLimit => captureEntries ?? _coreMitmCaptureEntries;
 
   /// Ahead of the list, since the first match decides.
   Mitm decryptingHost(String host) => copyWith(
@@ -2309,10 +2659,8 @@ extension MitmExt on Mitm {
       'h2': h2 || rules.h2,
       'decrypt-tls': decryptUntrusted || trustedFingerprint != null,
       'ca-fingerprint': decryptUntrusted ? '' : trustedFingerprint ?? '',
-      'limits': {
-        ..._mitmLimits(isAndroid: system.isAndroid),
-        'capture-entries': ?captureEntries,
-      },
+      if (captureEntries case final entries?)
+        'limits': {'capture-entries': entries},
     };
   }
 }
@@ -2362,8 +2710,10 @@ class MitmRules {
 }
 
 extension PatchClashConfigExt on PatchClashConfig {
-  T? _picked<T>(GeneralOverrideKey key, T value) =>
-      generalOverrideKeys.contains(key) ? value : null;
+  /// Statistics rank by app, which takes a process lookup for every
+  /// connection, whatever the saved mode says.
+  PatchClashConfig forTrafficStatistics(bool enabled) =>
+      enabled ? copyWith(findProcessMode: FindProcessMode.always) : this;
 
   Map<String, Object?> get generalOverrideJson => _overrideJson(
     toJson(),
@@ -2371,31 +2721,7 @@ extension PatchClashConfigExt on PatchClashConfig {
     generalOverrideKeys.difference(const {GeneralOverrideKey.testUrl}),
   );
 
-  UpdateParams toUpdateParams({
-    required List<String> authentication,
-    required CoreOptions options,
-  }) {
-    return UpdateParams(
-      tun: tun,
-      authentication: authentication,
-      allowLan: allowLan,
-      findProcessMode: findProcessMode,
-      mode: mode,
-      logLevel: logLevel,
-      ipv6: _picked(GeneralOverrideKey.ipv6, ipv6),
-      tcpConcurrent: _picked(GeneralOverrideKey.tcpConcurrent, tcpConcurrent),
-      externalController: externalController,
-      secret: secret,
-      unifiedDelay: _picked(GeneralOverrideKey.unifiedDelay, unifiedDelay),
-      mixedPort: mixedPort,
-      geoAutoUpdate: geoAutoUpdate,
-      geoUpdateInterval: geoUpdateInterval,
-      geoXUrl: geoXUrl.raw,
-      options: options,
-    );
-  }
-
-  /// Resets every field [toUpdateParams] patches live, leaving what only a
+  /// Resets every field [configPatchOf] patches live, leaving what only a
   /// full setup hands the Core.
   PatchClashConfig get setupOnly => copyWith(
     tun: defaultClashConfig.tun,
@@ -2408,6 +2734,7 @@ extension PatchClashConfigExt on PatchClashConfig {
     tcpConcurrent: defaultClashConfig.tcpConcurrent,
     externalController: defaultClashConfig.externalController,
     secret: defaultClashConfig.secret,
+    externalControllerCors: defaultClashConfig.externalControllerCors,
     unifiedDelay: defaultClashConfig.unifiedDelay,
     geoAutoUpdate: defaultClashConfig.geoAutoUpdate,
     geoUpdateInterval: defaultClashConfig.geoUpdateInterval,
