@@ -186,12 +186,14 @@ final Map<String, IpInfo Function(String)> ipInfoSources = {
 Future<OutboundIpResult> lookupOutboundIp(
   CoreController core,
   String proxyName, {
+  String? reuse,
   Duration timeout = outboundIpTimeoutDuration,
 }) {
   return core.api.probeOutboundIp(
     OutboundIpParams(
       proxyName: proxyName,
       urls: ipInfoSources.keys.toList(),
+      reuse: reuse,
       timeout: timeout.inMilliseconds,
     ),
   );

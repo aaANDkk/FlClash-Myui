@@ -722,7 +722,6 @@ class _ClockCardSettingsSheetState
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             generateSection(
-              atTop: true,
               items: [
                 FormRow(
                   title: appLocalizations.clockCardText,

@@ -4,17 +4,15 @@
   <title>status_3</title>
   <defs>
     <linearGradient id="fill" x1="41.79" y1="132.82" x2="211.03" y2="37.95" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#D24A4C"/>
-      <stop offset="0.25" stop-color="#E0523F"/>
-      <stop offset="0.5" stop-color="#EC6236"/>
-      <stop offset="0.75" stop-color="#F47A33"/>
-      <stop offset="1" stop-color="#FA953F"/>
+      <stop offset="0" stop-color="#6F5BD6"/>
+      <stop offset="0.5" stop-color="#9A6AD4"/>
+      <stop offset="1" stop-color="#C47FD8"/>
     </linearGradient>
     <linearGradient id="sheen" x1="83.16" y1="31.84" x2="150.26" y2="176.58" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#fff8ed" stop-opacity="0.3" />
       <stop offset="0.27" stop-color="#fff5eb" stop-opacity="0.102" />
       <stop offset="0.63" stop-color="#fff5eb" stop-opacity="0" />
-      <stop offset="1" stop-color="#9a4a3a" stop-opacity="0.08" />
+      <stop offset="1" stop-color="#5a4a9a" stop-opacity="0.08" />
     </linearGradient>
     <radialGradient id="pearl" cx="200.26" cy="41.05" r="68.42" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#fff2cc" stop-opacity="0.18" />

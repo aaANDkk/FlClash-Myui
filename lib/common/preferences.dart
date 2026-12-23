@@ -13,46 +13,6 @@ import 'package:fl_clash/models/models.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-enum AppliedConfigKind { none, emptyFallback, valid }
-
-@immutable
-class AppliedConfigMark {
-  final AppliedConfigKind kind;
-  final String? md5;
-
-  const AppliedConfigMark.none() : kind = AppliedConfigKind.none, md5 = null;
-
-  const AppliedConfigMark.emptyFallback()
-    : kind = AppliedConfigKind.emptyFallback,
-      md5 = null;
-
-  const AppliedConfigMark.valid(String this.md5)
-    : assert(md5 != ''),
-      kind = AppliedConfigKind.valid;
-
-  factory AppliedConfigMark.fromStored(String? raw) => switch (raw) {
-    null => const AppliedConfigMark.none(),
-    '' => const AppliedConfigMark.emptyFallback(),
-    final md5 => AppliedConfigMark.valid(md5),
-  };
-
-  bool get isEmptyFallback => kind == AppliedConfigKind.emptyFallback;
-
-  @override
-  bool operator ==(Object other) =>
-      other is AppliedConfigMark && other.kind == kind && other.md5 == md5;
-
-  @override
-  int get hashCode => Object.hash(kind, md5);
-
-  @override
-  String toString() => switch (kind) {
-    AppliedConfigKind.none => 'AppliedConfigMark.none()',
-    AppliedConfigKind.emptyFallback => 'AppliedConfigMark.emptyFallback()',
-    AppliedConfigKind.valid => 'AppliedConfigMark.valid($md5)',
-  };
-}
-
 class Preferences {
   static Preferences? _instance;
   var _store = ResolveOnce(_open);
@@ -100,33 +60,25 @@ class Preferences {
     await preferences?.setInt('upgradeVersion', version);
   }
 
+  /// Keeps the `setupParams` an older app saved: until the Core has saved an
+  /// apply of its own, an Android start without Flutter runs those.
   Future<void> saveShareState(SharedState shareState) async {
     final preferences = await _store.value;
-    await preferences?.setString('sharedState', json.encode(shareState));
-  }
-
-  /// The state of the config.yaml the Core last accepted, which is also what
-  /// the Android service applies when it starts without Flutter.
-  Future<AppliedConfigMark> getAppliedConfigMark() async {
-    final preferences = await _store.value;
-    return AppliedConfigMark.fromStored(
-      preferences?.getString(appliedConfigMd5Key),
-    );
-  }
-
-  Future<void> saveAppliedConfigMark(AppliedConfigMark mark) async {
-    final preferences = await _store.value;
-    final raw = switch (mark.kind) {
-      AppliedConfigKind.none => null,
-      AppliedConfigKind.emptyFallback => '',
-      AppliedConfigKind.valid => mark.md5,
-    };
-    final saved = raw == null
-        ? await preferences?.remove(appliedConfigMd5Key)
-        : await preferences?.setString(appliedConfigMd5Key, raw);
-    if (saved == false) {
-      throw StateError('Could not save the applied config mark');
+    if (preferences == null) return;
+    final state = shareState.toJson();
+    try {
+      if (json.decode(preferences.getString(sharedStateKey) ?? '{}') case {
+        'setupParams': final Object params,
+      }) {
+        state['setupParams'] = params;
+      }
+    } on FormatException catch (e) {
+      commonPrint.log(
+        'shared state: invalid JSON: $e',
+        logLevel: LogLevel.warning,
+      );
     }
+    await preferences.setString(sharedStateKey, json.encode(state));
   }
 
   /// Stored apart from the config, so a backup never carries it and a

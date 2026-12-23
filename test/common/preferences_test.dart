@@ -4,16 +4,13 @@ import 'package:fl_clash/common/boot_record.dart';
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/models/models.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/preferences.dart';
 
 const _sharedState = SharedState(
-  setupParams: SetupParams(
-    selectedMap: {},
-    options: CoreOptions(testUrl: ''),
-  ),
   stopTip: 'stop',
   startTip: 'start',
   currentProfileName: 'profile',
@@ -31,41 +28,51 @@ void main() {
     store = await SharedPreferences.getInstance();
   });
 
-  group('applied config mark', () {
+  group('shared state', () {
     test(
-      'round-trips valid, emptyFallback, and none applied config marks',
+      'a save keeps the setup an app from before saved applies left',
       () async {
-        expect(
-          await preferences.getAppliedConfigMark(),
-          const AppliedConfigMark.none(),
+        const old = {
+          'selection': {'G': 'a'},
+          'tailscaleInbound': {
+            'tcp': [22],
+          },
+        };
+        await store.setString(
+          sharedStateKey,
+          json.encode({'setupParams': old}),
         );
 
-        await preferences.saveAppliedConfigMark(
-          const AppliedConfigMark.valid('abc'),
-        );
-        final valid = await preferences.getAppliedConfigMark();
-        expect(valid, const AppliedConfigMark.valid('abc'));
-        expect(valid.kind, AppliedConfigKind.valid);
-        expect(valid.md5, 'abc');
-        expect(valid.isEmptyFallback, isFalse);
+        await preferences.saveShareState(_sharedState);
 
-        await preferences.saveAppliedConfigMark(
-          const AppliedConfigMark.emptyFallback(),
-        );
-        final empty = await preferences.getAppliedConfigMark();
-        expect(empty, const AppliedConfigMark.emptyFallback());
-        expect(empty.kind, AppliedConfigKind.emptyFallback);
-        expect(empty.md5, isNull);
-        expect(empty.isEmptyFallback, isTrue);
-
-        await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
-        expect(
-          await preferences.getAppliedConfigMark(),
-          const AppliedConfigMark.none(),
-        );
-        expect(store.containsKey(appliedConfigMd5Key), isFalse);
+        final saved = json.decode(store.getString(sharedStateKey)!) as Map;
+        expect(saved['setupParams'], old);
+        expect(saved['currentProfileName'], 'profile');
       },
     );
+
+    test('an unreadable shared state is replaced and logged', () async {
+      await store.setString(
+        sharedStateKey,
+        '{"setupParams": {"secret": "hunter2"}, ',
+      );
+      final logged = <String>[];
+      final print = debugPrint;
+      debugPrint = (message, {wrapWidth}) => logged.add(message ?? '');
+      addTearDown(() => debugPrint = print);
+
+      await preferences.saveShareState(_sharedState);
+
+      expect(logged.join('\n'), contains('shared state: invalid JSON'));
+      expect(logged.join('\n'), contains('FormatException'));
+      expect(logged.join('\n'), contains('hunter2'));
+      expect(
+        SharedState.fromJson(
+          json.decode(store.getString(sharedStateKey)!) as Map<String, Object?>,
+        ),
+        _sharedState,
+      );
+    });
   });
 
   group('host credential', () {

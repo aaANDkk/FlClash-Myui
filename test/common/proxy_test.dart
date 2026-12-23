@@ -4,8 +4,11 @@ import 'dart:io';
 import 'package:fl_clash/common/proxy.dart';
 import 'package:fl_clash/common/system.dart' show ProcessRunner;
 import 'package:fl_clash/models/models.dart' show ProxyState;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/rust_api.dart' show ProxyCommand;
+import 'package:native/native.dart' show ProxyCommand;
+
+import '../helpers/test_app.dart';
 
 class _FakeProxy implements SystemProxy {
   final List<String> calls = [];
@@ -98,7 +101,10 @@ void main() {
     expect(proxy.calls, isEmpty);
   });
 
-  test('tries a failed stop again on close', () async {
+  testWidgets('shows a failed stop and retries on close', (tester) async {
+    await tester.pumpWidget(
+      const TestApp(wrapInProviderScope: true, child: SizedBox()),
+    );
     final proxy = _FakeProxy();
     final queue = SystemProxyQueue(proxy);
 
@@ -109,6 +115,12 @@ void main() {
     await queue.close();
 
     expect(proxy.calls, ['start 7890', 'stop', 'stop']);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      find.text('Failed to set the system proxy: stop failed'),
+      findsOneWidget,
+    );
   });
 
   group('runProxyCommands', () {

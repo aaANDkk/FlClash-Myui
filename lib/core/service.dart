@@ -39,7 +39,7 @@ class CoreService extends CoreBackend {
     final lifecycle = DesktopCoreLifecycle(
       transport: IpcCoreTransport(address: address),
       launcherResolver: HelperLauncherResolver(
-        hasHelper: system.hasHelperService && !safeModeBuild,
+        hasHelper: system.hasHelperService && !developerBuild,
         directLauncher: directLauncher,
         helperLauncher: HelperLauncher(helperClient),
         helperReady: () => helperClient.readiness(),
@@ -76,7 +76,11 @@ class CoreService extends CoreBackend {
   @override
   Stream<String> get crashes => _lifecycle.crashEvents.map((failure) {
     commonPrint.log('Core session lost: $failure', logLevel: LogLevel.warning);
-    return coreSessionLostMessage(failure.cause, currentAppLocalizations);
+    return coreSessionLostMessage(
+      failure.cause,
+      currentAppLocalizations,
+      code: failure.code,
+    );
   });
 
   @override

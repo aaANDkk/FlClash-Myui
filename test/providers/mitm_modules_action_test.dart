@@ -86,6 +86,11 @@ void main() {
       overrides: [coreHandlerProvider.overrideWithValue(mocks.controller)],
     );
     addTearDown(container.dispose);
+    // A save leaves a clean running; after the database is restored it would
+    // open the app's own database file inside `home`.
+    addTearDown(
+      () => container.read(mitmModulesActionProvider.notifier).clean(),
+    );
     globalState.container = container;
     container.listen(mitmModulesProvider, (_, _) {});
     container.listen(patchClashConfigProvider, (_, _) {});

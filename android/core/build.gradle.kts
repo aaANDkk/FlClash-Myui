@@ -250,7 +250,7 @@ abstract class CargoBuild : DefaultTask() {
         return out.toString().trim()
     }
 
-    // Mirrors plugins/setup/setup_hooks/lib/src/path_remap.dart, which the Helper and rust_api builds use.
+    // Mirrors plugins/setup/setup_hooks/lib/src/path_remap.dart, which the Helper and `native` builds use.
     private fun pathPrefixes(verbose: String, target: File): List<Pair<String, String>> {
         val commit = Regex("^commit-hash: (\\S+)$", RegexOption.MULTILINE).find(verbose)?.groupValues?.get(1) ?: "unknown"
         val home = System.getenv("HOME") ?: System.getenv("USERPROFILE")

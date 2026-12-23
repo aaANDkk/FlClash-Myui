@@ -10,6 +10,10 @@ var _currentLocale = const Locale('en');
 AppLocalizations get currentAppLocalizations =>
     lookupAppLocalizations(_currentLocale);
 
+String appTitle({required bool developerBuild}) => developerBuild
+    ? currentAppLocalizations.developerAppTitle(appName)
+    : appName;
+
 AppLocalizations loadAppLocalizations(Locale locale) {
   _currentLocale = AppLocalizations.delegate.isSupported(locale)
       ? locale

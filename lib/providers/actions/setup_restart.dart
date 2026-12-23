@@ -1,41 +1,11 @@
 part of '../action.dart';
 
-typedef VpnRestartTarget = ({ServiceRunId id, VpnOptions options});
-
-sealed class _Dispatch {}
-
-enum _DispatchPhase implements _Dispatch { stop, start, paused, sent, stopped }
-
-final class _VpnRestart implements _Dispatch {
-  const _VpnRestart(this.target, this.session);
-  final VpnRestartTarget target;
-  final int? session;
-}
-
-class _RunRequest {
-  _RunRequest({this.phase = _DispatchPhase.start, this.revision});
-
-  _Dispatch phase;
-  int? revision;
-  bool terminalConsumed = false;
-
-  bool get running =>
-      phase != _DispatchPhase.stop && phase != _DispatchPhase.stopped;
-}
-
-class _Preparation {
-  _Preparation(this.target);
-
-  _RunRequest? target;
-  final ended = Completer<void>();
-}
-
 enum _RestartStep { idle, reapply, fresh }
 
 final class CoreRestart {
   final _done = Completer<bool>();
   TunGrant? _grant;
-  _Preparation? _run;
+  Preparation? _run;
   _RestartStep _pending = _RestartStep.fresh;
 
   CoreRestart._();
@@ -61,7 +31,7 @@ mixin _SetupRestart on _$SetupAction, _SetupTunAuthorization {
     _RestartStep step,
   );
   void _prepareRestart(CoreRestart restart);
-  Future<bool> _endStart(_Preparation task, bool applied);
+  Future<bool> _endStart(Preparation task, bool applied);
 
   CoreRestart? _restart;
 
@@ -126,7 +96,7 @@ mixin _SetupRestart on _$SetupAction, _SetupTunAuthorization {
           succeeded = false;
           break;
         }
-        succeeded = await _applyAfterRestart(request, step) is _Applied;
+        succeeded = await _applyAfterRestart(request, step) is SetupApplied;
       }
     } catch (error) {
       await _finish(request, false);

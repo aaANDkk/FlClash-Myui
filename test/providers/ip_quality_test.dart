@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -14,8 +15,34 @@ import 'package:riverpod/riverpod.dart';
 import '../helpers/database.dart';
 
 const _ip = '203.0.113.9';
-const _cooldown = Duration(milliseconds: 200);
-const _maxAge = Duration(milliseconds: 200);
+const _cooldown = Duration(minutes: 7);
+const _maxAge = Duration(days: 30);
+
+bool _isCooldown(Duration duration) => duration == _cooldown;
+bool _isExpiry(Duration duration) =>
+    duration > _maxAge - const Duration(days: 1);
+
+class _HeldTimer implements Timer {
+  _HeldTimer(this.duration, this._callback);
+
+  final Duration duration;
+  void Function()? _callback;
+
+  void fire() {
+    final callback = _callback!;
+    _callback = null;
+    callback();
+  }
+
+  @override
+  void cancel() => _callback = null;
+
+  @override
+  bool get isActive => _callback != null;
+
+  @override
+  int get tick => 0;
+}
 
 class _Adapter implements HttpClientAdapter {
   _Adapter({required this.succeed});
@@ -86,6 +113,27 @@ void main() {
 
   final provider = ipQualityProvider(_ip);
 
+  (ProviderSubscription<AsyncValue<IpQuality>>, List<_HeldTimer>) listenHolding(
+    ProviderContainer container,
+    bool Function(Duration) holds,
+  ) {
+    final held = <_HeldTimer>[];
+    final subscription = runZoned(
+      () => container.listen(provider, (_, _) {}),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, callback) {
+          if (!holds(duration)) {
+            return parent.createTimer(zone, duration, callback);
+          }
+          final timer = _HeldTimer(duration, zone.bindCallback(callback));
+          held.add(timer);
+          return timer;
+        },
+      ),
+    );
+    return (subscription, held);
+  }
+
   test('keeps a result after the last listener leaves', () async {
     final adapter = _Adapter(succeed: true);
     final container = build(adapter);
@@ -105,14 +153,15 @@ void main() {
   test('keeps a failed lookup through the cooldown', () async {
     final adapter = _Adapter(succeed: false);
     final container = build(adapter);
-    final subscription = container.listen(provider, (_, _) {});
+    final (subscription, cooldowns) = listenHolding(container, _isCooldown);
     await expectLater(
       container.read(provider.future),
       throwsA(isA<IpQualityLookupException>()),
     );
     final sent = adapter.requests;
+    expect(cooldowns.single.isActive, isTrue);
 
-    await Future<void>.delayed(_cooldown ~/ 2);
+    await pumpEventQueue();
     expect(adapter.requests, sent);
 
     subscription.close();
@@ -123,12 +172,13 @@ void main() {
       throwsA(isA<IpQualityLookupException>()),
     );
     expect(adapter.requests, sent);
+    expect(cooldowns.single.isActive, isTrue);
   });
 
   test('asks again once the cooldown has passed', () async {
     final adapter = _Adapter(succeed: false);
     final container = build(adapter);
-    final subscription = container.listen(provider, (_, _) {});
+    final (subscription, cooldowns) = listenHolding(container, _isCooldown);
     await expectLater(
       container.read(provider.future),
       throwsA(isA<IpQualityLookupException>()),
@@ -136,7 +186,8 @@ void main() {
     final sent = adapter.requests;
 
     subscription.close();
-    await Future<void>.delayed(_cooldown * 2);
+    cooldowns.single.fire();
+    await pumpEventQueue();
     container.listen(provider, (_, _) {});
     await expectLater(
       container.read(provider.future),
@@ -220,11 +271,21 @@ void main() {
   test('asks again when a shown result expires', () async {
     final adapter = _Adapter(succeed: true);
     final container = build(adapter, maxAge: _maxAge);
-    container.listen(provider, (_, _) {});
+    final started = DateTime.now();
+    final (_, expiries) = listenHolding(container, _isExpiry);
     await container.read(provider.future);
+    final armedWithin = DateTime.now().difference(started);
     final sent = adapter.requests;
+    expect(expiries.single.duration, lessThanOrEqualTo(_maxAge));
+    expect(
+      expiries.single.duration,
+      greaterThanOrEqualTo(_maxAge - armedWithin),
+    );
 
-    await Future<void>.delayed(_maxAge * 2);
+    await pumpEventQueue();
+    expect(adapter.requests, sent);
+
+    expiries.single.fire();
     await container.read(provider.future);
 
     expect(adapter.requests, greaterThan(sent));

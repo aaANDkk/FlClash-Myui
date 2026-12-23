@@ -146,6 +146,10 @@ final _foldSpring = SpringDescription.withDurationAndBounce(
   duration: const Duration(milliseconds: 340),
 );
 
+// The platter and the card swap on this alone: a frame landing on the duration
+// has the value at 1 a frame before the status completes.
+bool _isOpened(Animation<double> animation) => animation.value >= 1;
+
 class AnchoredPopupRoute<T> extends PopupRoute<T> {
   AnchoredPopupRoute({
     required this.builder,
@@ -245,7 +249,7 @@ class AnchoredPopupRoute<T> extends PopupRoute<T> {
       }
       return;
     }
-    _platter.value = !animation.isCompleted && !_unfolded.value;
+    _platter.value = !_isOpened(animation) && !_unfolded.value;
   }
 
   @override
@@ -585,7 +589,7 @@ class _RenderPopupMorph extends RenderProxyBox {
 
   /// Where the opening stands, or null once it has settled.
   _MorphFrame? _frame() {
-    if (_animation.value >= 1) {
+    if (_isOpened(_animation)) {
       return null;
     }
     return (time: _animation.value * _openSeconds, platter: _platter.value);
@@ -708,20 +712,6 @@ class _RenderPopupMorph extends RenderProxyBox {
 
   double _bareGlassOpening(double time) =>
       bareSource ? math.min(1.0, time / _bareGlassIn) : 1.0;
-
-  void _paintDropGlass(
-    PaintingContext context,
-    Offset offset,
-    double opacity,
-    PaintingContextCallback painter,
-  ) {
-    final alpha = Color.getAlphaFromOpacity(opacity);
-    if (alpha == 255) {
-      painter(context, offset);
-      return;
-    }
-    LiquidGlassFade.push(context, offset, alpha, painter);
-  }
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -875,34 +865,27 @@ class _RenderPopupMorph extends RenderProxyBox {
     if (glass != null) {
       final shape = outline.getBounds();
       // Frosted as the card and shadowed after, so one capture serves the morph.
-      _paintDropGlass(
+      _pane.paint(
         context,
-        offset,
-        _bareGlassOpening(frame.time),
-        (context, offset) => _pane.paint(
-          context,
-          (merged ? platter : shape).shift(offset),
-          shape: merged
-              ? LiquidGlassCorners.circular(radius, rim: rim)
-              : LiquidGlassGoo(
-                  outline.shift(-shape.topLeft),
-                  [
-                    platter.shift(-shape.topLeft),
-                    droplet!.shift(-shape.topLeft),
-                  ],
-                  const [_dropletBlend],
-                  firstRadius: math.max(radius, 1e-3),
-                ),
-          style: LiquidGlassStyle.lerp(
-            glass.from,
-            glass.to,
-            settled,
-          ).copyWith(blur: glass.to.blur),
-          hold: bounds
-              .expandToInclude(_dropAnchor)
-              .inflate(size.longestSide * _overshootPerLongestSide)
-              .shift(offset),
-        ),
+        (merged ? platter : shape).shift(offset),
+        shape: merged
+            ? LiquidGlassCorners.circular(radius, rim: rim)
+            : LiquidGlassGoo(
+                outline.shift(-shape.topLeft),
+                [platter.shift(-shape.topLeft), droplet!.shift(-shape.topLeft)],
+                const [_dropletBlend],
+                firstRadius: math.max(radius, 1e-3),
+              ),
+        style: LiquidGlassStyle.lerp(
+          glass.from,
+          glass.to,
+          settled,
+        ).copyWith(blur: glass.to.blur),
+        hold: bounds
+            .expandToInclude(_dropAnchor)
+            .inflate(size.longestSide * _overshootPerLongestSide)
+            .shift(offset),
+        fade: _bareGlassOpening(frame.time),
       );
     }
     _paintShadows(context.canvas, path, platter.shift(offset), radius, settled);
@@ -1037,35 +1020,32 @@ class _RenderPopupMorph extends RenderProxyBox {
     final remaining = (1 - progress).clamp(0.0, 1.0);
     final path = outline.shift(offset);
     if (glass != null) {
-      _paintDropGlass(
+      _pane.paint(
         context,
-        offset,
-        bareSource
+        shape.shift(offset),
+        shape: LiquidGlassGoo(
+          outline.shift(-shape.topLeft),
+          [platter.shift(-shape.topLeft), droplet.shift(-shape.topLeft)],
+          [blend],
+          firstRadius: math.max(platterRadius, 1e-3),
+        ),
+        style: LiquidGlassStyle.lerp(
+          glass.from,
+          glass.to,
+          remaining,
+        ).copyWith(blur: lerpDouble(glass.to.blur, glass.from.blur, absorbed)),
+        hold: bounds
+            .expandToInclude(from)
+            .expandToInclude(anchor.inflate(anchor.longestSide))
+            .inflate(size.longestSide * _overshootPerLongestSide)
+            .shift(offset),
+        holdFrost: absorbed > 0 ? glass.from.blur : null,
+        fade: bareSource
             ? math.min(
                 _bareGlassOpening(start?.time ?? _bareGlassIn),
                 1 - absorbed,
               )
-            : 1.0,
-        (context, offset) => _pane.paint(
-          context,
-          shape.shift(offset),
-          shape: LiquidGlassGoo(
-            outline.shift(-shape.topLeft),
-            [platter.shift(-shape.topLeft), droplet.shift(-shape.topLeft)],
-            [blend],
-            firstRadius: math.max(platterRadius, 1e-3),
-          ),
-          style: LiquidGlassStyle.lerp(glass.from, glass.to, remaining)
-              .copyWith(
-                blur: lerpDouble(glass.to.blur, glass.from.blur, absorbed),
-              ),
-          hold: bounds
-              .expandToInclude(from)
-              .expandToInclude(anchor.inflate(anchor.longestSide))
-              .inflate(size.longestSide * _overshootPerLongestSide)
-              .shift(offset),
-          holdFrost: absorbed > 0 ? glass.from.blur : null,
-        ),
+            : 1,
       );
     }
     // Returning cards keep their own shadow as they fade into the platter's,

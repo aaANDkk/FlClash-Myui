@@ -326,6 +326,7 @@ void main() {
     testWidgets('switches the outbound mode from its menu', (tester) async {
       container = containerWith();
       await pumpCard(tester);
+      expect(tester.widget<PopupAnchor>(find.byType(PopupAnchor)).bare, isTrue);
 
       await tester.tap(find.text('Rule'));
       await tester.pumpAndSettle();
@@ -457,6 +458,59 @@ void main() {
       expect(find.byGlyph(AppGlyphs.wifiOff), findsOneWidget);
       expect(find.byGlyph(AppGlyphs.power), findsNothing);
     });
+  });
+
+  group('a focused start button', () {
+    for (final style in StatusCardStyle.values) {
+      for (final running in [false, true]) {
+        testWidgets('rings itself in onSurface as ${style.name}, '
+            '${running ? 'running' : 'stopped'}', (tester) async {
+          container = containerWith(style: style, runTime: running ? 1 : null);
+          await pumpCard(tester);
+          await tester.pumpAndSettle();
+          final button = find.byType(
+            style == StatusCardStyle.bloom
+                ? BloomStartToggle
+                : OutboundStartToggle,
+          );
+          BorderSide? ring() {
+            final dynamic painter = tester
+                .widget<CustomPaint>(
+                  find
+                      .descendant(
+                        of: button,
+                        matching: find.byWidgetPredicate(
+                          (widget) =>
+                              widget is CustomPaint && widget.painter != null,
+                        ),
+                      )
+                      .first,
+                )
+                .painter;
+            return painter.ring as BorderSide?;
+          }
+
+          expect(ring(), isNull);
+
+          final inside = find.descendant(
+            of: button,
+            matching: find.byType(GestureDetector),
+          );
+          Focus.of(tester.element(inside.first)).requestFocus();
+          await tester.pumpAndSettle();
+
+          final colorScheme = tester.element(button).colorScheme;
+          expect(
+            ring(),
+            focusRingSide(
+              colorScheme,
+              standsOff: true,
+            ).copyWith(color: colorScheme.onSurface),
+          );
+          expect(colorScheme.onSurface, isNot(colorScheme.primary));
+        });
+      }
+    }
   });
 
   group('the status settings', () {

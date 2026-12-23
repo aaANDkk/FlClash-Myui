@@ -713,11 +713,8 @@ class _LogDetailView extends StatelessWidget {
     final appLocalizations = context.appLocalizations;
     final payload = log.parsed;
     final route = payload.route;
-    return ListView(
-      padding: context.listInsets.page().copyWith(
-        bottom: 20 + context.bottomInset,
-        top: context.sectionsTopPadding,
-      ),
+    return SectionsView(
+      bottom: 20,
       children: [
         generateSection(
           title: appLocalizations.basicInfo,

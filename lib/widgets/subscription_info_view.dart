@@ -109,8 +109,7 @@ class SubscriptionInfoDetailView extends StatelessWidget {
           ).show
         : appLocalizations.infiniteTime;
     return SelectionArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: SectionColumn(
         children: [
           generateSection(
             title: appLocalizations.trafficUsage,

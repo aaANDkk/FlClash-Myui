@@ -10,6 +10,15 @@ NetworkInterfaceLister listNetworkInterfaces =
     ({bool includeLoopback = false}) =>
         NetworkInterface.list(includeLoopback: includeLoopback);
 
+Uri? httpUri(String text) {
+  final uri = Uri.tryParse(text);
+  return uri != null &&
+          (uri.isScheme('http') || uri.isScheme('https')) &&
+          uri.host.isNotEmpty
+      ? uri
+      : null;
+}
+
 extension NetworkInterfaceExt on NetworkInterface {
   bool get isWifi {
     final nameLowCase = name.toLowerCase();

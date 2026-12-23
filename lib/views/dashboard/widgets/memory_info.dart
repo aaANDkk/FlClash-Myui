@@ -247,7 +247,7 @@ class _MemoryInfoState extends ConsumerState<MemoryInfo>
     final summary = _MemorySummary(trend: showTrend, density: density);
     return DashboardCard(
       semanticLabel: appLocalizations.memoryInfo,
-      onTap: _showDetail,
+      onTap: mobile ? _showDetail : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: mobile ? MainAxisSize.min : MainAxisSize.max,
@@ -274,8 +274,8 @@ class _MemoryInfoState extends ConsumerState<MemoryInfo>
             height: mobile
                 ? 12
                 : density.isCompact
-                ? 4
-                : 6,
+                ? 6
+                : 8,
           ),
           if (mobile) summary else Expanded(child: summary),
         ],

@@ -38,14 +38,14 @@ class _AndroidContainerState extends ConsumerState<AndroidManager>
       }
     });
     ref.listenManual(loadedLocaleProvider, (prev, next) {
-      if (prev != null && prev != next && !safeModeBuild) {
+      if (prev != null && prev != next && !developerBuild) {
         app?.initShortcuts();
       }
     });
     ref.listenManual(sharedStateProvider, (prev, next) {
       if (prev != next) {
         debouncer.call(FunctionTag.saveSharedFile, () async {
-          await preferences.saveShareState(next);
+          await preferences.saveShareState(ref.read(sharedStateProvider));
         }, duration: const Duration(seconds: 1));
         service?.syncState(next);
       }

@@ -14,6 +14,7 @@ class ProxyListFieldRow extends StatelessWidget {
   final String title;
   final List<String> path;
   final int itemMaxLength;
+  final String? emptyText;
   final Widget? leading;
 
   const ProxyListFieldRow({
@@ -22,6 +23,7 @@ class ProxyListFieldRow extends StatelessWidget {
     required this.title,
     required this.path,
     required this.itemMaxLength,
+    this.emptyText,
     this.leading,
   });
 
@@ -32,7 +34,7 @@ class ProxyListFieldRow extends StatelessWidget {
     return ProxyPickerFieldRow(
       title: title,
       value: items.isEmpty
-          ? appLocalizations.none
+          ? emptyText ?? appLocalizations.none
           : appLocalizations.itemsCount(items.length),
       leading: leading,
       onPressed: () => Navigator.of(context).push(

@@ -118,6 +118,7 @@ void main() {
                 ),
               ),
             );
+            await tester.pumpAndSettle();
             expect(find.text('$percent%'), findsOneWidget);
             _expectRing(
               tester,

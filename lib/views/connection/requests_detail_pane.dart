@@ -162,7 +162,9 @@ class RequestsDetailPane extends StatelessWidget {
             bottom: context.bottomInset,
           ),
           child: Padding(
-            padding: _detailMargin,
+            padding: detail == null
+                ? const EdgeInsetsDirectional.fromSTEB(4, 0, 12, 0)
+                : _detailMargin,
             child: detail == null ? overview : _DetailCard(detail),
           ),
         );

@@ -538,68 +538,75 @@ class _EditProxyGroupViewState extends ConsumerState<EditProxyGroupView> {
       body: CustomScrollView(
         key: ValueKey(_revision),
         slivers: [
-          SliverCustomIssuesBanner(issues: issues),
-          SliverPadding(
-            padding: context.listInsets.page(),
-            sliver: SliverList.list(
-              children: [
-                generateSection(
-                  title: appLocalizations.general,
-                  items: [
-                    _field(
-                      (state) => state.name,
-                      (value) => GroupNameFieldRow(
-                        name: value,
-                        invalid: nameInvalid,
-                        onSubmitted: _handleSave,
-                      ),
-                    ),
-                    _field(
-                      (state) => state.type,
-                      (value) => GroupTypeFieldRow(
-                        type: value,
-                        onPressed: () => showGroupTypeOptions(context, ref),
-                      ),
-                    ),
-                    _field(
-                      (state) => state.icon,
-                      (value) => GroupIconFieldRow(
-                        icon: value,
-                        onPressed: () =>
-                            showGroupIconPicker(context, ref, value?.value),
-                      ),
+          SliverSections(
+            banner: CustomIssuesBanner(issues: issues),
+            padded: false,
+            slivers: [
+              SliverPadding(
+                padding: context.listInsets.page(),
+                sliver: SliverList.list(
+                  children: [
+                    generateSection(
+                      title: appLocalizations.general,
+                      items: [
+                        _field(
+                          (state) => state.name,
+                          (value) => GroupNameFieldRow(
+                            name: value,
+                            invalid: nameInvalid,
+                            onSubmitted: _handleSave,
+                          ),
+                        ),
+                        _field(
+                          (state) => state.type,
+                          (value) => GroupTypeFieldRow(
+                            type: value,
+                            onPressed: () => showGroupTypeOptions(context, ref),
+                          ),
+                        ),
+                        _field(
+                          (state) => state.icon,
+                          (value) => GroupIconFieldRow(
+                            icon: value,
+                            onPressed: () =>
+                                showGroupIconPicker(context, ref, value?.value),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
-          ),
-          SliverPadding(
-            padding: context.listInsets.page(),
-            sliver: const ProxyGroupMembersSliver(),
-          ),
-          SliverPadding(
-            padding: context.listInsets.page().copyWith(
-              bottom: 20 + context.bottomInset,
-            ),
-            sliver: SliverList.list(
-              children: [
-                _buildOptions(emptyFallbackIssues: emptyFallbackIssues),
-                generateSection(
-                  title: appLocalizations.action,
-                  items: [
-                    if (!_isNew)
-                      FormRow(
-                        title: appLocalizations.delete,
-                        titleStyle: TextStyle(color: context.colorScheme.error),
-                        onPressed: () {
-                          _handleDelete(profileId);
-                        },
-                      ),
+              ),
+              SliverPadding(
+                padding: context.listInsets.page(),
+                sliver: const ProxyGroupMembersSliver(),
+              ),
+              SliverPadding(
+                padding: context.listInsets.page().copyWith(
+                  bottom: 20 + context.bottomInset,
+                ),
+                sliver: SliverList.list(
+                  children: [
+                    _buildOptions(emptyFallbackIssues: emptyFallbackIssues),
+                    generateSection(
+                      title: appLocalizations.action,
+                      items: [
+                        if (!_isNew)
+                          FormRow(
+                            title: appLocalizations.delete,
+                            titleStyle: TextStyle(
+                              color: context.colorScheme.error,
+                            ),
+                            onPressed: () {
+                              _handleDelete(profileId);
+                            },
+                          ),
+                      ],
+                    ),
                   ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),

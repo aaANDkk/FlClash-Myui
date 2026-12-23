@@ -1,7 +1,7 @@
 globalThis.FlClashSite = (() => {
   'use strict';
 
-  const REPO = 'https://github.com/chen08209/FlClash';
+  const REPO = 'https://github.com/concord-net/FlClash';
   const FIRST_PAGE = 6;
   const MAX_STAGGER = 16;
   const TYPE_BY_TITLE = {
@@ -17,13 +17,13 @@ globalThis.FlClashSite = (() => {
 
   const STRINGS = {
     en: {
-      pageTitle: 'FlClash – Clash Meta (mihomo) proxy client for Android, Windows, macOS and Linux',
+      pageTitle: 'FlClash – Clash proxy client for Android, Windows, macOS and Linux',
       pageDescription:
-        'FlClash is a free, open-source Clash Meta (mihomo) proxy client for Android, Windows, macOS and Linux, with rule routing, TUN mode and subscription import. No ads.',
+        'FlClash is a free, open-source Clash proxy client for Android, Windows, macOS and Linux, built on the Concord core, with rule routing, TUN mode and subscription import. No ads.',
       skip: 'Skip to downloads',
       langGroup: 'Language',
       heroFor: 'for',
-      heroLede: 'A multi-platform proxy client based on Clash Meta (mihomo). Simple to use, open source and ad-free.',
+      heroLede: 'A multi-platform proxy client based on the Concord core. Simple to use, open source and ad-free.',
       heroRelease: (v, d) => `${v} · ${d}`,
       ctaDownload: (p) => `Download for ${p}`,
       ctaChoose: 'Choose a download',
@@ -86,18 +86,19 @@ globalThis.FlClashSite = (() => {
       typeRevert: 'Reverts',
       footLicense: 'Free and open source under GPL-3.0.',
       footUpdated: 'This page updates with every release.',
+      footUi: 'Interface built with',
       footReleases: 'Releases',
       footTelegram: 'Telegram channel',
       stars: (n) => `${n} stars on GitHub`,
     },
     zh: {
-      pageTitle: 'FlClash – 基于 Clash Meta（mihomo）的多平台代理客户端，支持 Android、Windows、macOS、Linux',
+      pageTitle: 'FlClash – 基于 Concord 内核的多平台代理客户端，支持 Android、Windows、macOS、Linux',
       pageDescription:
-        'FlClash 是免费开源的 Clash Meta（mihomo）代理客户端，支持 Android、Windows、macOS 与 Linux，提供规则分流、TUN 模式与订阅导入，没有广告。',
+        'FlClash 是免费开源的 Clash 代理客户端，基于 Concord 内核，支持 Android、Windows、macOS 与 Linux，提供规则分流、TUN 模式与订阅导入，没有广告。',
       skip: '跳到下载',
       langGroup: '语言',
       heroFor: '适用于',
-      heroLede: '基于 Clash Meta（mihomo）内核的多平台代理客户端。简单易用，开源，无广告。',
+      heroLede: '基于 Concord 内核的多平台代理客户端。简单易用，开源，无广告。',
       heroRelease: (v, d) => `${v} · ${d}`,
       ctaDownload: (p) => `下载 ${p} 版`,
       ctaChoose: '选择下载版本',
@@ -159,6 +160,7 @@ globalThis.FlClashSite = (() => {
       typeRevert: '回退',
       footLicense: '以 GPL-3.0 协议免费开源。',
       footUpdated: '本页随每次发布自动更新。',
+      footUi: '界面基于',
       footReleases: '发布页',
       footTelegram: 'Telegram 频道',
       stars: (n) => `GitHub 上有 ${n} 个星标`,

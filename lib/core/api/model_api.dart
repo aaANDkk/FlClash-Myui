@@ -42,6 +42,7 @@ extension ModelApi on CoreApi {
     await outboundIp(
       params.proxyName,
       params.urls,
+      reuse: params.reuse,
       timeout: params.timeout,
       guard: guard,
     ),

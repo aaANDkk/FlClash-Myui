@@ -103,6 +103,58 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('the saved TUN switch stays on after a failure', (tester) async {
+    container
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith.tun(enable: true));
+    await pumpItem(tester, const TUNItem());
+    container.read(tunAuthorizationStateProvider.notifier).value =
+        const TunDisabled();
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  testWidgets('VPN addresses validate and preserve the disabled IPv6 address', (
+    tester,
+  ) async {
+    await pumpItem(tester, const VpnSections());
+    final l = currentAppLocalizations;
+    expect(find.textContaining(l.vpnAddressHint), findsOneWidget);
+    final v4 = find.text(l.vpnAddress('IPv4'));
+    final v6 = find.text(l.vpnAddress('IPv6'));
+    Future<void> submit(String value) async {
+      await tester.enterText(find.byType(TextField), value);
+      await tester.tap(find.text(l.submit));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(v6, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(find.byType(InputDialog), findsNothing);
+    await tester.tap(v4);
+    await tester.pumpAndSettle();
+    await submit('bad');
+    expect(find.text(l.invalidVpnAddress('IPv4')), findsOneWidget);
+    await submit('10.0.0.2/30');
+    expect(find.text(l.vpnAddressSpace4), findsOneWidget);
+    expect(container.read(vpnSettingProvider).inet4Address, '');
+    await submit('10.1.2.1/24');
+    expect(container.read(vpnSettingProvider).inet4Address, '10.1.2.1/24');
+    await tester.tap(find.text('IPv6'));
+    await tester.pumpAndSettle();
+    await tester.tap(v6);
+    await tester.pumpAndSettle();
+    await submit('fd12::1/64');
+    await tester.tap(find.text('IPv6'));
+    await tester.pumpAndSettle();
+    expect(container.read(vpnSettingProvider).inet6Address, 'fd12::1/64');
+    await tester.tap(v4);
+    await tester.pumpAndSettle();
+    await submit('');
+    expect(container.read(vpnSettingProvider).inet4Address, '');
+  });
+
   group('toggles write to their own setting', () {
     for (final testCase in _toggleCases) {
       testWidgets('${testCase.name} flips both ways', (tester) async {

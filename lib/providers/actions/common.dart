@@ -18,7 +18,7 @@ class CommonAction extends _$CommonAction {
 
   void toggleRunning() {
     final running = !ref.read(isStartProvider);
-    if (!ref.read(safeModeProvider) && _core.androidService != null) {
+    if (!ref.read(isDeveloperBuildProvider) && _core.androidService != null) {
       final view = ref.read(androidServiceViewProvider);
       if (running && (!view.known || view.animation == true)) return;
       ref.read(androidServiceViewProvider.notifier).animate(running);

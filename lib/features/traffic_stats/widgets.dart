@@ -2046,7 +2046,6 @@ class _TrafficStatsRankingAllViewState
                 slivers: [
                   SliverToBoxAdapter(
                     child: ListHeader(
-                      atTop: true,
                       title: widget.scope,
                       trailing: Text(
                         trafficStatsFormatBytes(widget.sumTotal),
@@ -2055,7 +2054,6 @@ class _TrafficStatsRankingAllViewState
                     ),
                   ),
                   generateSliverSection<TrafficStatsItem>(
-                    atTop: true,
                     items: filtered,
                     itemBuilder: (item) => _TrafficStatsRankRow(
                       key: ValueKey(item.name),

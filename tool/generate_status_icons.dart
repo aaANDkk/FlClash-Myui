@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:xml/xml.dart';
+
 import 'src/icons/ico.dart';
 
 const sourceDir = 'assets_source/images/icon';
@@ -135,14 +137,20 @@ class _Renderer {
 
   Future<File> monochrome(File source) async {
     final copy = File('${tempDir.path}/mono-${_basename(source)}');
-    await copy.writeAsString(
-      (await source.readAsString())
-          .replaceFirst(RegExp(r'<g id="lights">[\s\S]*?</g>'), '')
-          .replaceAllMapped(
-            RegExp(r'\b(fill|stroke)="(?!none")[^"]*"'),
-            (match) => '${match[1]}="#000000"',
-          ),
-    );
+    final document = XmlDocument.parse(await source.readAsString());
+    document.descendantElements
+        .where((element) => element.getAttribute('id') == 'lights')
+        .toList()
+        .forEach((lights) => lights.remove());
+    for (final element in document.descendantElements) {
+      for (final paint in element.attributes) {
+        if (const {'fill', 'stroke'}.contains(paint.name.local) &&
+            paint.value != 'none') {
+          paint.value = '#000000';
+        }
+      }
+    }
+    await copy.writeAsString(document.toXmlString());
     return copy;
   }
 

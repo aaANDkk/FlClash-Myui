@@ -183,7 +183,7 @@ void main() {
       [(module: on, details: moduleDetails('', moduleRead()))],
     );
     expect(
-      [for (final source in sources) (source.name, source.enabled)],
+      [for (final source in sources) (source.name, source.text != null)],
       [('1', true), ('2', false), ('3', false)],
     );
   });

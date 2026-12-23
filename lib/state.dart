@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:fl_clash/core/error_message.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/config.dart';
@@ -13,7 +14,7 @@ import 'common/common.dart';
 import 'enum/enum.dart';
 import 'models/models.dart';
 
-typedef AppliedInputs = (SetupState, ConfigInputs, SetupParams);
+typedef AppliedInputs = (SetupState, ConfigInputs, CoreOptions);
 
 sealed class AppliedConfig {
   const AppliedConfig();
@@ -28,14 +29,32 @@ final class AppliedFallback extends AppliedConfig {
   const AppliedFallback();
 }
 
+typedef ApplyKey = ({
+  String? digest,
+  Recipe recipe,
+  TailscaleInbound tailscaleInbound,
+  Map<String, Object?> host,
+  CoreOptions options,
+});
+
+/// The digest covers the config text only, so the rest of the key must match too.
+bool canSkipApply(AppliedConfig applied, ApplyKey next) => switch (applied) {
+  AppliedRunning(key: final last) =>
+    next.digest != null &&
+        next.digest == last.digest &&
+        next.recipe == last.recipe &&
+        next.tailscaleInbound == last.tailscaleInbound &&
+        const DeepCollectionEquality().equals(next.host, last.host) &&
+        next.options == last.options,
+  _ => false,
+};
+
 final class AppliedRunning extends AppliedConfig {
-  const AppliedRunning(this.md5, [this.built, this.via]);
+  const AppliedRunning(this.key, this.built, [this.via]);
 
-  final String md5;
+  final ApplyKey key;
   final String? via;
-
-  /// Absent for a run taken over by its saved md5.
-  final ({ConfigCounts counts, AppliedInputs inputs})? built;
+  final ({ConfigCounts counts, AppliedInputs inputs}) built;
 }
 
 class GlobalState {
@@ -73,14 +92,14 @@ class GlobalState {
     return _instance!;
   }
 
-  String? get lastConfigMd5 => switch (_appliedConfig) {
-    AppliedRunning(:final md5) => md5,
+  String? get lastConfigDigest => switch (_appliedConfig) {
+    AppliedRunning(:final key) => key.digest,
     _ => null,
   };
 
   ConfigCounts? get lastConfigCounts => switch (_appliedConfig) {
-    AppliedRunning(:final built) => built?.counts ?? _fallbackConfigCounts,
-    AppliedFallback() => configCountsOf(const {}),
+    AppliedRunning(:final built) => built.counts,
+    AppliedFallback() => _fallbackConfigCounts ?? noConfigCounts,
     AppliedUnknown() => _fallbackConfigCounts,
   };
 
@@ -90,9 +109,7 @@ class GlobalState {
   }
 
   void addLog(Log log) {
-    if (isAttach) {
-      container.read(logsProvider.notifier).add(log);
-    }
+    container.read(logsProvider.notifier).add(log);
   }
 
   String get ua => container

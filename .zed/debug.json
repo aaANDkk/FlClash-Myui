@@ -9,7 +9,7 @@
     "toolArgs": ["--dart-define-from-file", "env.json"],
   },
   {
-    "label": "Flutter App (Safe Mode)",
+    "label": "Flutter App (Developer)",
     "adapter": "Dart",
     "type": "flutter",
     "request": "launch",
@@ -18,7 +18,7 @@
     "toolArgs": [
       "--dart-define-from-file",
       "env.json",
-      "--dart-define=SAFE_MODE=true",
+      "--dart-define=DEVELOPER=true",
     ],
   },
 ]

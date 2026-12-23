@@ -6,9 +6,11 @@ import com.follow.clash.common.RunIntentArbiter
 import com.follow.clash.common.runIdOf
 import com.follow.clash.models.RunObservation
 import com.follow.clash.models.SharedState
+import com.follow.clash.models.StoredState
 import com.follow.clash.plugins.ServiceChannel
 import com.follow.clash.service.models.NotificationParams
 import com.follow.clash.service.models.VpnOptions
+import com.follow.clash.core.CoreCallException
 import com.google.gson.Gson
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -31,6 +33,13 @@ enum class RunState {
     STOPPED,
 }
 
+/** An unavailable tile takes no taps, so a start stays tappable while it waits on a permission dialog. */
+enum class TileState {
+    ACTIVE,
+    INACTIVE,
+    UNAVAILABLE,
+}
+
 internal typealias RunRequest = RunIntentArbiter.Token
 
 internal data class ServiceRuntime(
@@ -48,16 +57,17 @@ internal const val INVALID_CONFIG_MESSAGE = "Invalid configuration."
 internal const val VPN_PERMISSION_MESSAGE = "VPN permission required."
 internal const val START_FAILED_MESSAGE = "Failed to start service."
 
-private typealias OpenRun = suspend (RunRequest, VpnOptions, StartKind, SharedState?) -> Unit
+private typealias OpenRun = suspend (RunRequest, VpnOptions, StartKind, StoredState?) -> Unit
 
 private enum class StartKind {
     START,
     RESTART,
 }
 
-internal enum class StartFailure(val code: String) {
-    VPN_PERMISSION("vpn_permission"),
-    SERVICE("service"),
+internal sealed class ServiceFailure(val code: String) {
+    data object VpnPermission : ServiceFailure("vpn_permission")
+    data object Start : ServiceFailure("service")
+    class Tun(val message: String) : ServiceFailure("tun")
 }
 
 /**
@@ -66,15 +76,17 @@ internal enum class StartFailure(val code: String) {
  * runs, so no path can leave it claiming a service that is not there.
  */
 internal class ServiceStateMachine(private val host: ServiceStateHost) {
+    val spool: UsageSpool get() = host.spool
     private val arbiter = RunIntentArbiter()
     private var intent = 0L
     private var outstanding = 0
-    private var failure: StartFailure? = null
+    private var failure: ServiceFailure? = null
     private var sequence = 0L
     private val publications = MutableStateFlow<Observation?>(null)
     val changes = publications.asStateFlow()
 
     private val mutableRunState = MutableStateFlow(RunState.STOPPED)
+    private val mutableTileState = MutableStateFlow(TileState.INACTIVE)
     private val transitionLock = Mutex()
     private val startPreparationLock = Mutex()
     private val sharedStateLock = Any()
@@ -98,6 +110,8 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     private var transition: RunState? = null
 
     val runState = mutableRunState.asStateFlow()
+
+    val tileState = mutableTileState.asStateFlow()
 
     val isRunRequested: Boolean
         get() = arbiter.isRunningRequested
@@ -241,9 +255,13 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         BroadcastAction.VPN_REVOKED -> runIdOf(extra)?.let { handleRevoke(it) } ?: CompletableDeferred(Unit)
     }
 
-    private fun handleRevoke(run: RunId): Deferred<Unit> {
+    fun handleTunFault(run: RunId, reason: String) = handleRevoke(run, ServiceFailure.Tun(reason))
+
+    private fun handleRevoke(run: RunId, fault: ServiceFailure.Tun? = null): Deferred<Unit> {
         val (stopped, binding) = synchronized(runLock) {
-            val revoked = runtime?.takeIf { it.run == run } ?: return CompletableDeferred(Unit)
+            // The system revokes and detaches the tunnel before broadcasting. A Core fault still has its run.
+            val candidate = if (fault == null) runtime else liveRuntime()
+            val revoked = candidate?.takeIf { it.run == run } ?: return CompletableDeferred(Unit)
             runtime = null
             settleStopped(revoked.satisfiedBy) to runner.bindingIdentity
         }
@@ -252,9 +270,9 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
                 if (runtime == null && binding != null && runner.bindingIdentity === binding) stopLocked()
                 publish()
             }
-            if (stopped != null) {
-                host.showToast(sharedState.stopTip)
-                notifyStopped(stopped)
+            if (stopped != null && isCurrent(stopped)) {
+                if (fault == null) host.showToast(sharedState.stopTip)
+                notifyStopped(stopped, fault)
             }
         }
     }
@@ -426,13 +444,13 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     private suspend fun startFromPreferences(request: RunRequest, open: OpenRun) {
         if (!isCurrent(request)) return abandon(request)
         val state = try {
-            restoreSharedState(host.loadSharedState())
+            host.loadStoredState().let { stored -> stored.copy(shared = restoreSharedState(stored.shared)) }
         } catch (error: Exception) {
             host.log("Unable to restore service state: $error")
             return abandon(request)
         }
-        val options = state.vpnOptions
-        if (state.setupParams == null || options == null) {
+        val options = state.shared.vpnOptions
+        if (options == null) {
             host.showToast(MISSING_CONFIG_MESSAGE)
             abandon(request)
             return
@@ -441,7 +459,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     private suspend fun boot(
-        request: RunRequest, options: VpnOptions, kind: StartKind, state: SharedState?,
+        request: RunRequest, options: VpnOptions, kind: StartKind, state: StoredState?,
     ) {
         if (options.enable && !host.isVpnPermissionGranted()) return abandon(request)
         if (state != null && !setupCore(request, state)) return abandon(request)
@@ -449,7 +467,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
     }
 
     private suspend fun ordinary(
-        request: RunRequest, options: VpnOptions, kind: StartKind, state: SharedState?,
+        request: RunRequest, options: VpnOptions, kind: StartKind, state: StoredState?,
     ) {
         if (state != null && !setupCore(request, state)) return abandon(request)
         if (!isCurrent(request)) return abandon(request)
@@ -466,7 +484,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
             if (!isCurrent(request)) return@withLock abandon(request)
             if (!prepareVpn(request, ServiceMode.of(options))) {
                 if (host.app() == null && isCurrent(request)) host.showToast(VPN_PERMISSION_MESSAGE)
-                return@withLock abandon(request, StartFailure.VPN_PERMISSION)
+                return@withLock abandon(request, ServiceFailure.VpnPermission)
             }
             runStart(request, options, kind)
         }
@@ -477,25 +495,21 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         host.updateMitm(sharedState.mitm)
     }
 
-    private suspend fun setupCore(request: RunRequest, state: SharedState): Boolean {
+    private suspend fun setupCore(request: RunRequest, state: StoredState): Boolean {
         if (!transitionLock.withLock { isCurrent(request) }) return false
-        host.showToast(state.startTip)
+        host.showToast(state.shared.startTip)
         return host.quickSetup(
             initParams(host.homeDirPath, host.sdkInt),
-            Gson().toJson(state.setupParams),
+            Gson().toJson(replayOf(state, host.platformSecrets())),
         ).fold(
-            onSuccess = { message ->
-                if (message.isEmpty()) {
-                    true
-                } else {
-                    host.log("Unable to set up core: $message")
-                    showConfigError(message)
-                    false
-                }
-            },
+            onSuccess = { true },
             onFailure = { error ->
                 host.log("Unable to set up core: $error")
-                showConfigError(error.message)
+                if ((error as? CoreCallException)?.nothingSaved == true) {
+                    host.showToast(MISSING_CONFIG_MESSAGE)
+                } else {
+                    showConfigError(error.message)
+                }
                 false
             },
         )
@@ -510,21 +524,21 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         options: VpnOptions,
         kind: StartKind,
         open: OpenRun,
-        state: SharedState? = null,
+        state: StoredState? = null,
     ) = try {
         open(request, options, kind, state)
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
         host.log("Unable to process service start request: $error")
-        abandon(request, StartFailure.SERVICE)
+        abandon(request, ServiceFailure.Start)
     }
 
-    private suspend fun abandon(request: RunRequest, failure: StartFailure? = null) {
+    private suspend fun abandon(request: RunRequest, failure: ServiceFailure? = null) {
         val stopped = settleStopped(request)
         reconcileStopped()
         if (stopped == null) return
-        if (failure == StartFailure.SERVICE && host.channel() == null) host.showToast(START_FAILED_MESSAGE)
+        if (failure == ServiceFailure.Start && host.channel() == null) host.showToast(START_FAILED_MESSAGE)
         notifyStopped(stopped, failure)
     }
 
@@ -537,7 +551,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
                 startRun(request, options) && isCurrent(request)
             }
         }
-        if (!started) abandon(request, StartFailure.SERVICE)
+        if (!started) abandon(request, ServiceFailure.Start)
     }
 
     private suspend fun startRun(request: RunRequest, options: VpnOptions): Boolean {
@@ -620,6 +634,7 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         val failure: String?,
         val failedOperation: Int?,
         val failedControl: Int?,
+        val failureMessage: String?,
     )
 
     fun refresh() = synchronized(runLock) { publish() }
@@ -659,8 +674,15 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
             ++sequence, intent, current.running || paused, paused,
             state == RunState.STARTED || idle, live?.run, live?.observation, owner,
             problem?.code, problem?.let { command?.revision }, problem?.let { command?.control },
+            (problem as? ServiceFailure.Tun)?.message,
         )
         mutableRunState.value = state
+        mutableTileState.value = when {
+            transition != null -> TileState.UNAVAILABLE
+            runtime == null -> TileState.INACTIVE
+            current.running -> TileState.ACTIVE
+            else -> TileState.UNAVAILABLE
+        }
     }
 
     private suspend fun prepareVpn(request: RunRequest, mode: ServiceMode): Boolean {
@@ -714,13 +736,14 @@ internal class ServiceStateMachine(private val host: ServiceStateHost) {
         stopped
     }
 
-    private fun notifyStopped(stopped: RunRequest, failure: StartFailure? = null) {
-        synchronized(runLock) {
-            if (failure != null && isCurrent(stopped)) {
-                this.failure = failure
-                publish()
-            }
+    private fun notifyStopped(stopped: RunRequest, failure: ServiceFailure? = null) {
+        val unpublished = synchronized(runLock) {
+            if (failure == null || !isCurrent(stopped)) return@synchronized null
+            this.failure = failure
+            publish()
+            failure.takeIf { publications.value?.failure == null }
         }
+        if (unpublished is ServiceFailure.Tun) host.showToast(unpublished.message)
         host.notifyStopped { isCurrent(stopped) }
     }
 

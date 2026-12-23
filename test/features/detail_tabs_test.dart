@@ -39,7 +39,7 @@ void main() {
                 (
                   'Tab $i',
                   (context) => Padding(
-                    padding: detailTabPaddingOf(context),
+                    padding: EdgeInsets.only(top: context.contentTopPadding),
                     child: Text('Body $i'),
                   ),
                 ),

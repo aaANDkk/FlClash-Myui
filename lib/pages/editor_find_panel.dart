@@ -36,28 +36,20 @@ class FindPanel extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    // On macOS a focused text field hands Escape to the input method, which
-    // comes back as a DismissIntent rather than a key event.
-    return Actions(
-      actions: {
-        DismissIntent: CallbackAction<DismissIntent>(
-          onInvoke: (_) => controller.hide(),
-        ),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, shift: true):
+            controller.previous,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter, shift: true):
+            controller.previous,
       },
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): controller.hide,
-          const SingleActivator(LogicalKeyboardKey.enter, shift: true):
-              controller.previous,
-        },
-        child: Container(
-          margin: EdgeInsets.only(top: topInset),
-          padding: _findPanelPadding,
-          color: context.surfaceLevel.colorOf(context.colorScheme),
-          child: GooSurface(
-            color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
-            child: LayoutBuilder(builder: _buildRows),
-          ),
+      child: Container(
+        margin: EdgeInsets.only(top: topInset),
+        padding: _findPanelPadding,
+        color: context.surfaceLevel.colorOf(context.colorScheme),
+        child: GooSurface(
+          color: context.raisedSurfaceLevel.colorOf(context.colorScheme),
+          child: LayoutBuilder(builder: _buildRows),
         ),
       ),
     );

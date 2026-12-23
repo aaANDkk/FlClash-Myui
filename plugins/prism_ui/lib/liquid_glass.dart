@@ -773,14 +773,21 @@ class LiquidGlass extends StatelessWidget {
   }
 
   /// Stands a button's content on glass, for a button with no fill.
-  static ButtonLayerBuilder buttonBackground(
-    LiquidGlassStyle Function(Set<WidgetState> states) styleOf,
+  /// A pane tinted with what [fillOf] resolves, clear where that is null.
+  static ButtonBackground buttonBackground(
+    ColorScheme colorScheme,
+    Color? Function(Set<WidgetState> states) fillOf,
   ) {
-    return (context, states, child) => LiquidGlass(
-      style: styleOf(states),
-      pressed: states.contains(WidgetState.pressed),
-      child: child,
-    );
+    return ButtonBackground((context, states, child) {
+      final fill = fillOf(states);
+      return LiquidGlass(
+        style: fill == null
+            ? LiquidGlassStyle.regular(colorScheme)
+            : LiquidGlassStyle.tinted(colorScheme, fill),
+        pressed: states.contains(WidgetState.pressed),
+        child: child,
+      );
+    }, fill: WidgetStateProperty.resolveWith(fillOf));
   }
 
   @override
@@ -1265,7 +1272,12 @@ class LiquidGlassPane {
     double? holdFrost,
     bool steadyFrost = false,
     Object? group,
+    double fade = 1,
   }) {
+    if (fade <= 0) {
+      clear();
+      return;
+    }
     final pane = _layer.layer ??= _LiquidGlassLayer();
     final placed = shape._placed(rect);
     pane
@@ -1277,7 +1289,8 @@ class LiquidGlassPane {
       ..hold = hold
       ..holdFrost = holdFrost
       ..steadyFrost = steadyFrost
-      ..group = group;
+      ..group = group
+      ..fade = fade;
     context.addLayer(pane);
     // Cast before the pane, a shadow lies in what it captures, and shows as
     // noise through a lens.
@@ -1385,11 +1398,12 @@ class _LiquidGlassLayer extends Layer {
   double? holdFrost;
   bool steadyFrost = false;
   Object? group;
+  double fade = 1;
   _Placement? _held;
   _Placement? _heldHaze;
 
   ui.Picture? _frost;
-  (Rect, _PlacedShape, LiquidGlassStyle)? _frostKey;
+  (Rect, _PlacedShape, LiquidGlassStyle, double)? _frostKey;
 
   int _capturedPass = -1;
   ui.Picture? _captured;
@@ -1424,7 +1438,7 @@ class _LiquidGlassLayer extends Layer {
   }
 
   void _addFrost(ui.SceneBuilder builder) {
-    final key = (rect, shape, style);
+    final key = (rect, shape, style, fade);
     if (_frost == null || key != _frostKey) {
       _frost?.dispose();
       _frost = _paintFrost();
@@ -1479,20 +1493,24 @@ class _LiquidGlassLayer extends Layer {
       contrastImage,
       contrastUv,
       mapping,
+      fade,
     );
     if (_captured != null && _captureInputKey == inputKey) {
       return;
     }
+    // Src would replace what lies behind a fading pane.
+    final blend = fade < 1 ? BlendMode.srcOver : blendMode;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     if (program == null) {
-      _frostFrom(canvas, atlas, mapping, blendMode, style);
+      _frostFrom(canvas, atlas, mapping, blend, style);
     } else {
       final uniforms = <double>[
         ..._uniformsToShape(atlas, -rect.topLeft, mapping, rect.size, style),
         ..._cachedLook(look),
         contrastUv?.dx ?? 0,
         contrastUv?.dy ?? 0,
+        fade,
       ];
       final shader = _captureShader ??= program.fragmentShader();
       shader
@@ -1507,7 +1525,7 @@ class _LiquidGlassLayer extends Layer {
       }
       final paint = Paint()
         ..shader = shader
-        ..blendMode = blendMode;
+        ..blendMode = blend;
       shape.draw(canvas, paint);
     }
     _hold(recorder.endRecording());
@@ -1541,12 +1559,18 @@ class _LiquidGlassLayer extends Layer {
         ..filterQuality = FilterQuality.low
         ..colorFilter = saturate,
     );
-    drawSlot(mapping.sample, Paint()..blendMode = blendMode);
+    drawSlot(
+      mapping.sample,
+      Paint()
+        ..color = Color.fromRGBO(0, 0, 0, fade)
+        ..blendMode = blendMode,
+    );
     if (mapping.haze case (:final sample, :final share) when share > 0) {
-      drawSlot(sample, Paint()..color = Color.fromRGBO(0, 0, 0, share));
+      drawSlot(sample, Paint()..color = Color.fromRGBO(0, 0, 0, share * fade));
     }
-    if (mapping.veil.a > 0) {
-      canvas.drawPaint(Paint()..color = mapping.veil);
+    final veil = mapping.veil;
+    if (veil.a > 0) {
+      canvas.drawPaint(Paint()..color = veil.withValues(alpha: veil.a * fade));
     }
     _drawFrost(canvas, overCapture: true);
     canvas.restore();
@@ -1589,10 +1613,10 @@ class _LiquidGlassLayer extends Layer {
   void _drawFrost(Canvas canvas, {bool overCapture = false}) {
     final tint = style.tint;
     final fill = Paint()
-      ..color = overCapture
-          ? tint
-          : tint.withValues(alpha: math.min(1, tint.a + 0.2));
-    final rim = style.rim;
+      ..color = tint.withValues(
+        alpha: (overCapture ? tint.a : math.min(1.0, tint.a + 0.2)) * fade,
+      );
+    final rim = style.rim * fade;
     final stroke = Paint()
       ..style = PaintingStyle.stroke
       ..shader = LinearGradient(
@@ -1607,14 +1631,16 @@ class _LiquidGlassLayer extends Layer {
     final hairline = Paint()
       ..style = PaintingStyle.stroke
       ..color = Colors.black.withValues(
-        alpha: (style.hairline + style._hairlineSide) / 2 * 0.3,
+        alpha: (style.hairline + style._hairlineSide) / 2 * 0.3 * fade,
       );
     shape
       ..draw(canvas, fill)
       ..stroke(canvas, stroke, style.rimWidth)
       ..stroke(canvas, hairline, _hairlineWidth);
     final geometry = shape.geometry;
-    geometry.rim?._paintShine(canvas, rect, geometry.corners.topLeft.x);
+    geometry.rim
+        ?.scale(fade)
+        ._paintShine(canvas, rect, geometry.corners.topLeft.x);
   }
 }
 

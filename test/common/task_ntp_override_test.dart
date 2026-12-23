@@ -2,7 +2,8 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yaml/yaml.dart';
+
+import '../helpers/core_compose.dart';
 
 const _profileNtp = <String, dynamic>{
   'enable': true,
@@ -16,30 +17,28 @@ const _overrides = ProfileOverrides(
   ntpOverrideKeys: {NtpOverrideKey.server, NtpOverrideKey.interval},
 );
 
-Future<YamlMap?> _ntpOf({
+Future<Map<String, Object?>?> _ntpOf({
   required Map<String, dynamic> rawConfig,
   ProfileOverrides overrides = _overrides,
 }) async {
-  final result = await makeRealProfileTask(
-    MakeRealProfileState(
-      profilesPath: '/profiles',
-      profileId: 1,
-      rawConfig: rawConfig,
-      realPatchConfig: const PatchClashConfig(),
-      overrides: overrides,
-      appendSystemDns: false,
-      proxyGroups: const [],
-      rules: const [],
-      addedRules: const [],
-      defaultUA: 'FlClash-Test',
+  final result = await composedByCore(
+    rawConfig,
+    recipePatchOf(
+      PatchInputs(
+        patchConfig: const PatchClashConfig(),
+        overrides: overrides,
+        appendSystemDns: false,
+        addedRules: const [],
+        defaultUA: 'FlClash-Test',
+      ),
     ),
   );
-  final config = loadYaml(result.yaml) as YamlMap;
-  return config['ntp'] as YamlMap?;
+  final config = result;
+  return config['ntp'] as Map<String, Object?>?;
 }
 
 void main() {
-  test('overrides only the selected NTP keys of a profile', () async {
+  composedTest('overrides only the selected NTP keys of a profile', () async {
     final ntp = await _ntpOf(rawConfig: {'ntp': _profileNtp});
 
     expect(ntp!['server'], 'time.cloudflare.com');
@@ -49,26 +48,30 @@ void main() {
     expect(ntp['write-to-system'], true);
   });
 
-  test('leaves the profile alone without picked keys', () async {
+  composedTest('leaves the profile alone without picked keys', () async {
     final ntp = await _ntpOf(
       rawConfig: {'ntp': _profileNtp},
       overrides: const ProfileOverrides(),
     );
 
     expect(ntp!['server'], 'ntp.aliyun.com');
-    expect(ntp.containsKey('interval'), isFalse);
+    expect(ntp, (await unpatchedByCore({'ntp': _profileNtp}))['ntp']);
   });
 
-  test('writes nothing for a profile without NTP', () async {
+  composedTest('leaves the default NTP to a profile without one', () async {
     expect(
       await _ntpOf(rawConfig: {}, overrides: const ProfileOverrides()),
-      isNull,
+      (await unpatchedByCore({}))['ntp'],
     );
   });
 
-  test('a profile without NTP gets only the selected keys', () async {
+  composedTest('a profile without NTP gets only the selected keys', () async {
     final ntp = await _ntpOf(rawConfig: {});
 
-    expect(ntp, {'server': 'time.cloudflare.com', 'interval': 60});
+    expect(ntp, {
+      ...(await unpatchedByCore({}))['ntp'] as Map,
+      'server': 'time.cloudflare.com',
+      'interval': 60,
+    });
   });
 }

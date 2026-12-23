@@ -6,18 +6,23 @@ import 'package:fl_clash/common/system_dns.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
-import 'package:rust_api/rust_api.dart' as rust_api;
-
-export 'package:fl_clash/core/desktop/privilege.dart' show Windows;
+import 'package:path/path.dart' as p;
+import 'package:native/native.dart' as native;
 
 typedef ProcessRunner =
     Future<ProcessResult> Function(String executable, List<String> arguments);
 
+@visibleForTesting
+ProcessRunner runProcess = Process.run;
+
+Future<ProcessResult> runSystemProcess(
+  String executable,
+  List<String> arguments,
+) => runProcess(executable, arguments);
+
 class System {
   static System? _instance;
   bool _isTV = false;
-
-  ProcessRunner runProcess = Process.run;
 
   System._internal();
 
@@ -48,7 +53,7 @@ class System {
       _isTV = info.isTelevision;
       return info.sdkInt;
     }
-    return rust_api.osMajorVersion();
+    return native.osMajorVersion();
   }
 
   /// A read-only nosuid mount at a path that changes every run: no elevation sticks.
@@ -70,14 +75,44 @@ class System {
       return File(helperUnitPath).existsSync();
     }
     if (Platform.isWindows) {
-      int? read(String value) =>
-          rust_api.readLocalMachineDword(key: helperServiceKey, value: value);
-      final start = read('Start');
-      return start != null &&
-          start != _serviceDisabled &&
-          read('DeleteFlag') != 1;
+      return windowsHelperRegistered(
+        dword: (value) =>
+            native.readLocalMachineDword(key: helperServiceKey, value: value),
+        string: (value) =>
+            native.readLocalMachineString(key: helperServiceKey, value: value),
+        helperCopy: windowsHelperCopyPath(),
+      );
     }
     return false;
+  }
+
+  @visibleForTesting
+  static bool windowsHelperRegistered({
+    required int? Function(String value) dword,
+    required String? Function(String value) string,
+    required String? helperCopy,
+  }) {
+    final start = dword('Start');
+    if (start == null ||
+        start == _serviceDisabled ||
+        dword('DeleteFlag') == 1) {
+      return false;
+    }
+    final command = string('ImagePath');
+    return command == null ||
+        helperCopy == null ||
+        isCurrentHelperCommand(command, helperCopy);
+  }
+
+  @visibleForTesting
+  static bool isCurrentHelperCommand(String command, String helperCopy) {
+    final match = RegExp(
+      r'^\s*(?:"([^"]+)"|([^\s"]+))\s+--owner-sid\s+(\S+)\s*$',
+    ).firstMatch(command);
+    if (match == null) {
+      return false;
+    }
+    return p.windows.equals(match[1] ?? match[2]!, helperCopy);
   }
 
   static const _inheritedAclPermissions =
@@ -130,11 +165,15 @@ class System {
 
 final system = System();
 
+String? windowsHelperCopyPath() {
+  final programFiles = native.programFilesDir();
+  return programFiles == null
+      ? null
+      : p.windows.join(programFiles, appHelperService, '$appHelperService.exe');
+}
+
 class MacOS implements SystemDnsPort {
   static MacOS? _instance;
-
-  @visibleForTesting
-  ProcessRunner runProcess = Process.run;
 
   MacOS._internal();
 

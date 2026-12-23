@@ -7,10 +7,10 @@ import 'sources.dart';
 final _materialIcon = RegExp(r'\b(?:Animated)?Icons\.\w+');
 
 void main() {
-  test('lib draws its icons from AppGlyphs, not Material icons', () {
+  test('lib and prism_ui draw their icons from glyphs, not Material icons', () {
     final offenders = <String>[];
 
-    for (final entity in sourceEntities()) {
+    for (final entity in sourceEntities(uiSourceRoots)) {
       if (entity is! File ||
           !entity.path.endsWith('.dart') ||
           entity.path.contains('/generated/')) {

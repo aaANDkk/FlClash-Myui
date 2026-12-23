@@ -1,7 +1,10 @@
 package com.follow.clash.models
 
 import com.follow.clash.common.AccessControlMode
-import com.follow.clash.sharedStateFrom
+import com.follow.clash.PlatformSecrets
+import com.follow.clash.platformSecretsFrom
+import com.follow.clash.replayOf
+import com.follow.clash.storedStateFrom
 import com.follow.clash.usageRecordingFrom
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -20,14 +23,14 @@ class SharedStateTest {
 
     @Test
     fun `only an old empty list on disk means both default routes`() {
-        fun routes(fields: String) = sharedStateFrom("""{"vpnOptions":{$fields}}""").vpnOptions?.routeAddress
+        fun routes(fields: String) = storedStateFrom("""{"vpnOptions":{$fields}}""").shared.vpnOptions?.routeAddress
 
         assertEquals(listOf("0.0.0.0/0", "::/0"), routes(""""routeAddress":[]"""))
         assertEquals(listOf("10.0.0.0/8"), routes(""""routeAddress":["10.0.0.0/8"]"""))
         assertEquals(emptyList<String>(), routes(""""routes":[]"""))
         assertEquals(emptyList<String>(), routes(""""routes":[],"routeAddress":["::/0"]"""))
-        assertNull(sharedStateFrom(null).vpnOptions)
-        assertNull(sharedStateFrom("""{"vpnOptions":null}""").vpnOptions)
+        assertNull(storedStateFrom(null).shared.vpnOptions)
+        assertNull(storedStateFrom("""{"vpnOptions":null}""").shared.vpnOptions)
     }
 
     @Test
@@ -35,19 +38,9 @@ class SharedStateTest {
         val sent = JsonParser.parseString(File("../../test/fixtures/vpn_routes.json").readText()).asJsonObject
         val options = sent["excluded"].asJsonObject
         options.add("routeAddress", options.remove("routes"))
-        val restored = sharedStateFrom("""{"vpnOptions":$options}""").vpnOptions!!
+        val restored = storedStateFrom("""{"vpnOptions":$options}""").shared.vpnOptions!!
         val reply = gson.toJsonTree(RunObservation(restored, 1234L))
         assertEquals(JsonParser.parseString(File("../../test/fixtures/vpn_run.json").readText()), reply)
-    }
-
-    @Test
-    fun `setup params reach the Core exactly as Flutter wrote them`() {
-        val params = """{"selected-map":{"GLOBAL":"auto"},"options":{"test-url":"t","skip-cert-verify":true},""" +
-            """"host":{"externalController":"127.0.0.1:9090","secret":"s","hostCredential":"h:s"}}"""
-
-        val state = gson.fromJson("""{"setupParams":$params}""", SharedState::class.java)
-
-        assertEquals(params, gson.toJson(state.setupParams))
     }
 
     @Test
@@ -76,10 +69,6 @@ class SharedStateTest {
                 "bypassDomain": ["example.test"],
                 "stack": "gvisor",
                 "routes": ["0.0.0.0/0"]
-              },
-              "setupParams": {
-                "test-url": "https://example.test/204",
-                "selected-map": {"GLOBAL": "auto"}
               }
             }
         """.trimIndent()
@@ -96,10 +85,6 @@ class SharedStateTest {
             state.vpnOptions?.accessControlProps?.mode,
         )
         assertEquals(listOf("0.0.0.0/0"), state.vpnOptions?.routeAddress)
-        assertEquals(
-            "auto",
-            state.setupParams?.getAsJsonObject("selected-map")?.get("GLOBAL")?.asString,
-        )
     }
 
     @Test
@@ -111,7 +96,6 @@ class SharedStateTest {
         assertEquals(false, defaults.onlyStatisticsProxy)
         assertEquals(true, defaults.showStopAction)
         assertNull(defaults.vpnOptions)
-        assertNull(defaults.setupParams)
     }
 
     @Test
@@ -125,7 +109,6 @@ class SharedStateTest {
         assertEquals("Starting VPN...", state.startTip)
         assertEquals("FlClash", state.currentProfileName)
         assertNull(state.vpnOptions)
-        assertNull(state.setupParams)
     }
 
     @Test
@@ -170,5 +153,66 @@ class SharedStateTest {
         val state = gson.fromJson(json, SharedState::class.java)
 
         assertNull(state.vpnOptions?.accessControlProps?.mode)
+    }
+
+    @Test
+    fun `the controller Flutter left in force is replayed, with its secret only while it is open`() {
+        val state = storedStateFrom("""{"externalController":"127.0.0.1:9090","externalControllerCors":true}""")
+        val secrets = PlatformSecrets(secret = "s", hostCredential = "u:p")
+
+        val open = replayOf(state, secrets).getAsJsonObject("platform")
+        assertEquals("127.0.0.1:9090", open.get("externalController").asString)
+        assertEquals("s", open.get("secret").asString)
+        assertEquals("u:p", open.get("hostCredential").asString)
+        val cors = open.getAsJsonObject("externalControllerCors")
+        assertEquals("[\"*\"]", cors.getAsJsonArray("allowOrigins").toString())
+        assertEquals(true, cors.get("allowPrivateNetwork").asBoolean)
+
+        val closed = replayOf(StoredState(), secrets).getAsJsonObject("platform")
+        assertEquals("", closed.get("externalController").asString)
+        assertNull(closed.get("secret"))
+        assertEquals("[]", closed.getAsJsonObject("externalControllerCors").getAsJsonArray("allowOrigins").toString())
+    }
+
+    @Test
+    fun `the first start after an upgrade replays what the old app left, controller included`() {
+        val stored = storedStateFrom(File("../../test/fixtures/shared_state_before_replay.json").readText())
+
+        val replay = replayOf(stored, PlatformSecrets(secret = "s", hostCredential = "u:p"))
+
+        val platform = replay.getAsJsonObject("platform")
+        assertEquals("127.0.0.1:9090", platform.get("externalController").asString)
+        assertEquals("s", platform.get("secret").asString)
+        assertEquals("u:p", platform.get("hostCredential").asString)
+        assertEquals(true, platform.getAsJsonObject("externalControllerCors").get("allowPrivateNetwork").asBoolean)
+        val legacy = replay.getAsJsonObject("legacy")
+        assertEquals(setOf("selection", "options", "tailscaleInbound"), legacy.keySet())
+        assertEquals("HK", legacy.getAsJsonObject("selection").get("Proxy").asString)
+        assertEquals(true, stored.shared.vpnOptions?.enable)
+    }
+
+    @Test
+    fun `a controller the new app saved closed stays closed beside the old app's setup`() {
+        val stored = storedStateFrom(
+            """{"externalController":"","externalControllerCors":false,
+               "setupParams":{"selection":{},"host":{"externalController":"127.0.0.1:9090",
+               "externalControllerCors":{"allowOrigins":["*"],"allowPrivateNetwork":true}}}}""",
+        )
+
+        val platform = replayOf(stored, PlatformSecrets(secret = "s", hostCredential = "")).getAsJsonObject("platform")
+
+        assertEquals("", platform.get("externalController").asString)
+        assertNull(platform.get("secret"))
+        assertEquals(false, platform.getAsJsonObject("externalControllerCors").get("allowPrivateNetwork").asBoolean)
+        assertNotNull(replayOf(stored, PlatformSecrets("", "")).get("legacy"))
+        assertNull(replayOf(StoredState(), PlatformSecrets("", "")).get("legacy"))
+    }
+
+    @Test
+    fun `the secret is read from the app's config and the login as it is stored`() {
+        val secrets = platformSecretsFrom("""{"patchClashConfig":{"secret":"s"}}""", "u:p")
+
+        assertEquals(PlatformSecrets(secret = "s", hostCredential = "u:p"), secrets)
+        assertEquals(PlatformSecrets(secret = "", hostCredential = ""), platformSecretsFrom("{", null))
     }
 }

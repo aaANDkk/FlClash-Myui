@@ -19,19 +19,7 @@ internal class AppPermissionBridge(
     private val currentActivity: () -> Activity?,
     private val onMainThread: (() -> Unit) -> Unit,
 ) {
-    private val vpnConsent = VpnConsent {
-        val intent = VpnService.prepare(application)
-        val activity = currentActivity()
-        when {
-            intent == null -> VpnPreparation.GRANTED
-            activity == null -> VpnPreparation.UNAVAILABLE
-            else -> {
-                @Suppress("DEPRECATION")
-                activity.startActivityForResult(intent, VPN_PERMISSION_REQUEST_CODE)
-                VpnPreparation.SHOWN
-            }
-        }
-    }
+    private val vpnConsent = VpnConsent(onMainThread, ::showVpnConsent)
 
     private val requestNotificationCallback = PendingCallback<Boolean>()
 
@@ -122,20 +110,23 @@ internal class AppPermissionBridge(
         vpnConsent.request(request)
     }
 
+    private fun showVpnConsent(requestCode: Int): VpnPreparation {
+        val intent = VpnService.prepare(application) ?: return VpnPreparation.Granted
+        val activity = currentActivity() ?: return VpnPreparation.Unavailable
+        @Suppress("DEPRECATION")
+        activity.startActivityForResult(intent, requestCode)
+        return VpnPreparation.Shown { activity.finishActivity(requestCode) }
+    }
+
     fun cancelAll() {
-        vpnConsent.cancelAll()
+        vpnConsent.close()
         resolveNotification(false)
         resolveLocalNetwork(false)
         resolveInstalledApps(false)
     }
 
-    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != VPN_PERMISSION_REQUEST_CODE) {
-            return false
-        }
-        vpnConsent.onResult(resultCode == Activity.RESULT_OK)
-        return true
-    }
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean =
+        vpnConsent.onResult(requestCode, resultCode == Activity.RESULT_OK)
 
     fun onRequestPermissionsResult(
         requestCode: Int,
@@ -185,7 +176,6 @@ internal class AppPermissionBridge(
     }
 
     internal companion object {
-        const val VPN_PERMISSION_REQUEST_CODE = 1001
         const val NOTIFICATION_PERMISSION_REQUEST_CODE = 1002
         const val INSTALLED_APPS_PERMISSION_REQUEST_CODE = 1003
         const val LOCAL_NETWORK_PERMISSION_REQUEST_CODE = 1004

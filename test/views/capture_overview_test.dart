@@ -471,7 +471,7 @@ void main() {
           t.getBottomLeft(pane).dy -
           t.getCenter(empty).dy -
           emptyHeight / 2 -
-          12;
+          24;
       for (final delta in [0.0, -1.0]) {
         t.view.physicalSize = Size(1260, 1000 - spare + delta);
         await t.pumpAndSettle();
@@ -490,7 +490,7 @@ void main() {
         expect(position.maxScrollExtent, -delta);
         expect(
           t.getBottomLeft(pane).dy - t.getCenter(empty).dy,
-          emptyHeight / 2 + 12,
+          emptyHeight / 2 + 24,
         );
       }
       await close(t);

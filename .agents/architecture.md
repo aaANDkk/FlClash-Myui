@@ -2,57 +2,41 @@
 
 ## Core Integration
 
-The Core is Concord, the Rust core in the `concord/` submodule (see Concord Core below).
+The Core is Concord, the Rust core in the `concord/` submodule (see Concord Core below). It runs inside the app
+process on Android and as a separate process on the desktop.
 
-Android lib mode:
+Android:
 
-- `cargoCore` in the `:core` Gradle module builds Concord's `libconcord.so`, which speaks only C, and FlClash's
-  JNI glue `libcore_jni.so` (`android/core/jni`) over it, per ABI. The JNI surface is the five entries of `Mobile`
-  (`android/core/src/main/java/com/follow/clash/core/mobile/Mobile.kt`: `openSession`, `sendFrame`, `closeSession`,
-  `setPlatformHost`, `adoptFd`). `NativeCore` is its only caller, and
-  `CoreClient` and `Core.kt` speak the typed JSON-RPC session over it.
-- Dart reaches the session through `FfiFrameChannel`, and lifecycle commands cross the `${packageName}/service`
-  MethodChannel through `lib/plugins/service.dart` and Android's `ServicePlugin`.
+- The JNI surface is the five entries of `Mobile` (`openSession`, `sendFrame`, `closeSession`, `setPlatformHost`,
+  `adoptFd`) over Concord's C ABI, and `NativeCore` is its only caller. Lifecycle commands cross the
+  `${packageName}/service` MethodChannel to `ServicePlugin`; Dart reaches the Core session through `FfiFrameChannel`.
 - Flutter runs the UI isolate on Android's main thread (3.47 merges the two and ignores the opt-out in release), so
   main-thread work anywhere in the process, the Core's included, costs frames. Only sending to Dart needs that thread;
   a `MethodChannel.Result` may be answered from any thread. `Core.forceGC` (called from
   `onLowMemory`/`onTrimMemory`) sends `core.releaseMemory` on its own call, and `NetworkObserver` refreshes DNS on its
   own looper.
-- `lib/core/lib.dart` (`CoreLib`) implements the shared Core interface, initializes and synchronizes Android shared
-  state, and closes its Core session exactly once. Method calls wait for the session in `CoreClient.ready`, and a
-  session that ends under a connected Core reaches `CoreManager` through `crashes`, as a desktop disconnect does.
-- Because Core is in the application process on Android, application RSS already includes Core memory.
+- `CoreLib` closes its Core session exactly once. A session that ends under a connected Core reaches `CoreManager`
+  through `crashes`, as a desktop disconnect does.
+- Because the Core is in the application process, application RSS already includes Core memory.
 
-Desktop core mode:
+Desktop:
 
-- The Concord core (`FlClashCore`) runs as a separate process.
-- `rust_api`'s `ipc` module provides the native local-IPC primitives: a Unix domain socket on macOS/Linux and a named pipe
-  on Windows, served by an `IpcServer` handle. Dart owns the transport state, RPC correlation, process ownership, and
-  lifecycle convergence above those primitives. The server is a byte pipe: the mutual HMAC that proves both ends hold
-  the session token (`lib/core/desktop/ipc_auth.dart`, `IpcHandshake`) runs in Dart before `TransportConnected`, and the
-  Core side is `concord_ipc::initiate`. Unix sockets live in `<base>/FlClash/<128-bit hex>.sock`, where `<base>` is `$XDG_RUNTIME_DIR` on Linux only if it is `/run/user/<uid>` (otherwise `/tmp`, which the Helper's strict namespace requires) and `$XDG_RUNTIME_DIR` or the system temp directory on macOS;
-  `ipc/access.rs` creates that directory `0700` and refuses one that is not the app user's alone.
-- `lib/core/service.dart` (`CoreService`) is the composition root. It wires the IPC transport, launcher selection,
-  lifecycle controller, RPC client, and crash-event bridge, and holds no lifecycle logic of its own.
-- `lib/core/desktop/transport.dart` binds an `IpcServer` and turns its events into ready, connected, disconnected, and
-  failed transport events plus a frame stream. A connection that ends on an I/O error is a disconnect carrying that
-  error; failed means the server itself is gone. One `IpcCoreTransport` lives as long as the lifecycle: `open()` after
-  a failure binds a new server, and `reset()` drops the server and with it the connected peer, which the server cannot
-  drop on its own. Subscribers therefore never resubscribe, and a connection generation is never reused.
-  `connection` is the single answer to "which peer is connected now". A write for a given generation (`sendTo`)
-  carries the native id its connected event named, and the server refuses it unsent once another peer has taken
-  the outbox, though Dart has not yet seen that peer's events.
-- `lib/core/api/core_client.dart` owns request IDs, pending completers, subscriptions with credit and the cancel frame
-  (`$/cancel`); it waits for a connection, applies per-call timeouts and fails all pending calls when the channel closes.
-  `RpcCoreApi` maps it to the typed `CoreApi`; a frame channel is `SocketFrameChannel` (desktop) or, on Android,
-  `FfiFrameChannel` (`dart:ffi` calls in, `ReceivePort` messages out).
-- `lib/core/desktop/lifecycle.dart` serializes process intents and owns the authoritative desktop state machine.
-- `lib/core/desktop/launcher.dart` abstracts direct child-process and privileged Helper ownership through idempotent process
-  leases. `lib/core/desktop/helper_client.dart` is the typed local HTTP client for the privileged Helper.
-
-`lib/core/controller.dart` (`CoreController`) selects the implementation based on platform. `lib/core/backend.dart` defines `CoreBackend`, which carries a `CoreApi` (`lib/core/api/core_api.dart`) plus lifecycle and crash reports.
-
-The Core's methods, events and crate layout are in Concord Core below.
+- `native`'s `ipc` module is only a byte pipe (a Unix domain socket on macOS and Linux, a named pipe on Windows). Dart
+  owns the transport state, RPC correlation, process ownership and lifecycle convergence above it, and the mutual HMAC
+  that proves both ends hold the session token (`IpcHandshake`) runs in Dart before `TransportConnected`; the Core side
+  is `concord_ipc::initiate`.
+- Unix sockets live in `<base>/FlClash/<128-bit hex>.sock`, where `<base>` is `$XDG_RUNTIME_DIR` on Linux only if it
+  is `/run/user/<uid>` (otherwise `/tmp`, which the Helper's strict namespace requires) and `$XDG_RUNTIME_DIR` or the
+  system temp directory on macOS; `ipc/access.rs` creates that directory `0700` and refuses one that is not the app
+  user's alone.
+- `CoreService` only wires the transport, launcher, lifecycle, RPC client and crash bridge together; lifecycle logic
+  belongs in `lib/core/desktop/`.
+- One `IpcCoreTransport` lives as long as the lifecycle: `open()` after a failure binds a new server, and `reset()`
+  drops the server and with it the connected peer, which the server cannot drop on its own. Subscribers therefore never
+  resubscribe, and a connection generation is never reused. A connection that ends on an I/O error is a disconnect
+  carrying that error; failed means the server itself is gone. `connection` is the single answer to "which peer is
+  connected now". A write for a given generation (`sendTo`) carries the native id its connected event named, and the
+  server refuses it unsent once another peer has taken the outbox, though Dart has not yet seen that peer's events.
 
 ## DNS, NTP and Sniffer Overrides
 
@@ -62,7 +46,8 @@ A URL or file profile brings its own sections; a custom profile brings none. The
 sets change with every update. A custom profile keeps all three sections in `Profile.overrides`, a `ProfileOverrides`
 stored as JSON in the `profiles.overrides` column, with every key available, and NTP and sniffer exist nowhere else.
 `setupState` resolves `SetupState.overrides` by profile type, intersecting the app-wide keys with the normal set, and
-`_makeRealProfileTask` merges whatever it is handed; there is no on/off toggle, a picked key is the override.
+`recipePatchOf` in `lib/common/recipe.dart` turns whatever it is handed into patch entries; there is no on/off toggle, a
+picked key is the override.
 
 Each `*OverrideKey` names one Clash key, with `parent.field` paths for nested maps, and covers every yaml key of the
 matching Concord section; `test/models/{dns,ntp,sniffer}_override_test.dart` read `concord/schema/config-schema.json`
@@ -70,11 +55,12 @@ and fail when a core bump adds or drops one. `overrideJson` builds the fragment 
 key as it is, empty included, for every profile type: an emptied entry clears the profile's value, and a key the core
 refuses empty, such as `nameserver`, or `proxy-server-nameserver` under `respect-rules`, fails the config in the core.
 Only removing an entry, or dropping its line in quick edit, takes a key off.
-`mergeDnsOverride` merges one level deep so a partial fallback filter keeps the profile's other filter keys; NTP spreads
-over the profile's flat `ntp` map. For a profile whose `dns.enable` is not true, the task first fills `baselineDns` for
-`baselineDnsOverrideKeys` (`enable`, `enhanced-mode: fake-ip`, `nameserver`), the one thing the core is never without:
-with DNS off, mihomo answers every TUN-hijacked query with an error. The baseline stays apart from the model defaults,
-which carry no preset of the app.
+Each picked key replaces its value whole, a policy map included; only the fields of `fallback-filter` and of the sniffer's
+`sniff` are picked one by one, so a partial fallback filter keeps the profile's other filter keys. For a profile whose
+`dns.enable` is not true, a conditional entry first replaces the whole section with `defaultDnsSection`, the DNS
+ClashMetaForAndroid gives such a profile (fake-ip, its filter list, plain nameservers and the system's): with DNS off,
+mihomo answers every TUN-hijacked query with an error. The default stays apart from the model defaults, which carry no
+preset of the app.
 
 An added key starts from the spec's `defaults` through its `OverrideField.reset`, and those defaults are mihomo's: a key
 starts at the value mihomo parses without it, presets included, such as the nameservers, fake-IP range and filter, and
@@ -85,10 +71,12 @@ the default. The tests above pin the defaults against `DefaultRawConfig`. A spec
 quick edit, which opens `overrideYaml` in an `EditorPage` and rebuilds the key set from the document through
 `applyOverrideYaml`, rejecting keys outside the section and values the model cannot hold.
 
-mihomo upper-cases sniff protocol names and ignores the deprecated `sniffing` list once `sniff` holds anything, so
-`mergeSnifferOverride` drops the profile's entry for an overridden protocol in any case and first carries `sniffing`
-into `sniff`. A `rule-set:` key of a custom profile's DNS policy counts as a use of that rule provider, so
-`_resolveInjectedProviders` injects it like one a rule names. Safe mode forces `write-to-system` off on whatever `ntp`
+Sniffer and NTP overrides exist only for a custom profile, whose source the app writes without either section, so
+the patch has no profile value to merge with. The patch writes a sniff protocol at its upper-case key and does not
+fold a deprecated `sniffing` list, which is sound only while no source it patches has a sniffer section: offering
+sniffer overrides to a URL or file profile first needs the Core to normalize the sniffer keys a recipe patches, or
+a lower-case `tls` stays beside the override and a `sniffing` list loses its other protocols. A `rule-set:` key of a custom profile's DNS policy counts as a use of that rule provider, so
+`_resolveInjectedProviders` injects it like one a rule names. A Developer build forces `write-to-system` off on whatever `ntp`
 section reaches the core, because setting the system clock is a host change; the Concord engine also drops
 it on Android, where the seccomp policy kills the process for `settimeofday`.
 
@@ -99,8 +87,8 @@ and `auto-route` always on), spread last over the profile's section and patched 
 rows and added from its last row, as a custom group's options are) for every profile, and per custom profile, whose own keys `ProfileOverrides.overAppTun` lays over the app-wide ones. MTU,
 congestion control, strict route and the route lists are such keys on desktop, so a profile's own values apply unless
 picked; Android's TUN rows keep them in `Tun`, which its VPN service starts from, and a config saved before the move
-carries values changed from their defaults into picked keys. `bypassPrivateRoute` stays a network setting: the task
-appends the private ranges to whatever `route-exclude-address` results. `dns-hijack` is a key too: the task writes
+carries values changed from their defaults into picked keys. `bypassPrivateRoute` stays a network setting: the patch
+appends the private ranges to whatever `route-exclude-address` results. `dns-hijack` is a key too: the patch writes
 `any:53` beneath the overrides, so a profile's own value never applies, a picked key replaces it, and the key starts at
 that value. A key sing-tun reads on some platforms only is listed only there
 (`_isRead` in `lib/views/config/tun.dart`): strict route on Linux and Windows, the interface, user ID and port filters
@@ -124,25 +112,25 @@ an on toggle and none of an off one. That release had no custom profiles, so its
 
 ## Listener Exposure
 
-`_makeRealProfileTask` in `lib/common/task.dart` writes `mixed-port`, `allow-lan`, and `external-controller` into every
-generated profile. With `allow-lan` off, mihomo's `genAddr` binds each listener to `127.0.0.1`; the external controller is
-`ExternalControllerStatus.close` by default and never binds anywhere but loopback. The task also clears
-`external-controller-tls`, `-unix` and `-pipe` in every mode: the unix and pipe controllers answer without a secret, and
-the unix one unlinks whatever file sits at its path before opening it to everyone, so a profile may not choose them.
-A URL subscription is sanitized before anything else (`sanitizeSubscriptionConfig`): it loses the extra inbounds
-`listeners`, `tunnels`, `ss-config`, `vmess-config` and `tuic-server`, and also `iptables`, its NTP system time write
-and `tls.custom-certificates`, but keeps `dns.listen`, which a `proxy-server-nameserver` of the same profile may point
-at. The user can trust one subscription (`Profile.trustInbounds`, off for new and existing profiles), which keeps its
-five inbound keys and nothing else of that list. When an apply drops inbounds, `ignoredInboundsProvider` carries their
-count to a banner that opens the profile's settings.
+The Core makes every profile from a recipe (Concord's `compose`, `docs/usage.md` in the submodule): the source file,
+what the source may set, its script and the patch `recipePatchOf` writes over the result. The patch writes `mixed-port`,
+`allow-lan` and the other ports into every profile. With `allow-lan` off, mihomo's `genAddr` binds each listener to
+`127.0.0.1`. The external controller is the host's alone: a host-driven Core takes it from `HostSettings` and never opens
+one a profile names, `external-controller-tls`, `-unix` and `-pipe` included.
+A URL subscription's recipe holds the source to what it may set (`sourceRecipeOf`): `system: false` drops `iptables`,
+its NTP system time write and `tls.custom-certificates`, and `inbounds: false` closes the extra inbounds `listeners`,
+`tunnels`, `ss-config`, `vmess-config` and `tuic-server`, `dns.listen` and the source's own ports. The user can trust
+one subscription (`Profile.trustInbounds`, off for new and existing profiles), which sends `inbounds: true`. When an
+apply drops inbounds, the Core counts them in its compose report and `ignoredInboundsProvider` carries the count to a
+banner that opens the profile's settings.
 
-A local file or custom profile is not sanitized: outside safe mode it keeps those inbound keys, `iptables`,
+A local file or custom profile is trusted: outside a Developer build it keeps those inbound keys, `iptables`,
 `dns.listen` and `ntp.write-to-system`. Extra inbounds can bypass the app's LAN and authentication settings, and a TUN
 listener can change routing independently of the app's TUN toggle. These network and clock effects are an accepted
-boundary for a config the user wrote or trusted; they are not treated as arbitrary filesystem modification. The task
-disables `iptables` when its `inbound-interface` contains a space, because mihomo interpolates it into commands and
-splits their arguments on spaces. Safe mode clears the extra inbounds and iptables of every profile, trusted or not,
-closes DNS listening and disables NTP system time writes even after local overrides.
+boundary for a config the user wrote or trusted; they are not treated as arbitrary filesystem modification. A custom
+profile, and the empty one an app without a profile runs, is a source the app writes to `profiles/sources`. A Developer
+build sends every recipe with `host-effects: false`, which turns off the extra inbounds, iptables, DNS listening, NTP
+system time writes, TUN and the controller of every profile, trusted or not.
 
 The editor completes a key, proxy type, group type or rule type only where Concord applies it (T0 or
 T1): `lib/features/editor/generated/concord_tiers.dart` carries the tiers of `concord/schema/config-schema.json`, and
@@ -151,19 +139,20 @@ checks. Fields the schema has no tiers for, inside proxies and listeners, are li
 
 An open external controller always has a secret, because mihomo serves a controller with an empty one to every local
 user and, through CORS, to any page the user visits. `PatchClashConfig.secret` is that secret and it belongs to FlClash,
-as the address does: the task writes it over whatever the profile carries, and `ConfigPatch.host` hands the same value
+as the address does: every apply carries it as `HostSettings`, which a hosted Core takes over any a profile names, and
+`ConfigPatch.host` hands the same value
 to a running Core, which restarts the controller when it changes. `ensureControllerSecret` keeps the pair consistent
 (an open controller gets a generated secret, a closed one drops it, so every opening rotates it) and runs where a
 config enters the app: the settings toggle, startup, and `writeConfig` for a restored backup. `effectiveConfigOf`
-reports a controller without a secret as closed, and `_makeRealProfileTask` independently closes it without a secret
-or in safe mode, so a writer that skips `ensureControllerSecret` opens nothing. The settings page shows the secret in
+reports a controller without a secret as closed, and `hostSettingsOf` independently closes it without a secret
+or in a Developer build, so a writer that skips `ensureControllerSecret` opens nothing. The settings page shows the secret in
 an editable row, which refuses an empty value.
 
 The loopback listener takes local connections without authentication by default: mandatory credentials would lock out
 every external local consumer a proxy client exists for. The binding only guarantees traffic originates on the device;
 it does not isolate programs already running there, so on Android any app holding `INTERNET` can use the proxy and learn
 the outbound IP. The opt-in answer is the local authentication setting (`NetworkProps.authentication`), which spans
-four paths that must stay in sync: `_makeRealProfileTask` writes the credentials into `authentication` and force-clears
+four paths that must stay in sync: the recipe's patch writes the credentials into `authentication` and force-clears
 `skip-auth-prefixes` so a profile cannot silently exempt loopback; `ConfigPatch.authentication` applies the same list
 to a running core; `FlClashHttpOverrides` sends the credentials with the app's own proxied requests; and `sharedState`
 withholds the Android VPN system proxy declaration because `ProxyInfo` cannot carry credentials (TUN still captures that
@@ -180,14 +169,12 @@ or a remote party reaching the privileged Core's control or filesystem APIs is a
 
 A process running as the same account is not stopped. It can ask the Helper to start the Core
 against a socket or pipe it owns, or run a setuid Core against a port it listens on, and so become the host that drives
-a privileged Core: `core.init` chooses the home directory every path check anchors on, and `config.read`,
-`profile.base`, `profile.outbounds` and a `config.setup` or `profile.build` base read any path.
+a privileged Core: `core.init` chooses the home directory every path check anchors on, and `profile.preview` and the
+source and script of a recipe read any path.
 The Core connects to whatever address it is given and cannot tell that host from FlClash. An account check cannot
 distinguish it from a same-account process that can already read FlClash's memory and files. This remains a user-to-root
 or user-to-SYSTEM privilege escalation, not a complete security fix. An open external
-controller is inside the same boundary: its secret is stored under the account, and `/upgrade` stays mounted (it fetches
-fixed MetaCubeX release URLs, not caller-chosen code). mihomo's `IsSafePath` compares paths lexically, so a symlink inside
-the home directory escapes it; that fix belongs upstream, not in the submodule.
+controller is inside the same boundary: its secret is stored under the account.
 
 Closing the same-account case requires limiting what a hijacked Core can do. Keeping the main Core unprivileged and
 moving host changes into narrow platform helpers requires architectural work, but need not introduce repeated prompts
@@ -220,7 +207,7 @@ route lists reach it as TUN override keys (see DNS, NTP and Sniffer Overrides). 
 `Tun` key a key of the Core's `tun` section (`concordKeys('tun')`) and pins what `coreJson` sends.
 
 `NetworkProps.bypassPrivateRoute` adds `privateRouteAddress` to the excluded routes, through `TunExt.excludedRoutes` on
-Android and `_makeRealProfileTask` on desktop. VpnService can only add routes before Android 13, so
+Android and the recipe's patch on desktop. VpnService can only add routes before Android 13, so
 `Tun.vpnRouteAddress` cuts the exclusions out of the routes with `subtractCidrs` and lists every family it routes;
 `VpnOptions.addRoutes` installs the final prefixes, so an empty list adds no routes and two /0s route both
 families. A config saved with the old `routeMode` keeps its
@@ -244,11 +231,11 @@ transport learns from the request context it dials with; clients are offered it 
 client that offers nothing the engine speaks is relayed as is. gRPC bodies are never rewritten, so their framing and
 trailers pass through.
 
-Turning a module on asks first when it declares scripts FlClash runs (`declaredScriptLines`) or when `asksConsent`
-holds: it changes network settings, skips certificate verification for some hosts, or sets client source addresses
-(`acceptMitmModule` in `lib/features/mitm/module_editor.dart`). A module added with either starts off; an update
-keeps whether it is on. None of this has met users: settle its interaction, listed in the MITM section of the core
-integration notes (`docs/rust-core/integration.md`, local only), before a release ships it.
+Turning a module on asks first when it declares scripts or when the Core's read of it sets `asksConsent`: it changes
+network settings, skips certificate verification for some hosts, or sets client source addresses
+(`answerMitmModule` in `lib/features/mitm/module_editor.dart`). A module that cannot be read asks too. The answer is
+kept in `MitmModule.accepted`: an update that makes a module start asking turns it off unless the user accepted it, and
+moving a module to another URL forgets the answer.
 
 ## Lifecycle Ownership And Convergence
 
@@ -272,9 +259,13 @@ callers must not try to reuse a closed platform implementation.
   that connection only (`generation`, which the native outbox checks as it queues the frame; a replaced one fails
   `session_superseded` unsent). On desktop, with no session committed, nothing is written:
   the config waits for a restart in progress, or fails when there is none. Once disabled,
-  `requestAdmin` passes without asking again, and the failure banner shows once, when it flips. Turning TUN off and on
-  again does not clear it; a restart of the app retries. The copy says TUN is not used this run, never that the
-  switch was turned off.
+  `requestAdmin` passes without asking again, and the failure banner shows when it flips. Only one request is out at a
+  time: TUN turned on again while one is out, even after a fault disabled it, waits on that request, whose answer or
+  exception is settled once, by its own caller. The dashboard, settings and tray switches show the saved
+  `tun.enable` option. The tray and hotkey toggle that option, and the mesh page uses it for the TUN off note.
+  The color tray icon follows the TUN value in `updateParamsProvider` for this run.
+  Disabling TUN for this run stays internal. Only the banner reports the failure. All switches write through
+  `SetupAction.setTun`. Turning TUN off and back on retries authorization, as does restarting the app.
 - `SetupAction.restartCore()`, which `CoreAction.restartCore()` forwards to, coalesces overlapping callers behind one
   worker and one `CoreRestart`; every caller waits for its final result. `CoreAction` takes part only to replace the
   Core (`_relaunch`) and to show a restart that threw as stopped (`_markStopped`). What is pending is one step:
@@ -287,15 +278,18 @@ callers must not try to reuse a closed platform implementation.
   bypass this retry. Android resumes by revision and consumes an explicit VPN restart at dispatch.
 - A grant is claimed in the step that publishes it (`requestAdmin`'s `onGrant`). One the committed session cannot use
   asks the running restart, or a new one, for a fresh session there and then, and the apply or patch returns
-  `_FreshSessionNeeded`, which a caller out of the setup queue waits on and the restart's own apply leaves to the
+  `SetupNeedsFreshSession`, which a caller out of the setup queue waits on and the restart's own apply leaves to the
   worker. One the restart's own apply makes for a session that can use it is that restart's too. A restart that
   does not succeed takes back the grants it holds before it reports, and no later one.
 - An initializing run lives until the one that began it ends it (`_endStart`, rollback included), and bootstrap's
   `initStatus` waits for that. A restart applies the run under way or begins its own, which it ends before it
   reports.
 - When the TUN is on and the Helper grants it (authorized this run, or its service registered: the unit file on
-  Linux, the service key on Windows unless it is disabled or marked for deletion), a launch waits for the Helper within
-  `waitForHelperService`'s deadline, which also bounds each probe's read of the Core manifest. The
+  Linux, the service key on Windows unless it is disabled, marked for deletion, or not the command line `install`
+  writes: the Program Files copy with `--owner-sid`, which an older Helper registered from the app folder lacks; an
+  ImagePath or Program Files it cannot read keeps the key counted), a
+  launch waits for the Helper within `waitForHelperService`'s deadline, which also bounds each probe's read of the
+  Core manifest. The
   launch asks `SetupAction.helperDemand` once and its session keeps the answer: the grant, or the installed Helper. A
   session that needed the Helper and runs direct fails the TUN authorization the usual way and runs on without it,
   unless what it needed the Helper for has changed since.
@@ -311,7 +305,7 @@ Application exit is centralized in `SystemAction` and `SystemExitCoordinator`:
 
 The coordinator is idempotent, continues later cleanup steps after an earlier error, preserves the first error for the
 caller, and uses a three-second watchdog as an emergency application-exit path. `Application.dispose()` and
-`CoreManager.onCrash()` do not independently destroy Core; this avoids competing shutdown owners.
+`CoreManager._onCrash()` do not independently destroy Core; this avoids competing shutdown owners.
 
 ### Applying Setting Changes
 
@@ -388,8 +382,9 @@ Android publishes the service state to Flutter on the service observation EventC
   transitions.
 - `RunState` is derived, never assigned by a step: `ServiceStateMachine.publish` computes it from the transition in
   flight, the latest intent, and `runtime`. A service that is up under a stop intent reads `STOPPING`, a start still
-  waiting on a permission reads `STARTING`, and `STARTED` needs both a running intent and a runtime. The tile reads this
-  value and `restore` reads the same `runtime`, so they cannot disagree with the service.
+  waiting on a permission reads `STARTING`, and `STARTED` needs both a running intent and a runtime. The same `publish`
+  projects `TileState` for the tile from the same inputs, and `restore` reads the same `runtime`. The two projections
+  are separate flows delivered on their own, so a collector of one can briefly see a newer value than the other.
 - Each fact about a run has one owner. `ServiceStateMachine` holds the newest intent, the committed `runtime` (which
   run, the options it runs on, since when, and the request it `satisfiedBy`) and the published state; `ManagedRuns`
   holds what a service took for a run and whether it has ended it; `ServiceRunner`'s binding holds whether it was ever
@@ -408,6 +403,11 @@ Android publishes the service state to Flutter on the service observation EventC
   `runtime`, settles the request it satisfied and publishes before it returns; releasing what the run held waits for
   the transition in flight. The tile collects the state on
   `Dispatchers.Main`, never inline, so its `updateTile` call runs after the lock is left.
+- While a VPN run is published, `ServiceState` watches `engine.state` through the service's Core session. The
+  snapshot covers a TUN stack that failed before subscription. A lost session reopens the watch. Only a TUN
+  fault for the still-held run takes the revoke path, which withdraws the run and lets the normal stop release
+  the service and its notification. Flutter displays the reason from the matching service observation. A raw
+  engine event has no Android run ID and cannot decide which service to stop.
 - Both services keep their run in `ManagedRuns`. `end()` (a stop, a revoke, `onDestroy`) ends the run at once,
   without waiting for a start in flight, and then releases only what that run took: its modules and the tunnel the
   Core holds. A tunnel opened for a run ended or no longer wanted meanwhile is discarded, never handed to the Core.
@@ -457,10 +457,9 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   it opens.
 - An engine that attaches to a run the service already has, started that way or outliving the last engine, adopts it:
   `SetupAction.initStatus` restores the md5 of the config.yaml the Core last accepted and pushes the profile only when it
-  now builds differently. Pushing the same config again rebuilds every proxy group, and a url-test group starts over on
-  an unmeasured pick, so the dashboard's exit and service checks ran a second time once it moved. A fork patch holds
-  such a pick for one second instead of mihomo's ten-second cache, which outlasted the exit IP's timeout, and moves on
-  as soon as a member is measured.
+  now builds differently. Every apply, the same config included, builds new proxies and groups with no test results,
+  so a url-test group restarts on its first member, or its pinned one, and moves to the fastest once a health result
+  lands (`url_test_pick`); that move advances the route, and the dashboard's exit and service checks run again.
 - A stop never needs Flutter. `handleStopAction()` stops the service natively whether or not an engine is attached, so
   the tile, the notification action and a revoke work even when Flutter's own idea of the state is wrong.
 - The machine associates the current request with its service channel and Flutter revision. A native stop,
@@ -487,9 +486,12 @@ Quick Settings, notification, revoke, and Always-on VPN paths converge on the sa
   a later start never waits on an earlier dialog and an older request never takes a newer one's wait. A start
   registers its wait only while its request is current.
   The main thread shows nothing for a request already withdrawn, and asks `VpnService.prepare` once: granted, shown,
-  or no activity to show it. `VpnConsent` keeps one system dialog at a time, and its answer is only for the request
-  that opened it: a request made while it shows waits for it to close and then asks `VpnService.prepare` itself. A
-  proxy run asks for no consent.
+  or no activity to show it. `VpnConsent` keeps one system dialog at a time and finishes it when its request ends
+  or its activity detaches; each dialog has its own request code, since a finished dialog's result can arrive after
+  the next one opened. An unavailable tile takes no taps, so `TileState` is `UNAVAILABLE` only while a service start
+  or stop is under way, which includes a stop intent published while a run still exists. A start still waiting on
+  setup or a permission dialog reads as whether a run exists.
+  A proxy run asks for no consent.
 - `ServiceBroadcastReceiver` uses `goAsync()` and an atomic one-shot completion. Normal completion or a nine-second
   watchdog calls `PendingResult.finish()` exactly once; the watchdog releases Android's broadcast lease and does not
   cancel or redefine the underlying lifecycle intent.
@@ -535,14 +537,15 @@ loads. A Core with no config lists nothing, which leaves the groups already show
 Keep arguments, results and event data as structured JSON values rather than pre-encoded JSON strings; plain domain
 strings, such as country codes or provider contents, remain strings.
 
-A profile file's proxies, groups and rules never cross the bridge. `profile.inspect` returns the config without
-`proxies`, `proxy-groups`, `sub-rules` and `rules`, with their counts, the profile's MATCH rules and a sha256 digest.
-`SetupAction.getProfile` patches it as before and sends the result as `SetupParams.base.overlay`. The Core puts the
-profile's bulk sections into the overlay, appends the profile's rules after the overlay's, writes `config.yaml` for the
-Android service and the controller's reload, and parses it. The preview reads the YAML `profile.build` returns, and the
-extend page only the names and types `profile.outbounds` lists; a script extension still needs the whole config from
-`config.read`. A method that can return tens of megabytes (`profile.build`, `config.read`) takes `output: {file}` naming
-a file inside the Core's home; a result above the message limit is `payload_too_large`.
+A profile file's proxies, groups and rules cross the bridge only inside the whole `document` a preview asks for. The app
+sends a recipe (`ComposeProfile`) and the Core reads the source, runs its script, lays the patch over it, resolves the
+outbound references, writes `config.yaml` for the Android service and the controller's reload, and parses it.
+`profile.preview` makes the same profile without applying it and returns the names and types of its outbounds, its MATCH
+rules, its rule count and the digest an apply of it would return; `SetupAction.getProfile` previews the recipe it
+builds, the extend page and the tailnet targets preview the source recipe alone, script included, and the preview page
+and the check of an imported file ask for the whole `document`, which the Core refuses as `rejected` when the profile
+does not load. An apply is left out only by `canSkipApply` in `lib/state.dart`: the same digest, the same recipe and the
+same settings beside them as the config the Core runs. A result above the message limit is `payload_too_large`.
 
 Event delivery is intentionally non-blocking. Each stream declares one policy (`latest`, `drop_oldest` or `resync`),
 the consumer grants credit, and a batch closes at `maxBatchMs` or `maxBatchBytes`:
@@ -655,7 +658,7 @@ force or is being asked again. The mechanism has three parts.
   connectivity event moves, and `synced`, which is false until `route.watch` has returned a snapshot and again after
   a Core disconnect. `proxied`, which decides whether the routed target is asked through the rules or pinned to
   `DIRECT`, follows the Core's `running`. Android can accept a start intent before the VPN exists.
-  Probes sent at that point can leave ahead of the route they describe. Only safe mode, which never starts the listeners, follows the run the app shows. Nothing is fresh while
+  Probes sent at that point can leave ahead of the route they describe. Only a Developer build, which never starts the listeners, follows the run the app shows. Nothing is fresh while
   unsynced, so a cache never judges
   answers against counters it made up. The tracker subscribes when the first target is watched and releases the Core
   when the last one goes; an answer newer than the state means an event was evicted, and the cache asks for a resync.
@@ -670,7 +673,9 @@ force or is being asked again. The mechanism has three parts.
   come in bursts: a network switch reports more than once, and a launch applies the config and starts the
   listeners back to back. A new route version may have moved any exit, so every watched answer made under an
   earlier one shows as checking and is asked again, and an answer that lands under another version than the state
-  is not shown but asked again. These asks wait out the same `probeMoveSettleDuration`, a fixed window the first
+  is not shown but asked again. An outbound IP asked for that reason alone sends back the `route` its accepted answer
+  came with, held on that entry, and the Core decides whether the answer still stands (`reused`); the app never infers
+  it from groups or chains, and only a full measurement fills another target's entry. These asks wait out the same `probeMoveSettleDuration`, a fixed window the first
   change opens and later ones join, so a burst of moves is asked once at the version it ends on. An ask
   that is not the user's or a reset's waits out `probeThrottleDuration` since the target's last probe, so a config
   load whose providers, rule sets and url-test picks land over a few seconds costs a target one probe per
@@ -717,10 +722,10 @@ Riverpod's automatic retry is off because a retry after an HTTP 429 spends the s
 
 The UI comes in two layers, plus the app's own widgets:
 
-- `prism_ui`, a path dependency on the submodule `plugins/prism_ui` (repository `chen08209/prism_ui`), is the UI library; `prism_ui/lib/` paths in these docs are in that submodule: the components and design tokens that know nothing of FlClash. Shapes,
+- `prism_ui`, a path dependency on the submodule `plugins/prism_ui` (repository `chen08209/prism_ui`), is the UI library: the components and design tokens that know nothing of FlClash. Shapes,
   surfaces, motion, colors, the scaffold's layout (`PrismScaffold`, `ScaffoldBar`, `AppBar`), sheets, popups, list rows and groups, buttons, glass, and the glyph engine with the few
   glyphs the components draw themselves (`Glyphs`). It ships no app assets and names nothing from the app; its own
-  shader goes with it as `packages/prism_ui/shaders/liquid_glass.frag`. A change to it lands and publishes there
+  shader, `plugins/prism_ui/shaders/liquid_glass.frag`, ships with it as a package asset. A change to it lands and publishes there
   first, then this app moves its version constraint. Its `pubspec.yaml`
   is the boundary: it cannot import `package:fl_clash`, Riverpod, or
   anything else it does not declare.
@@ -730,7 +735,7 @@ The UI comes in two layers, plus the app's own widgets:
   mode, keywords, action folding, form sheet foot) and `ListItem` (rows that open a page, menu or dialog). Its barrel `ui/ui.dart` re-exports `prism_ui`, and `ui/icons/icons.dart` re-exports the
   package's icons, so app code imports one barrel for both layers.
 - Code ported from other packages keeps only what the app uses, under its upstream license header:
-  `prism_ui/lib/hct/` (material_color_utilities, the three scheme variants at standard contrast),
+  `plugins/prism_ui/lib/hct/` (material_color_utilities, the three scheme variants at standard contrast),
   `lib/shapes/` (material_new_shapes) and `lib/sliver_list/` (super_sliver_list) in the package, and the QR encoder
   `lib/ui/qr_matrix.dart` in the app. What belongs to the app's own content stays out of the package: QR codes
   and the emoji pattern live in `lib/ui/`, and `PrismApp.emojiFont` hands the pattern down. The package has no native code: the app reads the
@@ -750,16 +755,16 @@ gives `EmojiText` the emoji font, which the app passes `PrismApp` as the bundled
 barrel, and none may import Riverpod. A component that needs app state reads what the app provides above its
 navigator:
 
-- `ViewScope` (`prism_ui/lib/view_scope.dart`): the window size, whether the layout is mobile, and the window controls
+- `ViewScope` (`plugins/prism_ui/lib/view_scope.dart`): the window size, whether the layout is mobile, and the window controls
   over a page. `AppViewScope` in `lib/manager/theme_manager.dart` fills it from `viewSizeProvider`,
   `isMobileViewProvider` and `versionProvider`. It is an `InheritedModel`, so a reader of one value does not rebuild
   when another changes; `context.isMobileView` reads it without listening.
-- `MeasureScope` (`prism_ui/lib/measure.dart`): the `Measure` `PrismApp` builds at the app text scale, which
+- `MeasureScope` (`plugins/prism_ui/lib/measure.dart`): the `Measure` `PrismApp` builds at the app text scale, which
   `ThemeManager` also assigns to `globalState.measure`.
 - The `MediaQuery` text scaler that `PrismApp` sets from its `textScale`: the app text scale behind `.ap(context)`, `.mAp(context)` and
-  the `...Of(context)` paddings in `prism_ui/lib/metrics.dart`. Reading it there makes a widget sized by them rebuild when the
+  the `...Of(context)` paddings in `plugins/prism_ui/lib/metrics.dart`. Reading it there makes a widget sized by them rebuild when the
   scale changes; a global copy or a top-level final would keep the scale it was first read at.
-- `UiLocalizations` (`prism_ui/lib/l10n.dart`): the strings the components show themselves. `AppUiLocalizations.delegate`
+- `UiLocalizations` (`plugins/prism_ui/lib/l10n.dart`): the strings the components show themselves. `AppUiLocalizations.delegate`
   in `lib/common/app_localizations.dart` serves them from the ARB strings; a new one needs a getter on both.
 
 A test that builds its own app registers `appLocalizationsDelegate` and `AppUiLocalizations.delegate` and returns `wrapAppScopes` from
@@ -767,7 +772,7 @@ A test that builds its own app registers `appLocalizationsDelegate` and `AppUiLo
 
 ## Icons
 
-`prism_ui/lib/icons/` holds the glyph engine and `lib/ui/icons/` the app's glyphs; between them they hold
+`plugins/prism_ui/lib/icons/` holds the glyph engine and `lib/ui/icons/` the app's glyphs; between them they hold
 every icon the app shows. Nothing in `lib/` uses the Material icon font, and
 `test/lint/material_icons_test.dart` fails on any `Icons.*` or `AnimatedIcons.*`, so every icon shares one stroke and
 can animate its shape.
@@ -815,7 +820,7 @@ four plate and ink pairs once per scheme. `GlyphBadge` reads the pair for its gr
 Framework widgets that draw their own icon take it from the theme: a `DropdownMenu` is given its chevrons. The bar's
 back and close buttons are the scaffold's own, with `Glyphs.backFor` picking the platform's back glyph. A framework widget added later that paints a Material icon needs the same treatment.
 
-Empty states draw no image assets either. `NullStatus` in `prism_ui/lib/null_status.dart` shows the glyph of
+Empty states draw no image assets either. `NullStatus` in `plugins/prism_ui/lib/null_status.dart` shows the glyph of
 its `Illustration` (for the app's pages, a `NullStatusIllustration` in `lib/ui/null_status_illustration.dart`) filled
 on a shape and among accent marks, each picked at random when it mounts: a circle, a scallop (`cookie9Sided`,
 `cookie12Sided`) or a rounded square, as a freer shape cuts in too close to the glyph, and one of
@@ -828,13 +833,16 @@ pixel-aligned stroke of Windows' 10-pixel caption glyphs on every platform.
 
 ## App Bar Actions
 
-`Scaffold` (`lib/ui/scaffold/`) keeps at most three buttons in sight in its bar, the overflow menu button included. A page hands it
-what may fold as data: `primaryAction`, `iconActions`, `menuItems`, and `searchActions` while searching; custom widgets
-passed through `actions` never fold. Past three, two buttons stay beside the overflow menu: the search button when
-there is one, then foldable actions, primary action first;
-everything else goes into one overflow menu, primary action first, and a folded action that is loading shows as a
-disabled item. The bar reads as one button group of two beside a single button: the overflow menu button when
-something folds, otherwise the last action, so the proxies list shows a search and delay test group beside the menu.
+`Scaffold` (`lib/ui/scaffold/`) shows at most three bar buttons in the mobile view and four in other views,
+including the overflow menu button. `ViewScope.isMobileOf` follows the view width, so a narrow desktop window
+also uses the mobile limit. A page supplies foldable actions through `primaryAction`, `iconActions`, `menuItems`
+and, while searching, `searchActions`. Custom widgets in `actions` never fold. When actions overflow, reserve one
+button for the menu and keep search first, then the primary action, then as many other actions as fit. A folded
+action that is loading appears disabled. Group the first two buttons when possible and keep the menu separate.
+When three actions precede the menu and search leads, search stands alone and the next two form a group.
+On the proxies tab the mobile view shows search, locate and the menu, with a pull to test delays. Other views
+show search, a group with the filled delay bolt and locate, and the menu. The dashboard tab picker keeps
+the delay bolt at every width and omits locate.
 The bar holds `primaryAction` everywhere, a phone's home page above the fixed navigation bar included, and nothing in
 the app floats an action button: a secondary action such as selecting every app goes into `menuItems`. Saving or
 confirming, in a page, a side sheet or a form, is a check in `confirmationAction`, never among `iconActions`: it ends
@@ -847,9 +855,9 @@ always leads its bar, whatever actions follow, as SwiftUI places a close in `.ca
 its back button there instead. A report of the page's state, such as the dashboard's config warnings count, goes in
 `statusActions`, which stand before every button and never fold, so an action such as edit keeps the bar's end.
 
-The search button opens its field in place, as iOS 27 does on a page above a tab bar, measured in the simulator: the
-button's group grows into the field on one spring while what it covers fades out, and the selection and
-`searchActions` buttons lead the field. A compact bar, a phone's or a side sheet's, gives the field its whole width,
+The search button opens its field in place, as iOS 27 does on a page above a tab bar (Search in
+`ios-measurements.md`): the button's group grows into the field on one spring while what it covers fades out, and
+the selection and `searchActions` buttons lead the field. A compact bar, a phone's or a side sheet's, gives the field its whole width,
 title and back or close button included, and ends it with a cancel button that clears the query and closes it; a
 regular bar keeps its title and opens a 280 dp field at its end, as iPadOS does, which folds back once it is left empty
 and loses focus. Closing, the field settles on the button group before it fades, so the group's glyphs come up inside
@@ -860,7 +868,7 @@ it while the field has focus or a query, under a bar that keeps its own buttons.
 
 Every search field is a `SearchField`: iOS 27's glyph and filled clear button, and a focus ring only where a key or a
 remote moved focus. The bar's field, the docked one and the editor's find bar stand with the buttons beside them on one
-`GooSurface` (`prism_ui/lib/goo.dart`), which draws its `GooPane`s, pills in rows, as one fill or one pane of glass. A field
+`GooSurface` (`plugins/prism_ui/lib/goo.dart`), which draws its `GooPane`s, pills in rows, as one fill or one pane of glass. A field
 swells and stretches under a finger as a button does, and a pressed pane flows into its neighbors in the row, as iOS
 merges glass that shares a container; at rest the blend reaches no further than buttons stand apart, so nothing bulges.
 The buttons beside a bar's or a sheet's field grow out of its ends as it opens and sink back as it closes. Under a
@@ -877,247 +885,14 @@ drop of glass stands 12 by 6 dp clear of the text and fades in over 100 ms and o
 
 A bar under a sheet drops its actions and keeps its title and back or close button. `Scaffold` fades the actions
 out with the entrance of a sheet laid over its page, or over the sheet it is a page of, so none on the layer below
-reads as an action of the sheet on top; `sheetCoverOf` in `prism_ui/lib/sheet_navigator.dart` reads that entrance, which a sheet route hands
+reads as an action of the sheet on top; `sheetCoverOf` in `plugins/prism_ui/lib/sheet_navigator.dart` reads that entrance, which a sheet route hands
 down through `SheetCoverRouteMixin`, as `SnapSheetRoute` and `ModalSideSheetRoute` do.
-
-## Liquid Glass
-
-`ThemeProps.liquidGlass` picks a `LiquidGlassMode`, `none` by default, and reaches widgets as `LiquidGlassScope`, on for
-`standard` and `ultra` with that `LiquidGlassQuality`, from `PrismApp`'s `liquidGlass`. With it on, `Scaffold`
-passes `glass` to the bar's `TonalButtonTheme`,
-which puts a `LiquidGlass` pane behind each button through `ButtonStyle.backgroundBuilder` and one behind a
-`TonalButtonGroup`; the navigation dock's bar and lifted lens become panes as well, and so do a `GooSurface`, which
-holds the bar's search and a docked search,
-the cards of a `PopupMenu`, and an `AlertDialog`. The dashboard's buttons, the start button among them, keep their
-fills: each pane would add its area to a capture retaken whenever the dashboard redraws, which it does often, and the
-start button's morph alone retook one every frame it moved. Each still swells on its own under `ElasticPress`, and a
-`DashboardConnectedGroup` paints the button pressed last over the neighbours it swells past. A `Switch`, which
-every switch in the app is, is a pane only while held and while its thumb crosses to a value it was not dragged to,
-such as one a tap on the switch or on its row set: the thumb lifts out past the solid track and turns into a clear lens
-over it, as iOS's does, and lets go 0.2 s after the change, as LiquidGlassKit's replica of the iOS 26 switch does.
-`prism_ui/lib/liquid_glass.dart` holds the rest:
-
-- A `LiquidGlassHost` over the app (`prism_ui/lib/liquid_glass_capture.dart`, after g1455's atlas proxy) draws its panes
-  without reading the backdrop. As the frame is composited, before its children, it redraws onto one small image what
-  each pane under it would read: the layers painted before the pane, within its reach, shrunk as far as a sigma of the
-  pane's frost still spans two of the image's pixels, twice where g1455 records its regular finish, and never past
-  eight screen pixels to one, the coarsest g1455 measured, with that frost blurred in by the engine. A pane without frost, the dock's lens, keeps the screen's resolution, as g1455 keeps its clear finish.
-  A pane with a `haze` takes a second slot in the same image, shrunk and blurred for its far wider `hazeBlur`, and
-  mixes the two.
-  Each pane paints the shader over its part of that image as an ordinary paint, one read a sample where its frost is
-  even. No pane ends the frame's render pass or copies the surface, and the glass never trails the content by a frame.
-  A pane outside any host draws only its tint and rim.
-- `ultra` draws all of the glass below. `standard` leaves out what costs most for least: a haze becomes the whole frost,
-  so the dock takes one shrunken slot in place of a sharp one at the screen's resolution, and its text no longer shows
-  faintly through; a lens's rim parts no colors; and the lifted lens's copy goes unwarped, tinted with the light its
-  pane would add. The host applies the style changes to every pane it draws, the dock the rest. A popup's drop of glass
-  traces its outline (`gooPairOutline`) on 64 rays to 0.15 dp rather than 128 to 0.05, at half the cost and a few pixels
-  off along its neck at density 3. A config saved with `standard` before `ultra` existed moves to `ultra` once
-  (`Migration.upgradeVersion` 2), since that was its look. On the SwiftShader emulator (1080×2400 at density 420, ms a
-  frame over glass off, median of three alternating runs), `ultra` and `standard` add 11.6 and 7.5 scrolling under the
-  bar and the dock, 34.5 and 16.5 dragging the lens, 10.1 and 9.0 opening and closing a menu, 20.4 and 16.0 scrolling
-  under it, 15.8 and 10.9 under the docked search, 12.1 and 7.5 flipping a switch and 26.5 and 23.4 opening and closing
-  an alert. Of the lens's extra 18, the warped copy takes 13, the rim blur's taps 11 and the parted colors 7, which
-  overlap; the haze adds 3 to 5 wherever content moves under the dock or the docked search and 8 under the lens. Nothing
-  else is worth leaving to `ultra`: the contrast and frost taps, the line and the highlight each cost under a
-  millisecond in every scene, and the rim blur and the shadows of the lens, menus and alerts 1 to 3.5 ms for 14 to
-  81/255 of change. What `standard` still adds is the shader drawing each pane, about as dear there with one sample as
-  with all of it, and a capture of 2.5 to 4.7 ms each frame content moves under a pane; an alert also fades through an
-  offscreen layer (6.5 ms).
-- A pane over one painted before it in the same root reads a second image, a level up, with the first drawn in as
-  glass, unless both stand in one `LiquidGlassGroup`: as iOS's GlassEffectContainer keeps glass from sampling glass,
-  the later one there reads what lies under the first, on the same level. Over means within 2.5 sigmas of its frost
-  and as far as it bends, where a pane takes under 1% of what it reads, rather than the 3 sigmas and 2 dp its slot
-  holds: the bar's buttons stand 8 dp apart, inside the slot of the overflow button, which went up a level and cost a
-  second image every frame content moved under the bar. A pane's
-  root is the host or its nearest ancestor that draws offscreen: as a backdrop filter would there, it
-  sees only that ancestor's content, without the ancestor's own effect, and replaces what it covers. A
-  `LiquidGlassFade` is no root: as Core Animation fades a layer, its panes still read what lies behind it and fade with
-  the rest. A level keeps its image while what it drew, the same pictures under the same transforms, clips and
-  effects, stays the same, so a still screen redraws its glass without a capture and content scrolling under glass
-  captures once a frame. Within an image each band of slots that blur alike keeps its pixels the same way, copied
-  from the last image rather than drawn and blurred again, and a slot without frost is a band of its own: dragging
-  the lens redraws only its copy's slot, not the dock's haze or the buttons' frost. Not on Skia: an image there keeps
-  what it was drawn from as long as it lives, so each capture copied from the last would hold every one before it,
-  and memory grows by a capture a frame. A pane gives up its capture, picture and shader both, once it lies out of
-  the host's reach or leaves the tree, as under a route that covers it, which keeps it alive while it is not drawn: the
-  shader holds the image it last sampled. The dark line along the rim darkens the blurred capture there rather than the
-  sharp backdrop, a pixel or two wide.
-- A capture holds still while what it shows moves by part of one of its pixels. Impeller blurs a sigma over about
-  5.7 pixels from a copy shrunk to what the layer covers, so a band clears all of its rect before its slots draw: when
-  it covered only its content, a slot growing or shrinking by a pixel as its pane moved, or one cut off by the screen's
-  edge, shrank that copy by other than half, and at density 3 the docked search's standard frost jumped by 1.5/255 every
-  1.3 dp it moved. Each picture also lands on a whole pixel of the capture, as text rounds each line to one: otherwise a
-  list under the glass moving by part of a pixel jumps its lines one at a time while their rows glide, and the frost
-  shimmers every frame (up to 3.6/255 at density 2); rounded, it steps once a pixel of the capture, by under 0.7.
-- Measured on an Android emulator rendering in software (SwiftShader, 1080×2400 at density 420), as raster-thread time a
-  frame counting the captures that FrameTiming's raster span leaves out, median of three runs, each capture against
-  none in a run of its own: scrolling Tools takes 43 ms with none, 6 more with a sigma over one pixel of the capture and
-  11 over three; scrolling the dashboard 64, 9 and 19; switching to Proxies 34, 15 and 25; opening a menu 42, 9 and 13;
-  closing it 41, 1 and 3; dragging the dock's lens 39, 38 and 42. One pixel adds about half what three do while
-  content scrolls, and about as much while a page switches, where the capture's size is not what costs, or while the
-  lens moves, which both capture at full resolution. Three was measured before a menu's capture was held to eight
-  screen pixels to one, and two, which glass uses, has not been timed. Reading the backdrop under each pane
-  instead adds 27 to 61 ms to the same frames. A software renderer weighs passes and texture reads unlike a
-  phone's GPU, so the figures rank the captures rather than price them. On a Snapdragon 888 phone (Vulkan, 120 Hz) they
-  do not carry over: a trial that drew every band of a capture in one blur pass cut an alert's offscreen passes from
-  about 14 to 4 yet saved only 0.35 ms of waiting before the frame started, with raster time, dropped frames and GPU
-  work unchanged. What costs there is shading the panes: GPU work (busy share times clock) is about 145 on a still
-  page without glass and 375 to 404 with an alert open, of which the alert's pane takes about 110 and its shadow 39.
-  A still screen draws no frames.
-- Rendered under `flutter test --enable-impeller` at density 3, against a capture with a sigma over three pixels, one
-  pixel blurs text under the dark dock into blocks that set 16% of its pixels apart side by side (CIEDE2000 above 2),
-  and two sets 0.5% apart. Reading a coarse capture through a bicubic filter barely helps: the blocks are in the
-  capture.
-- Where a pane's frost is uneven, as along a rim that softens, the shader reads what the capture does not hold as the
-  engine's Gaussian, in device pixels, on a Vogel disc of 16 taps up to a sigma of 2 pixels, 32 up to 3.5 and 64
-  past it, so no taps lie further apart than 64 leave them at the widest; rendered at density 2.625 the lens moves by
-  at most 12/255 on a few pixels from 64 taps throughout.
-- The shader works a pane's rim out only where it reaches. `liquidGlassInner` gives the rectangle deeper in than the
-  bevel and all the rim draws (the highlight and its tail, the line, the parted colors, the shine's bands), where
-  every one of those sums comes to nothing; a pixel inside it takes its sample, tint, contrast and glow by the same
-  sums and skips the rest, so a frame is what it was, bit for bit. A lens bends to its middle and a shaded end fades
-  without end, so they have no such rectangle; goo takes its first pill. On a
-  Snapdragon 888 phone a frame with an alert open takes 17 to 23 of about 375 units less GPU work (busy share times
-  clock), a still page 3 to 4 of about 200, and the slowest tenth of the frames of an alert's entry finish 0.5 to
-  1.7 ms sooner.
-- Glass builds no pipelines ahead of use. A warm-up that rendered panes offscreen once the first frame landed was
-  dropped: after an install, with no pipeline cache on disk, it compiled on the raster thread just as the app was first
-  used, to spare the first menu and lens only a few pipelines.
-- A pane is a rounded rectangle, each corner with its own radius, or the pills of a `GooSurface`.
-- Without Impeller's shader filters (Skia on the Intel macOS build and under plain `flutter test`) a pane frosts from
-  its capture: blur, saturation, brightness, tint, and a rim, with no refraction; the tint is not thickened there, as it
-  is where a pane has no capture, since the capture holds the blur. `flutter test --enable-impeller` runs the shader, so
-  `toImage` shows the real glass.
-- A popup grows out of its anchor on a platter (`AnchoredPopupRoute`). On glass the platter is a `LiquidGlassPane`
-  easing from the button's `regular` glass to the thicker `menu` glass, and the menu's cards stand `bare` while it
-  shows, opening and returning, so one pane bends the backdrop at a time. The platter takes the `menu` glass's frost
-  from the start and, as the cards do, paints with a `hold` over all it may sweep: the host captures that once and
-  keeps it while the pane moves inside, its frost neither grows nor falls by a tenth, as a folding sub menu's glass
-  does, and the page holds still, so a menu opening and closing each capture twice rather than every frame.
-  On the SwiftShader emulator that cut a menu's frames from 17 render passes to 12.4, against 11.1 without glass, but
-  saved time only within noise: what glass still adds there, about half again a frame, is the shader over the
-  growing platter. Every pane casts its shadow after itself, over its capture rather than in it: a shadow moving with a
-  held pane would renew the capture, and a lens, which reads past its edge, drew speckles and pale arcs from its own.
-  `GooSurface` alone draws its shadows before its pane: no caller gives it both glass and shadows, and one that did
-  would have to move them after it. Once the returning platter is inside its button, the glass eases back to the button's frost so
-  the last frame is the button itself; a falling frost would renew the capture each tenth, about a dozen times, so the
-  pane holds one taken at the button's frost (`holdFrost`) and the shader frosts past it until the two meet. Skia has
-  no shader to frost past a capture and renews it as before. The anchor's snapshot is taken under
-  `LiquidGlass.withoutPanes`: offscreen a pane has no backdrop and would come out a flat tint. A menu opened at a point fades out under the layer a `LiquidGlassFade`
-  pushes, so its glass keeps reading the page as it goes.
-- The edit menu of a touch selection fades under a `LiquidGlassFade`, as a plain `Opacity` would be a root with nothing
-  to read until fully opaque, and its color jumped there. It holds over all it will cover under `steadyFrost`, and both
-  keep its haze as well, so it captures once as it opens and not at all as it is pressed or closes. The hold reaches
-  past all a press may swell the bar to.
-- An alert on glass takes the `alert` glass, the `menu` glass frosted wider, under the `AlertDialog`'s surface, which it lays
-  out itself. Its route fades it under a
-  `LiquidGlassFade`, so the glass keeps its full blur and fades with the text, as UIKit fades an alert and its glass
-  on one layer. Its scrim is a `LiquidGlassVeil`, which the host leaves out of the capture of a pane above it where it
-  lies evenly over all the slot shows, under no effect or narrower clip, with nothing drawn over it before the pane:
-  the shader lays its color over what the samples come to, the same as blurring it in, since an even color blurs to
-  itself. The glass holds its capture over all a press may cover (`hold`), and keeps its frost at 16 dp of the screen
-  as it grows in from 1.2 times its size and swells under a press (`steadyFrost`), where it would have frosted up to a
-  fifth more while the alert is all but clear, so it captures once as it opens, rather than every frame its scrim
-  fades and its size moves, and not at all as it is pressed or closes. Its shadow lies over its capture, as every
-  pane's does, which leaves its rim's outermost pixels up to 15/255 lighter and the rest within 2/255 of before. On
-  the SwiftShader emulator, median of three alternating runs, that took opening and closing an alert from 45.2 to 42.2
-  ms a frame and pressing it from 44.4 to 41.4, in either tier within half a millisecond. Its plain buttons and fields
-  fill with `glassFillOf`, black or in dark mode white at 13%: iOS 27 shifts them from the glass under them by about
-  30/255, darker or lighter, a blend Flutter has no mode for, which 13% meets over the glass an alert shows on a page.
-  Its route dims by `alertScrim`, iOS's fifth in light mode and near half in dark mode, not Material's third, so the
-  glass reads the backdrop iOS's reads; under Material's a light alert came out grey. Measured against UIKit over the
-  same page, the title sits 21 dp down, a message 6 dp under it and a field 16, the buttons 20 under either; plain
-  button labels take the medium weight, and a light message takes `onSurfaceVariant` at 85%, as light as iOS's vibrant
-  secondary label. UIKit sets a title with no message centred in the body weight, so an alert with fields
-  (`hasFields`) does too, with room for a trailing control's width kept on both sides to hold the title on the alert's
-  centre. A destructive action takes `ColorScheme.destructive`, iOS's systemRed: Material's `error` read dull in light
-  mode and pink at tone 80 on dark glass.
-- A press anywhere on an alert swells the whole alert, glass and content, as UIKit swells it, measured at 4 pt on its
-  320 width, and a drag past its edges stretches it about 3 pt; the button under the finger does not swell, it fades
-  its fill to 40%, or a dark default button's to 50%, while a dark plain button keeps its fill. `ElasticPress` takes
-  the swell and the pull in dp and finds the surface through `panelOf`, since the `AlertDialog` inside spans the screen
-  around it.
-- The `menu` and `alert` glass follow iOS 27's menus and alerts as the simulator showed them over solid, striped and
-  split grounds, keeping the scheme's tint: in light mode the glass passes the backdrop at 45%, doubled in saturation
-  and a tenth brighter, within 2/255 of iOS; in dark mode iOS keeps each colour's hue and chroma while it compresses
-  white to mid grey and lifts black to 32/255, which the shader matches over solid grounds, within 4/255 and 11 at
-  worst, by thickening the scheme's highest container over a light backdrop. The dark fit weighs black and dark grey
-  most, the grounds a dark page puts behind it. That `contrast` reads the whole pane's backdrop, not each pixel, so
-  over half black, half white the white half shows lighter than iOS's. It reads five points, each as four taps a frost
-  sigma apart so that a glyph passing under one does not flicker the tint, but once under a haze or a frost of 8 dp
-  or more, which blur a glyph past flickering. iOS frosts an alert at a sigma of about 13 dp
-  and a menu at 10 to 13, with no sharp share like the dock's.
-- The `menu` glass leaves its rim to a `LiquidGlassRim`, which alerts, menu cards and the platter as it lands draw
-  around their panes: the line on the canvas outside the pane, and the highlight in the pane's shader, band by band
-  and turn by turn as the fallback draws it in nine even-odd rings, within 12/255 of those. It is shaded unlike the
-  bars' rim: as iOS 27 draws it around both, measured in the simulator, the dark
-  line lies just outside the glass, darkest along the sides, and the highlight is light added to the glass, brightest
-  at the middle of the top and bottom, about half as bright where a corner begins, a fifth where it ends and gone
-  down the sides, fading over about 5 dp inward; a menu's line is lighter than an alert's. A menu, glass or solid,
-  and a glass alert cast iOS 27's shadow (`menuShadows`) as measured over white below, above and beside them: a
-  single wide one set 8 dp down, half again as dark in dark mode. Two blurs of different widths read as a band around
-  the card.
-- The optics bend with a circular bevel whose width and depth shrink to fit a small pane, so the rim shows the content
-  squeezed and mirrored. The materials are iOS 27's as codenameone/CodenameOne#5906 fitted them (`pill` for the dock,
-  `regular` for buttons): the backdrop passes through as `offset + scale * saturated backdrop`, the tint at
-  `1 - scale` carrying the offset; a dark line takes the outermost pixels because UIKit draws it just outside the
-  bounds, on the dock as faint all around as iOS draws it along the top and bottom, since the darker sides iOS draws
-  read as brackets on a pale page; a highlight lights the top and bottom, fading over 1.3 dp and, as iOS 27's tab bar
-  fades it around its rounded ends, with the square of the normal's upward part; the lifted lens keeps a narrower band.
-  Buttons (`regular`, `tinted`) take the rim of iOS 27's glass and bar buttons, measured in the simulator: the line
-  darkens toward the sides with the cube of the normal's sideways part, from nothing along a dark button's top and
-  bottom, and the highlight fades over 1.2 dp with a sixth of it in a tail to 4.5 dp, dims round the ends far faster
-  than the tab bar's, and is partly added as light, so it lifts a pale button as iOS does.
-  The line and the highlight keep to the superellipse the pane is clipped to, which the shader traces after the
-  engine's `round_superellipse_param.cc`: the circles the optics bend by lie up to half a dp outside it where a long
-  side runs into its end, and a line on them breaks there. A test holds the traced curve to the engine's path.
-  In dark mode the tint is
-  the scheme's `surfaceContainerHighest` at iOS's alpha: iOS's mid grey lifts a dark page into a grey haze. The tint
-  thickens over content much darker than it, or with a negative `contrast` much lighter.
-- A banner (`BannerHost`, `prism_ui/lib/banner.dart`, which `PrismApp` mounts) takes the `banner` glass,
-  fitted to iOS 27's notification banner in the simulator: it lets a 10 dp stripe through at about a quarter of the
-  contrast it passes a solid ground at, the share the `pill` keeps sharp, so it takes the pill's haze, under a tint with
-  no `contrast`, since iOS's banner passes the backdrop's lightness through where the buttons' glass thickens over it.
-  Over black and white it fills at 131 and 252 in light mode and 29 and 177 in dark mode, against iOS's 131.5, 252, 31
-  and 180; iOS's dark banner lifts mid grey further than a tint can. Its rim is the buttons'. A success, warning or
-  error banner tints it with the level's container colour at 80%, as a solid banner fills with that colour: the fill
-  alone tells the levels apart.
-- The `pill`'s frost, line and shadow follow iOS 27's tab bar at rest, measured in the simulator over solid fills and a
-  black and white split: 28% of the backdrop shows sharp and 72% through a blur of 15.6 dp, so a stripe under the bar
-  spreads over its neighbours; iOS mixes the two brighter toward white, as if it blurred in linear light, which the
-  engine's blur cannot. Dark mode draws no line, as iOS draws none along a dark bar's top and bottom. iOS's glass bars
-  cast 1.3% black blurred 3.8 dp and dropped 6.5 dp, shading only below and by 3/255 at most in both modes; the glass
-  dock, docked search and foot bar leave it out, as it cost 1 to 4 ms a frame on the SwiftShader emulator, and the
-  solid dock keeps its wider shadow. The sharp part needs no blur pass of its own, but it is captured at the screen's
-  resolution, which is what the haze costs. Its colors are deliberately not iOS's: iOS's
-  bar takes no `contrast`, its selection platter is a color matrix of the bar and its icons are vibrant, where the
-  dock keeps the theme's.
-- The dock and its lens follow UIKit's tab bar as codenameone/CodenameOne#5906 measured it frame by frame: 86 dp a
-  destination, a resting lens 8 dp wider, a lift of 16 dp that magnifies what lies inside the lens by 16%, and springs
-  taken from the capture; the lens's stretch and squash are a fit to its deformation tables. The lift stays up until it
-  has risen fully and the lens has arrived, so a tap pops it all the way, and `ElasticPress` likewise finishes a tap's
-  swell on the bar's press spring before it bounces back. The destinations stand on the lifted lens, as iOS draws
-  them, so it bends only the bar; what lies inside it is copied, tinted and magnified, into an offscreen layer where
-  a second clear pane warps it toward the rim on its own, as liquid_prism read UIKit's displacement inputs on iOS 27.
-  The lens follows what iOS 27 shows of it over ramp and line backdrops in the simulator: it reads outward along its
-  normal all around, by nothing at the rim and 4.3 dp a 5.5 dp bevel in, easing off toward its middle, so a band
-  rings it with what lies right under its rim, drawn out; red and blue part by up to 6.5 dp along its top and bottom
-  and about 3.9 dp around its ends, across the band's outer 7 dp. In dark mode both panes brighten what they show by
-  a third, as iOS does, and the lens casts a soft shadow 8 dp down. A press lights the bar through `LiquidGlass.glow`:
-  a wash over the whole pane, brightest at the finger, that spreads out as it fades. A `pressed` pane, as a glass
-  button's or a `TonalButtonGroup`'s is, hears the pointer on what it wraps and lights from the finger the same way.
-- A pointer swells the dock to 40% of a press, as iPadOS lifts a bar under its pointer, and a button under
-  `TonalButtonTheme` the same way through `ElasticHover`. No Material state layer goes over those buttons: a hover only
-  lifts one and a key's focus only rings it. A `TonalButtonGroup` of several also marks the button under the pointer at
-  8%, as the dock marks its destination. A hover neither lights the glass nor flows a pane into its neighbors; only a
-  press does, so `ElasticPress.liftOf` reads the press alone.
 
 ## Tab Switchers
 
 Two controls switch a page between a few views, and each has one place.
 
-- `SegmentedControl` (`prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl as measured, at 44 tall
+- `SegmentedControl` (`plugins/prism_ui/lib/segmented_control.dart`) is iOS 27's UISegmentedControl as measured, at 44 tall
   with 15 pt labels (iOS is 32 and 13; Segmented control in `.agents/ios-measurements.md`), and the theme page's
   switcher: the text scale choice, the palette's pickers, the traffic statistics' day, week and month, the requests
   page's connections, HTTP and DNS, the log level filter on desktop, and the tabs of a record's detail
@@ -1128,7 +903,7 @@ Two controls switch a page between a few views, and each has one place.
   with its speed; letting go chooses the segment under the finger. With Liquid Glass on the lifted droplet is the
   dock's `lens`, its fill fading out as it lifts and the labels in it turning `onSurface`; the track stays a plain
   fill, as iOS's is. It parts no colors, unlike the dock's: over the track's edges that drew blotches at its corners.
-  On `ultra` a second pane bends the labels at its rim, through `LensContent` (`prism_ui/lib/lens_content.dart`)
+  On `ultra` a second pane bends the labels at its rim, through `LensContent` (`plugins/prism_ui/lib/lens_content.dart`)
   as the dock's lens bends its destinations, but shallower and without magnifying them, as iOS magnifies nothing
   here. The lens casts its shadow through `LiquidGlass.shadows`, which keeps it outside the pane: drawn as a
   decoration under the clear pane it showed through, a grey smudge 15 levels darker than the track on a light page.
@@ -1169,18 +944,12 @@ so closing returns it into the control on the same platter, its content blurring
 opening; one opened at a point (a context menu) has no control to return into and shrinks toward the point to
 `_dismissScale` as it fades, as iOS context menus do.
 
-The opening follows iOS 27 as traced from a bar button's menu. One spring (`_open`, stiffness 400, damping ratio 0.754)
-swells a round platter, the size the return ends at, from the control's center into the card: its height eases from
-the card's width to its own and its center dips away from the control, further the further the card's center lies.
-The control's glass sinks a quarter of the way in as a droplet a quarter its size, flowing into the platter as goo,
-and its glyph fades out under the platter's frost within the first quarter of the spring; iOS traces a copy of the
-glyph grown with the platter too, but none shows. The corners stay a capsule until a second spring (`_corners`), 70 ms
-later, squares them off with a small undershoot. The content fades in with the spring, blurred by 4 dp of what is
-left of it and by a bump iOS lays over the whole menu, 1.9 dp at about 70 ms. The opening ends at 450 ms, with every
-spring within a dp of rest, rather than once they settle: a card taking over sooner would ride the last undershoot
-back up to full size, and its held capture renews whenever its frost grows, so on every frame of that.
+The opening follows iOS 27 as traced from a bar button's menu: one spring swells a round platter out of the control
+into the card while the control's glass sinks into it as a droplet, flowing into the platter as goo, and a second,
+later spring squares off the corners. The measured springs and timings, and where FlClash deliberately departs from
+them, are in Bar button menu open and return in `ios-measurements.md`.
 
-A sub menu is a `PopupMenuCard` laid out once at full size. One spring (`_unfold` in `prism_ui/lib/popup.dart`) moves
+A sub menu is a `PopupMenuCard` laid out once at full size. One spring (`_unfold` in `plugins/prism_ui/lib/popup.dart`) moves
 its surface and clip from the item that opened it to its bounds, recedes the parent, and reveals the items, so a fold
 caught mid-unfold turns back with the speed it had. The parent's item hides under the sub menu's header, which draws
 it again, and the sub menu is removed only once it stands on that item. A popup closed with a sub menu open returns
@@ -1259,7 +1028,7 @@ few keys of a `tun` section the network settings own, so its spec does not mix i
 ## Where A Route Opens
 
 On desktop each navigation destination has its own `Navigator` (`_NavigationPage` in `lib/pages/home.dart`). A mobile
-destination normally opens everything on the root navigator, `rootNavigatorKey` in `prism_ui/lib/navigator.dart`.
+destination normally opens everything on the root navigator, `rootNavigatorKey` in `plugins/prism_ui/lib/navigator.dart`.
 When a desktop window narrows, a destination with a route above its first page keeps its navigator through the last
 route's exit transition. That preserves the page's state, including unsaved input. While that destination is shown,
 both kinds of bottom bar give way and the page gets the full safe area. A desktop-only destination with an open
@@ -1312,10 +1081,10 @@ title where it stands and grow the header so the buttons keep 6 dp clear of the 
 actions while shown. A group with a selection swaps them for delete and select all, never a text button.
 `generateSection` is the only section builder. Pages and sheets lay their groups inside `context.listInsets.page()`,
 the width rule of the Inset grouped list section in `.agents/ios-measurements.md`, never a literal margin.
-Every section keeps the same space above it, `ListSectionGap`, title or not, with its title standing in that space, and
-sections are never spaced where they are placed. A page that opens on a section pads its top with `sectionsTopPadding`
-rather than `contentTopPadding`, so that space lands the first title or group where every page, the root tabs
-included, starts its content; an `ErrorBanner`, which can open such a page, keeps the same space above it.
+A grouped page or sheet starts at `contentTopPadding`. `SectionsView` and `SliverSections` mark the opening
+section after any banner. Its title or untitled card starts there without a gap. Subsequent sections get the
+usual spacing from `ListHeader` or `ListSectionGap`. Omit empty sections and use `SectionColumn` when a
+single child builds several sections. Keep an `ErrorBanner` in the banner slot, pinned for slivers.
 `generateGroup` gives the rows alone, for a group under a header its caller lays out, such as an `InfoHeader`.
 Such self-drawn sections stand `infoSectionSpacing` apart with their content `infoSectionContentGap` below the header,
 never `listSectionGap`. A row's own padding starts at `listInsets.leading` and ends a trailing glyph at
@@ -1342,7 +1111,7 @@ every locale, and a key two contexts share is split into two.
 
 ## Forms
 
-A form that edits more than one value opens with `showFormSheet` (`prism_ui/lib/sheet.dart`): a bottom sheet in the mobile
+A form that edits more than one value opens with `showFormSheet` (`plugins/prism_ui/lib/sheet.dart`): a bottom sheet in the mobile
 layout, and elsewhere a card `FormSheetRoute` centers over the navigator, as iPad and macOS present a form sheet, moving
 as an alert does. An open desktop form keeps its card when the window narrows, even while a new form opens as a
 bottom sheet over it. Both give the page `SheetType.bottomSheet` or `SheetType.formSheet`, compact sheets that share
@@ -1370,7 +1139,7 @@ which runs every one of those rebuilds inside the layout phase; in a profile tra
 `BUILD`.
 
 - A page the user is not typing in holds its bottom inset through `KeyboardInsetHold`
-  (`prism_ui/lib/keyboard_inset_hold.dart`). Pages under another route and inactive tabs are still laid out, offstage or
+  (`plugins/prism_ui/lib/keyboard_inset_hold.dart`). Pages under another route and inactive tabs are still laid out, offstage or
   not, and without it every page the app keeps relaid out, and rebuilt under its `LayoutBuilder`s, with each frame of a
   keyboard raised by a dialog or sheet on top. The home route, each home tab, `CardPageRoute`, `FadePageRoute` and
   the open-container route wrap their page in one; a new page route type does the same.
@@ -1378,7 +1147,7 @@ which runs every one of those rebuilds inside the layout phase; in a profile tra
   `MediaQuery.of` or `MediaQuery.removePadding(context: ...)` on its own context, which subscribes it to every inset
   change. Move such a read into a small widget of its own below it, as `_AppMediaQuery` in `ThemeManager`,
   `_BodyPadding` in `lib/pages/home.dart`, `_SidePaddingRemoved` in `AppSidebarContainer`, `_KeyboardViewport` in
-  `prism_ui/lib/snap_sheet.dart` and the `SafeArea` around the docked search field in `Scaffold` do.
+  `plugins/prism_ui/lib/snap_sheet.dart` and the `SafeArea` around the docked search field in `Scaffold` do.
 - A bottom sheet makes room for the keyboard itself: the keyboard raises the sheet's foot (Bottom Sheet Motion), and
   `_WithoutKeyboard` removes the bottom inset from the content's `MediaQuery`, so nothing inside a sheet,
   `Scaffold` included, adds keyboard space. A nested sheet must not carry the keyboard through its pages:
@@ -1387,6 +1156,12 @@ which runs every one of those rebuilds inside the layout phase; in a profile tra
   whatever the keyboard, and a fit sheet keeps the limit its short content was laid out within while the keyboard
   changes the room above it, until the content reaches either (`releaseLimit`). A keyboard frame then lays out and
   paints nothing inside the sheet unless what it shows changes.
+- Android lowers the inset one to three frames after the focus leaves a field, so a sheet that waits for the inset
+  moves after the page it holds. `KeyboardDeparture` (`plugins/prism_ui/lib/keyboard_departure.dart`) starts the
+  keyboard's departure on the focus change instead: the focus leaves editable text while the inset is up, and the
+  departure ends when the inset is down or rises past where it left; only another focus change starts one again.
+  Whether a focus types is `editableTextOf` in `plugins/prism_ui/lib/focus_keyboard.dart`, the one place that
+  decides it. What a sheet does meanwhile is in Bottom Sheet Motion.
 
 ## Rebuild Scopes
 
@@ -1421,19 +1196,16 @@ the overlay or the whole section with them on every frame. `test/widgets/route_t
 
 ## Bottom Sheet Motion
 
-`SnapSheetRoute` follows `UISheetPresentationController` as measured on the iOS 27 simulator (a UIKit probe app driven
-by the simulator's touch injection, logging the presented view's presentation layer every frame).
+`SnapSheetRoute` follows the iOS 27 sheet as measured (Sheet in `ios-measurements.md`).
 
-- A sheet rests at 9/16 of the view and drags up to 0.9 (`snapSheetDetents` in `prism_ui/lib/snap_sheet.dart`), or
+- A sheet rests at 9/16 of the view and drags up to 0.9 (`snapSheetDetents` in `plugins/prism_ui/lib/snap_sheet.dart`), or
   fits content shorter than that. A sheet that needs other heights passes `SheetProps(detents: ...)` where it is
   shown, never a fixed `SizedBox` or `ConstrainedBox` inside its content.
-- One spring moves a sheet: UIKit's mass 3, stiffness 1000, which runs critically damped (ω ≈ 18.26 rad/s, done in
-  about 0.5 s). Presenting, closing, a detent change and a spring back all trace it within a point. A release thrown
-  toward its target keeps its velocity and lands with UIKit's slight overshoot, about damping ratio 0.8 at full
-  strength; a release away from its target loses its velocity and lands dead.
+- One spring, UIKit's, moves a sheet: presenting, closing, a detent change and a spring back all trace it within a
+  point. A release thrown toward its target keeps its velocity and lands with UIKit's slight overshoot; a release away
+  from its target loses its velocity and lands dead.
 - A release lands on the detent, or the dismissal, nearest to where `UIScrollView.DecelerationRate.fast` projects it.
-  With no velocity a sheet closes once it is let go past half of its shortest detent; a flick of 1000 pt/s 85 pt
-  down springs back on iOS, one of 1500 pt/s closes.
+  With no velocity a sheet closes once it is let go past half of its shortest detent.
 - The sheet follows the finger one to one below its shortest detent and stops at its tallest, with no stretch.
 - On the content, a drag up grows the sheet first and scrolls the content with what is left, in one gesture. A drag
   down moves the sheet only when it began with the content at its top; one that scrolls the content back to its top
@@ -1442,6 +1214,45 @@ by the simulator's touch injection, logging the presented view's presentation la
   iOS, up to a peek below the top. iOS lifts a medium sheet to its large detent instead, which a phone's keyboard,
   about as tall as the gap between them, makes nearly the same. Since the sheet's height is a function of the inset,
   it moves with the keyboard on every frame and lands back where it was.
+- While the keyboard leaves, a sheet heads for where it rests without the keyboard, from where it stands, along one
+  critically damped sheet spring, as iOS 27 runs a content-sized detent re-resolved with the push
+  (`.agents/ios-measurements.md`, Sheet). It no longer stands on the inset, and what is still behind the keyboard
+  stays there. Before, a push, pop or drag back to a taller page in a nested sheet grew the pages from the
+  transition's first frame while the inset started down a few frames later, so the sheet rose toward the taller page
+  and then fell with the keyboard.
+- The spring's target is where the sheet rests on the page its pages' transition ends on. `NavigatorResizable`,
+  which measures the pages and runs their size from one to the next, gives that page's measured height
+  (`KeyboardDeparture.destination`); each host fits it to its own geometry, the bottom sheet to its detents and the
+  form card to its room. With no transition, or before the page it ends on is measured, the target is where the
+  sheet rests now. While the keyboard leaves, the bottom sheet measures its pages within the room it has without the
+  keyboard (`beginLayout`), so a page taller than the room above the keyboard reports its full height once it is
+  measured, not once the transition has filled the old room. Until the page it ends on is measured, and for pages
+  that are not paged, the target is where the sheet rests now, so it can move when the measure comes. The target is read on every frame and moves
+  only with that measured height, another transition, a drag back let go short, or the focus coming back to a field;
+  the spring then starts again from where the sheet stands and may turn it.
+- On a phone the spring is `_SheetModel`'s `_Gliding` activity, so the sheet's height, its placement, its drag and
+  its settle read one height; the form card on a tablet runs its top the same way (`_RenderFormSheetLayout`).
+  Neither asks for a frame once the spring has arrived; the inset, the focus or the pages wake them. A drag that
+  holds the sheet when the keyboard starts to leave keeps it throughout: the sheet stays on the inset and follows
+  the finger, back up too, and only the drag's own release or cancel, through `dragEnd`, decides whether a sheet or
+  route it pulled down comes back or closes; the spring takes the sheet from there if the keyboard is still leaving.
+  Only a drag or a wheel that starts once the spring runs is dropped until the inset is down, as iOS 27 drops a pan
+  begun after the keyboard starts down (`.agents/ios-measurements.md`, Sheet). After that a drag by the
+  handle or the content takes the sheet from where it stands, past the tallest detent too: the handle moves it 1:1
+  down or stretches it up, the content scrolls over a sheet that stands, and the release settles to a detent from
+  there.
+- `test/widgets/sheet_keyboard_leaving_test.dart` holds these for a phone and a tablet, a 330 keyboard over 16 frames
+  and a 200 one, an 8-frame one for the drag, and an inset 1 to 3 frames behind the focus: every sheet moves one way,
+  starts within four frames of the focus change, never stands still before it rests, and moves in no frame more than the
+  spring would. In every frame the test drives, every sheet pushed, phone or tablet, stacked ones included, must have
+  its card and its pages from its push until its exit transition completes, its close included, and must paint them
+  unless a form card's alert fade, worked out from its route on the alert spring rather than read from the fade, rounds
+  to no alpha; a presented one shows a row of its pages above the keyboard, and one opening or closing shows its pages
+  wherever its card shows, as clipped by that sheet's own clip (the phone viewport's superellipse, the form card
+  surface's path) and every clip between it and the pages. A drag by the handle or the content held from before the
+  keyboard leaves follows the finger back and keeps the sheet; one begun after is dropped until the inset is down, and
+  one let go while the keyboard still leaves hands the sheet to the spring where it stands, with no jump. They do not
+  show that the card's foot never goes blank.
 - Where the keyboard starts or stops carrying the sheet, that function rounds its corner (`_rounded`), so the sheet's
   speed changes smoothly. With a sharp corner a sheet stood still while the keyboard slid over the blank below short
   content and then jumped, and on the way down halted in mid-flight; the tallest detent hit the peek at the keyboard's
@@ -1484,7 +1295,7 @@ than the frames a load costs. What a transition must not carry is work that repe
   itself never passes through the UI isolate. An icon still loading leaves a blank slot of its size and shows its
   fallback only once the load ends
   without an image, so a grid of placeholders is never painted only to be replaced. `whenRouteSettled`
-  (`prism_ui/lib/navigator.dart`) is left for sequencing navigation, such as opening a page once the sheet above it is gone.
+  (`plugins/prism_ui/lib/navigator.dart`) is left for sequencing navigation, such as opening a page once the sheet above it is gone.
 - Three views arrive after the motion. `EditorPage` keeps the document it opened until its route has settled and only
   then mounts CodeForge, sliding in with its spinner until then: the mount lays out, folds and highlights a screen of
   text in one frame, which a phone cannot fit in a transition frame whatever the file's size.
@@ -1496,7 +1307,7 @@ than the frames a load costs. What a transition must not carry is work that repe
   built on the main thread, which the UI isolate shares, and the first ask took 43 ms of the push's first frame on a
   phone.
 - A live feed holds its refreshes while its page moves and replays the latest once it is still, so a list does not
-  re-rank, reorder or grow under a transition. `RouteMotionHoldMixin` (`prism_ui/lib/route_motion_hold.dart`) holds them
+  re-rank, reorder or grow under a transition. `RouteMotionHoldMixin` (`plugins/prism_ui/lib/route_motion_hold.dart`) holds them
   while `isRouteMoving`: the page's route or a sheet carrying it is pushed, popped or dragged, a page is pushed over it,
   or a sheet covers it (`sheetCoverOf`), and until what the stop set off, such as the bar items fading in, has finished
   (`whenNothingAnimates`). The connections, requests, logs and DNS pages and the dashboard's live connections table use
@@ -1523,7 +1334,7 @@ than the frames a load costs. What a transition must not carry is work that repe
   dashboard's service status.
 - `GlyphPainter` paints a translucent glyph through an offscreen layer. A placeholder repeated in every tile blends its
   color over the surface instead of carrying an alpha.
-- `PagedSheetRoute` and `CardPageRoute` share `CardRouteMixin` (`prism_ui/lib/page_transition.dart`), iOS 27's push as
+- `PagedSheetRoute` and `CardPageRoute` share `CardRouteMixin` (`plugins/prism_ui/lib/page_transition.dart`), iOS 27's push as
   measured on the simulator, so a page moves alike in a sheet and on its own: a critically damped 0.3 s spring set off
   at nine times its distance a second, the page below sliding back three tenths and dimming. A run of the route's
   controller that starts between frames is read a frame ahead (`DeferredPushRouteMixin`), since its first tick would
@@ -1565,28 +1376,6 @@ than the frames a load costs. What a transition must not carry is work that repe
 
 ## State Management
 
-Provider files in `lib/providers/`:
-
-- `app.dart`: runtime/UI state, logs, traffic, delays, loading, navigation.
-- `config.dart`: persistent config providers, app settings, theme, VPN, proxy style.
-- `state.dart`: derived/computed providers, navigation, proxy, tray, color scheme.
-  Like `action.dart`, this is an entry point only: the providers live under
-  `lib/providers/state/` and are joined with `part` directives, so importing
-  `state.dart` still reaches all of them.
-  - `state/proxies.dart`: group and proxy lists, filter/sort, delay, selection.
-  - `state/navigation.dart`: navigation items, current page, dashboard, more tools.
-  - `state/system.dart`: tray, VPN params, access control, hot keys, shared state.
-  - `state/theme.dart`: dynamic color, color scheme, brightness.
-  - `state/profile.dart`: profiles, current profile, clash config, setup state.
-  - `state/custom.dart`: custom profile validity and the staged group/rule notifiers. What they compute, with no
-    `Ref`, is in `lib/models`: `custom_proxy_names.dart`, `custom_profile_issues.dart` and
-    `custom_profile_import.dart`.
-- `action.dart`: business logic notifiers, setup, backup, core lifecycle, proxy selection.
-- `core.dart`: `coreHandlerProvider`, the container-scoped handle on `CoreController`.
-- `route_state.dart` and `routed_probe.dart`: the route tracker and the probe cache; see Route Consistency above.
-- `outbound_ip.dart` and `service_status.dart`: the dashboard probes built on them.
-- `database.dart`: Drift database provider wrappers.
-
 ### Reaching Singletons
 
 `lib/common/` and `lib/core/` publish process-wide singletons (`coreController`,
@@ -1605,11 +1394,8 @@ which does not claim the singleton, so each `ProviderContainer` stays isolated a
 leftover global read fails instead of resolving to the same fake.
 
 One deliberate exception: `globalState` owns the `ProviderContainer`, so it cannot
-itself live in one. Code without a `Ref` reaches providers through
-`globalState.container.read(...)`. The remaining call sites are `lib/core/lib.dart`,
-`GlobalState.addLog`, where `lib/common/print.dart` lands through `logPort`, and the
-tray `read` callback in `lib/providers/actions/system.dart` — all singletons or
-platform callbacks with no `Ref` in scope.
+itself live in one. Code without a `Ref` in scope, a singleton or a platform callback,
+reaches providers through `globalState.container.read(...)`.
 
 `lib/models/profile.dart` does not reach Core. `Profile.saveFile` and
 `Profile.update` take a `ValidateConfig` callback, and every caller passes
@@ -1631,22 +1417,15 @@ moving them into providers would touch every layout call site without changing
 behaviour. `prism_ui` cannot read `globalState`, so it takes the same `Measure` from
 `MeasureScope`; see UI Layer.
 
-`globalState` in `lib/state.dart` is a singleton holding ambient app state — the
-package info, the measure and theme, the container, and the start/stop flags —
-plus `safeRun`/`loadingRun`. Startup orchestration is **not** on it: `init` and
-`attach` live in `lib/bootstrap.dart`, above `lib/common`, because they drive the
-window, the autostart entry, the tray and the permission prompts. Providers are
-generated into `lib/providers/generated/`.
-
-The root navigator key lives in `prism_ui/lib/navigator.dart` as `rootNavigatorKey`;
-`globalState.navigatorKey` is a getter onto it. `lib/common/dialog.dart` reaches
-the key directly and does not import `lib/state.dart`.
+Startup orchestration is not on `globalState`: `init` and `attach` live in
+`lib/bootstrap.dart`, above `lib/common`, because they drive the window, the
+autostart entry, the tray and the permission prompts.
 
 ### Platform Layering
 
 `lib/common/common.dart` deliberately does not export `tray.dart`, `window.dart`,
 `launch.dart`, or `system_dns.dart`. Two of those modules import
-`rust_api/tray.dart` and `rust_api/window.dart`, and `launch.dart` writes the
+`package:native/tray.dart` and `package:native/window.dart`, and `launch.dart` writes the
 autostart entry; exporting them would put those packages in the compile graph of
 every file that imports the barrel for a string helper. Import the specific module instead.
 
@@ -1661,20 +1440,6 @@ found so far arrived through a longer one.
 
 The shapes that keep the closure small:
 
-- `System.exit` does not touch `window`; the window half of closing and
-  exiting lives in `SystemAction`.
-- `System` in `lib/common/system.dart` answers what the platform is and what
-  it has. Authorizing the Core, with the Helper install on Windows and Linux,
-  is `CorePrivilege` in `lib/core/desktop/privilege.dart`; `main` hands
-  `system.init` the Android device query, and `bootGuard` is created in
-  `lib/plugins/app.dart`, beside the plugin it reads the last exit from.
-- `KeyboardModifier.toHotKeyModifier()` lives in
-  `lib/manager/hotkey_manager.dart`, its only consumer, not in `lib/enum/enum.dart`.
-- Startup orchestration lives in `lib/bootstrap.dart`, not on `GlobalState`.
-  `common/print.dart` and `common/request.dart` do not import `state.dart`:
-  a log line lands through `logPort`, which `bootstrap.init` binds to
-  `GlobalState.addLog`, and `main` hands `request.attach` the proxy lookup and
-  the User-Agent.
 - `SystemAction` talks to `WindowPort` and `TrayPort` from
   `lib/common/app_ports.dart` instead of importing `common/window.dart` and
   `common/tray.dart`. `lib/bootstrap.dart` binds `windowPort` and `trayPort` to
@@ -1767,79 +1532,69 @@ The app uses Drift/SQLite in `lib/database/`. `schemaVersion` in `lib/database/d
 counter; a schema change bumps it and goes into the one step the coming release takes, as the Migrations section of
 `.agents/rules.md` describes.
 
-Traffic statistics live apart in `usage.sqlite` (`lib/database/usage.dart`, its own `schemaVersion`): backups never
-carry it, since it names the apps and domains visited, and clearing app data deletes it. The Core counts in memory only,
-so `CoreManager` has `UsageAction` collect on connect, on return to the foreground and, on desktop and iOS, every
-minute (on Android the minutes are the service's), and a Core is collected once more before it is restarted or closed.
-The statistics page collects once each time it is shown and keeps no timer of its own for it. Each collection takes
-one batch: a moving connection never leaves the Core with nothing to give. One side takes from a Core: `UsageAction` on
-desktop and iOS, `UsageSpool` on Android.
-The switch decides every take, read by that side as the take is made, so the stats page, the timer, the foreground, a
-restart and an exit never reopen a recording that was stopped. On desktop and iOS the closing of the switch takes its
-last batch and always sends `usage.stop`. A close made while disconnected takes none and leaves its stop owed in the
-queue: the first collection after the reconnect delivers it before it takes anything, even when the switch was turned
-on again meanwhile, and the connect event sends it at once if the switch is still off. A collection takes only from the
-session that was ready when it was accepted, so a connection that replaced it is not taken from past a close accepted
-after it. Backups of the system leave `usage.sqlite` and its files out (`res/xml/backup_rules.xml`,
-`data_extraction_rules.xml`), and the Android spool lives in `noBackupFilesDir`.
+Traffic statistics live apart in `usage.sqlite` (`lib/database/usage.dart`, its own `schemaVersion`). It names the apps
+and domains visited, so app backups never carry it, system backups leave it and its files out
+(`res/xml/backup_rules.xml`, `data_extraction_rules.xml`), the Android spool lives in `noBackupFilesDir`, and clearing
+app data deletes it.
 
-On Android the Core outlives the engine, and the service alone takes from it. `UsageSpool` (`android/app`), driven by
-`UsageCollector` from the published run state and the screen and never an owner of service intent, takes a batch when
-a run is first seen, then every minute while the screen is on and just after each quarter hour, as the Core closes a
-slot, while it is off, one at once at each change of the screen, so that going off keeps the last minute, two as the run
-ends (the first may only answer a batch left over), and, once the switch is off, the last two of a recording still open
-and then `usage.stop`. The switch is the `setUsageRecording`
-command: the service channel hands it to `UsageSpool.accept` on the platform thread as it arrives, without I/O, onto an
-ordered queue (a switch equal to the queue's last, or with none queued to the one last carried out, is dropped and
-answered as the one it repeats), and answers with the outcome of carrying that switch out, whichever step does it, so
-traffic between two answers is counted exactly when the first opened the recording. A switch that fails, and every
-switch queued behind it, is answered as failed; the retry the next step makes does not change that answer. `Service.setUsageRecording` sends each switch only after the one before was answered, and
-`AndroidManager` then has `UsageAction` store what a close kept. At process start `UsageCollector.launch` accepts the
-choice Flutter last saved, so a start without the engine records as the user chose; the engine's first switch is
-dropped when it equals that saved choice. Every step first carries the queue out in
-order, an on opening the recording with a take and an off closing it, and drops a switch only once it is done, so
-switches that land while a step runs are each carried out and a failed one is tried again by the next step. Each take, the write of its batch to the spool and its ack
-are one step under one lock. The batches of a quarter hour share one file, `<id of its first batch>.json`: a later one
-is added into it, entries alike but for their bytes summed, and the file is replaced by one rename, so a kill leaves it
-with or without that batch. Listing the spool ends that: a listed file never changes again, so what the app drops is
-what it read. A new process starts a file of its own, as does a batch whose file has reached 256 KiB. A batch the Core
-gives again because its ack failed is only acked, since the app may have stored and dropped it by then.
-With 2000 files in the spool a periodic step writes and acks no new batch: it stays with the Core, which keeps counting
-and merging. The last two of a run or of a recording the switch closed are kept past that limit, since a stop or the end
-of the process may follow them. `UsageAction` never takes there: a collection
-asks the service for a step (`collectUsage`, answered once the step is done), then stores the kept files. A batch the
-service writes it also announces (`usageKept`), and an app on screen then stores without asking for a step, so a minute
-holds one take. Files are stored oldest first, `usageFilesPerStore` at a time, each group in one transaction and dropped
-only after it commits; the last
-collection before an exit or a restart only stores, since an exit leaves the Core running and the run's end has the
-service take. The database marks only the last batch it stored, which is enough with one taker: files stored but not
-dropped come again at the head of the list with that one still among them, being dropped oldest first, so everything up
-to it is skipped. Only that side deletes. Clearing app data
-first, with the switch on and nothing queued, queues an on in place of the one carried out, so the next step, or an
-on sent again, reopens the recording before it is answered; it does so before the stop is sent, since a stop that
-took effect but failed to answer would otherwise leave the switch counted as on. Then it stops the Core's recording
-and, only once that succeeded, clears the spool, after `UsageAction.close` has waited for the step in flight; a Core
-that did not start holds nothing to stop (the JNI open answers 0 for that alone), while a session that failed to open, greet or
-send fails the clear and leaves the spool. `ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds
-the UI isolate for a frame. Counts of a process the system kills are lost with the Core's memory, on Android up to a
-minute of them with the screen on and a quarter hour with it off while the VPN runs. A spool at its limit, which takes
-at best about three weeks without opening the app, is the exception: its counts stay in memory until the app is opened.
+The Core counts in memory only, and one side takes batches from it: `UsageAction` on desktop and iOS, `UsageSpool` on
+Android. A collection takes one batch, since a busy connection never leaves the Core with nothing to give. `CoreManager`
+has `UsageAction` collect on connect, on return to the foreground, every minute on desktop and iOS (on Android the
+minutes are the service's), and once more before a Core is restarted or closed; the statistics page collects once each
+time it is shown and keeps no timer. The switch is read at every take, so no caller reopens a recording that was
+stopped. On desktop and iOS, closing the switch takes the last batch and always sends `usage.stop`. A close made while
+disconnected takes none and owes its stop: the first collection after the reconnect delivers it before taking anything,
+even when the switch was turned on again meanwhile, and the connect event sends it at once if the switch is still off.
+A collection takes only from the session that was ready when it was accepted, so a connection that replaced it is not
+taken from past a close accepted after it.
 
-Tables:
+On Android the Core outlives the engine and only the service takes from it. `UsageSpool` (`android/app`) is driven by
+`UsageCollector` from the published run state and the screen, and never owns service intent. It takes a batch when a
+run is first seen; every minute while the screen is on, and just after each quarter hour, as the Core closes a slot,
+while it is off; one at each change of the screen, so going off keeps the last minute; two as the run ends, since the
+first may only answer a batch left over; and, once the switch is off, the last two of a recording still open and then
+`usage.stop`.
 
-- `Profiles`
-- `Scripts`
-- `Rules`
-- `DisabledRules` (`disabled_rules`)
-- `ProxyGroups` (`proxy_groups`)
-- `CustomProxies` (`custom_proxies`)
-- `ProxyDialers` (`proxy_dialers`)
-- `IconRecords` (`icon_records`)
-- `IconSets` (`icon_sets`)
-- `ClashProviders` (`clash_providers`)
-- `IpQualities` (`ip_qualities`): a cache of IP quality lookups that backups carry and a restore never reads.
-- `MitmModules` (`mitm_modules`): the Surge modules and Loon plugins of HTTPS decryption, with their argument values;
-  their content and the files they download live under `mitm/` (HTTPS Decryption).
+The switch is the `setUsageRecording` command. The service channel hands it to `UsageSpool.accept` on the platform
+thread, without I/O, onto an ordered queue, and answers with the outcome of carrying that switch out, so traffic between
+two answers is counted exactly when the first opened the recording. A switch that fails, and every switch queued behind
+it, is answered as failed, though the next step retries it. Every step first carries the queue out in order, an on
+opening the recording with a take and an off closing it, and drops a switch only once it is done.
+`Service.setUsageRecording` sends a switch only after the one before was answered, and `AndroidManager` then has
+`UsageAction` store what a close kept. At process start `UsageCollector.launch` accepts the choice Flutter last saved,
+so a start without the engine records as the user chose.
+
+Each take, the write of its batch to the spool and its ack are one step under one lock. The batches of a quarter hour
+share one file, `<id of its first batch>.json`, replaced by one rename as each is added, so a kill leaves it with or
+without that batch. A listed file never changes again, so what the app drops is what it read, and a new process starts a
+file of its own. A batch the Core gives again because its ack failed is only acked, since the app may have stored and
+dropped it by then. With 2000 files in the spool a periodic step takes nothing and the Core keeps counting; the last two
+takes of a run or of a recording the switch closed are kept past that limit, since a stop or the end of the process may
+follow them.
+
+`UsageAction` never takes on Android: a collection asks the service for a step (`collectUsage`, answered once the step
+is done), then stores the kept files, and a batch the service writes is announced (`usageKept`) so an app on screen
+stores it without asking, and a minute holds one take. Files are stored oldest first, `usageFilesPerStore` at a time,
+each group in one transaction and dropped only after it commits; only the app drops them. The last collection before an
+exit or a restart only stores, since an exit leaves the Core running and the service takes at the run's end. The
+database marks only the last batch it stored, which is enough with one taker: files stored but not dropped come again
+at the head of the list with that one among them, so everything up to it is skipped.
+
+Clearing app data, with the switch on and nothing queued, first queues an on in place of the one carried out, so the
+next step, or an on sent again, reopens the recording before it is answered; this comes before the stop, since a stop
+that took effect but failed to answer would otherwise leave the switch counted as on. Then it stops the Core's recording
+and, only once that succeeded, clears the spool, after `UsageAction.close` has waited for the step in flight. A Core
+that did not start holds nothing to stop (the JNI open answers 0 for that alone); a session that failed to open, greet
+or send fails the clear and leaves the spool.
+
+`ingest` builds its statements `usageIngestSlice` entries at a time, so a batch of tens of thousands never holds the UI
+isolate for a frame. Counts of a process the system kills are lost with the Core's memory: on Android up to a minute of
+them with the screen on and a quarter hour with it off. A spool at its limit, about three weeks without opening the app,
+keeps its counts in the Core's memory until the app is opened.
+
+`IpQualities` is a cache of IP quality lookups that backups carry and a restore never reads. `MitmModules` holds the
+Surge modules and Loon plugins of HTTPS decryption with their argument values; their content and the files they
+download live under `mitm/` (HTTPS Decryption).
 
 `Profiles.type` is `file`, `url` or `custom`, fixed when the profile is created. A rule belongs to whoever its
 `profile_id` names: no profile makes it global, a file or url profile's rules are what its standard extension adds, and
@@ -1867,14 +1622,12 @@ choice, and are stored only to show them. The config names the source at `getPro
 type, so the Core reads both from the content at every load. The Core downloads a remote set too and mihomo sees it as a
 `file` provider, so a sync goes through `ClashProvidersAction`, not mihomo's HTTP vehicle.
 `ClashProvidersAction.prepare` downloads a missing remote source while the config is built, since backups carry only
-local sources, and removes the `.mrs` older builds compiled beside a source.
+local sources.
 
 `IconSets` and `IconRecords` only feed the proxy-group icon picker. A set is an icon gallery in the format Quantumult X
 and Loon subscribe to, kept whole as one JSON column; a record is an icon the user saved on a group, written on save and
 never by merely displaying it. A group stores the icon string itself, a URL or a data URI, never a reference to a set,
 so renaming, syncing or deleting a set leaves every group as it was.
-
-Generated Drift output lives in `lib/database/generated/database.g.dart`. After schema changes, run code generation and add or update focused database tests under `test/database/` when converter or migration behavior changes.
 
 ### Unreadable Stored Data
 
@@ -1890,80 +1643,29 @@ fails startup or a whole restore.
 - DAO entity queries read through `TableInfo.readable`, which skips a row it cannot map and leaves it in the table. A
   profile's JSON columns that hold selection state, subscription info or overrides fall back to empty instead, so the
   profile stays listed.
-- Rules, disabled rules and proxy groups are the exception and read strictly, in the app and from a backup alike:
-  skipping one would quietly change how traffic is routed, so a damaged row fails loudly instead.
+- Rules, disabled rules and proxy groups are the exception and read strictly, in the app and from a backup alike; a
+  damaged row fails loudly (Invalid Configuration in `rules.md`).
 - Code that deletes files or rows by comparing against what a query listed must use raw ids (`ProfilesDao.ids`,
   `ScriptsDao.ids`, `ClashProvidersDao.fileNames`), or it deletes what a skipped row owns. Startup reorders profiles
   with `Profiles.reorder`, which writes rows but never deletes them.
 
 ## Manager Stack
 
-Managers are nested `InheritedWidget`/`StatefulWidget` components built by `buildManagerStack()` in `lib/application.dart`:
-
-```text
-AppEnvManager > LocaleManager > ThemeManager
-  > [Desktop: WindowManager > TrayManager > HotKeyManager > ProxyManager]
-    [Mobile:  AndroidManager]
-  > AppStateManager > CoreManager > ConnectivityManager
-  > [Desktop: WindowHeaderContainer] [Mobile: VpnManager]
-  > app content
-```
-
-Each manager in `lib/manager/` handles a specific platform concern. The
-platform slots are exclusive: no desktop manager appears on mobile and no mobile
-manager appears on desktop.
-
-The order is an ownership contract, not a layout detail. `ConnectivityManager`
-sits below `CoreManager` because its `onConnectivityChanged` callback reads
-Core-backed state, so Core must already be mounted when it fires. `ThemeManager`
-sits above the platform managers so a platform manager can read the theme.
-
-The stack is `PrismApp`'s `builder`. `PrismApp` (`prism_ui/lib/app.dart`)
-puts the app-wide layers every component expects above it, each from an argument
-the app passes: the theme cross-fade, the text scale and its `MeasureScope`, the
-`LiquidGlassHost`, the emoji font and the `BannerHost`, whose banners are glass
-and scale their text, so they sit inside both. It hands the builder its navigator
-already inside `RemoteFocusAdapter` and the root `Overlay`. `ThemeManager` keeps
-what follows providers: the view size and `AppViewScope`, the safe-area clamp and
-the Android system bars.
-
-`buildManagerStack()` is a pure function of `isDesktop`, the connectivity
-callback, and the app content, so `test/application_test.dart` asserts the whole
-order by constructing the stack without mounting it. Changing the nesting means
-updating both this diagram and that test.
+`buildManagerStack()` in `lib/application.dart` nests the managers of `lib/manager/`, and `test/application_test.dart`
+asserts the whole order. The order is an ownership contract, not a layout detail. `ConnectivityManager` sits below
+`CoreManager` because its `onConnectivityChanged` callback reads Core-backed state, so Core must already be mounted
+when it fires. `ThemeManager` sits above the platform managers so a platform manager can read the theme. The platform
+slots are exclusive: no desktop manager appears on mobile and no mobile manager on desktop.
 
 ## Core Controller and Actions
 
-`lib/core/controller.dart` (`CoreController`) is a singleton facade over `CoreBackend`. Public methods delegate to its `CoreApi`, over the Android service channel (`CoreLib`) or the desktop socket (`CoreService`). It has an `@visibleForTesting` `CoreController.scoped` constructor for test injection via `coreHandlerProvider`.
-
 Wire types become app models only through the functions of `lib/core/api/mapping.dart` (`ModelApi` and `CoreController`
 call them and define none), and app models become wire arguments there too (`configPatchOf`, `coreOptionsArgOf`);
-the rest of `lib/core/api` stays free of app models. Android sends the same arguments from `Gson().toJson(sharedState.setupParams)`,
-and `test/models/core_options_keys_test.dart` pins the two spellings.
+the rest of `lib/core/api` stays free of app models.
 
-`lib/providers/action.dart` is the public library entry point for action
-providers. The Riverpod notifier implementations are split by responsibility
-under `lib/providers/actions/` and joined to the entry point with `part`
-directives, so consumers continue to import the same public API:
-
-- `CommonAction`: update check and common UI operations.
-- `SetupAction`: config setup, TUN management, the run intent and the coalesced Core restart. It hands a run to the
-  platform through `_RunDispatch` (`setup_run.dart`): the desktop opens the Core's listeners, Android claims and
-  finishes a service command.
-- `RunClock`: the run time and the traffic feed while a run shows.
-- `CoreGeneralAction`: general settings the Core reports back, taken into the saved ones.
-- `BackupAction`: backup/restore orchestration over a per-run temp work directory; the view supplies where an archive
-  goes (local save, WebDAV upload) or comes from. The archive format lives in `lib/database/backup.dart`, which stages a
-  restore without touching the data directory; files, database rows and settings are applied only after the whole
-  archive has been read and validated.
-- `CoreAction`: core lifecycle, initialization, and status.
-- `SystemAction`: system integration, tray, coordinated resource cleanup, terminal Core close, exit, and brightness.
-- `StoreAction`: profile storage operations.
-- `ThemeAction`: theme state updates.
-- `ProxiesAction`: group management and proxy selection.
-- `ProfilesAction`: profile CRUD, auto-update, import.
-- `GeoResourceAction`: geo resource updates and URL configuration.
-- `UpdatingAction`: stale sweep over `UpdatingKeys`.
+The action notifiers live under `lib/providers/actions/` as `part`s of `lib/providers/action.dart`, which consumers
+import. A restore is staged by `lib/database/backup.dart` without touching the data directory: files, database rows and
+settings are applied only after the whole archive has been read and validated.
 
 `UpdatingKeys` in `lib/providers/app.dart` owns every per-entity updating flag; `isUpdatingProvider(key)` is the
 read-only view widgets watch. Callers pair `start(key, scope: ...)` with `stop(key, operation)` using the returned
@@ -1975,23 +1677,22 @@ invariant, not a policy, and it must stay inside the notifier where no warm-up o
 only the policy half: the periodic sweep that discards a key stuck past `updatingStaleTimeout`. Do not move the
 timeout back into `UpdatingKeys`, and do not widen the disconnect reset to every scope.
 
-## Safe Mode
+## Developer Build
 
-`--dart-define=SAFE_MODE=true` builds a FlClash that never changes the host network, so a development build can run
-next to an installed one. It is a compile-time constant with two faces: `safeModeBuild` in `lib/common/constant.dart`
-for the process-wide handles that exist before the provider container, and `safeModeProvider` in
+`--dart-define=DEVELOPER=true` builds a FlClash that never changes the host network, so a development build can run
+next to an installed one. It is a compile-time constant with two faces: `developerBuild` in `lib/common/constant.dart`
+for the process-wide handles that exist before the provider container, and `isDeveloperBuildProvider` in
 `lib/providers/app.dart` for everything reached through Riverpod, which is also what tests override. Settings are never
 rewritten; each owner reads the flag where it would otherwise act:
 
 - Core config: `effectiveConfigOf` is the one place the profile path and `updateConfig` derive what
-  the Core receives from the user's `PatchClashConfig`. In safe mode it reports `tun.enable: false` and
+  the Core receives from the user's `PatchClashConfig`. In a Developer build it reports `tun.enable: false` and
   `ExternalControllerStatus.close`, so the generated profile and every `updateConfig` carry no TUN and an empty
-  `external-controller` (the Core's `route.ReCreateServer` binds no RESTful API port) while the settings keep the
+  `external-controller`, which binds no controller port, while the settings keep the
   user's values and the installed app keeps `127.0.0.1:9090`. `SetupAction.requestAdmin` skips authorization.
-- System clock: `_makeRealProfileTask` sets `write-to-system: false` on whatever `ntp` section the generated profile
-  ends up with, so neither the user's override nor the profile's own NTP config can move the host's time.
-- Profile listeners and firewall rules: `_makeRealProfileTask` clears `listeners`, `tunnels`, `ss-config`,
-  `vmess-config`, `tuic-server` and `iptables`, and closes `dns.listen`, preventing profile-only changes during apply.
+- System clock, profile listeners and firewall rules: every recipe goes with `host-effects: false`, so the Core turns
+  off `ntp.write-to-system`, `listeners`, `tunnels`, `ss-config`, `vmess-config`, `tuic-server`, `iptables` and
+  `dns.listen` whoever set them, and a later `config.patch` that would turn on TUN or the controller is refused.
 - System proxy: `systemProxyQueue` in `lib/common/proxy.dart` is `null`, so `ProxyManager` and exit cleanup never
   write the OS setting, not even the stop that would clear what the installed app configured.
 - System DNS: with no TUN in the generated profile the Core registers no resolver, and `restoreLegacySystemDns` does
@@ -2009,7 +1710,7 @@ rewritten; each owner reads the flag where it would otherwise act:
   foreground service runs without a `VpnService`.
 - Wi-Fi SSID: `ConnectivityManager` never reads the SSID and `LocationPermissions.refresh` neither checks
   nor requests location authorization, so `currentSSIDProvider` stays `null` and the excluded-network suspend never
-  trips. rust_api's macOS `wifi` module builds its `CLLocationManager` on the first call, so a build that never
+  trips. `native`'s macOS `wifi` module builds its `CLLocationManager` on the first call, so a build that never
   asks never reaches locationd or wifid.
 - Global hotkeys: `HotKeyManager` neither subscribes to hotkey events nor registers the configured shortcuts with the
   OS; the in-window `Shortcuts` (close window, escape) stay.
@@ -2018,11 +1719,11 @@ rewritten; each owner reads the flag where it would otherwise act:
 - Trust store: `MitmTrustState` neither installs a CA nor removes the one a new CA replaces, and the HTTPS
   decryption page offers no install row, so no CA reaches or leaves the keychain, the Windows root store, the Linux
   anchors and NSS databases, or Android's installer; the read-only trust check and the export still work.
-- Presentation: `AppEnvManager` shows a `SAFE MODE` banner ahead of the channel banner, and `TrayState.safeMode` gives
-  the tray the `status_4` bug icon and a suffixed tooltip; the menu and the macOS traffic title are the normal ones.
+- Presentation: `AppEnvManager` shows a `DEVELOPER` banner ahead of the channel banner, and `TrayState.developerBuild` gives
+  the tray the `status_4` bug icon and a tooltip of `developerAppTitle` over `developerNoSystemChanges`; the menu and the macOS traffic title are the normal ones.
 
 A new host integration, anything that changes the OS's routes, proxy, DNS, login items, privileges or VPN state, or
-that asks the OS for a permission, a global shortcut or a registration, must consult the flag at its owner in the same way and get a test that overrides `safeModeProvider`.
+that asks the OS for a permission, a global shortcut or a registration, must consult the flag at its owner in the same way and get a test that overrides `isDeveloperBuildProvider`.
 
 ## Build System
 
@@ -2032,12 +1733,10 @@ that asks the OS for a permission, a global shortcut or a registration, must con
 
 The desktop Concord core and the Rust helper are built by a Dart build hook; Android's Core is built by Gradle (see Android
 Core Build). `plugins/setup/hook/build.dart` only constructs
-`CoreBuilder`, a `package:hooks` `Builder` in `plugins/setup/setup_hooks/`, the same shape `rust_api` uses. Flutter
+`CoreBuilder`, a `package:hooks` `Builder` in `plugins/setup/setup_hooks/`, the same shape `native` uses. Flutter
 runs it for every platform build and for `flutter test`, once per target architecture. `CoreBuilder` turns the hook
 input into a `BuildRequest` (repository root, `Target`) and hands it to `buildPlatform`. It lives in
-`setup_hooks` so `dart test` there can cover it; a test run of `plugins/setup` itself would execute the hook. Failures
-reach the runner as `BuildError` (Cargo failed, no Core for the architecture) or `InfraError` (a toolchain could
-not start, the package is not at `plugins/setup`).
+`setup_hooks` so `dart test` there can cover it; a test run of `plugins/setup` itself would execute the hook.
 
 What the hook protocol forces:
 
@@ -2118,46 +1817,6 @@ target's lock in `.dart_tool/setup_build_cache/v1/`:
   build.
 - `flutter clean` removes `.dart_tool` and forces one full rebuild.
 
-Windows helper integrity/version check:
-
-- `setup_hooks` builds the Core before the Helper and always builds the Rust Helper with release hardening and the
-  Core SHA256 that `dist.json` records.
-- Flutter reads the Core SHA256 from the bundled `manifest.json` and sends it with `/ping`. Debug, Profile, and Release
-  builds use the same Helper protocol and may use TUN through the same flow.
-- `/ping` is loopback-only and requires no request token. The Helper compares the requested SHA256 with its embedded value
-  and checks that the fixed `FlClashCore.exe` beside it exists; `/start` performs the actual Core SHA256 verification before
-  every launch. The response includes the running Helper path and protocol header; Dart checks both against the current
-  installation (on Windows the path of the copy under Program Files, and that its bytes equal the packaged Helper's).
-  The launcher selects the Helper only when `/ping` reports ready; any other readiness (missing manifest,
-  unavailable Helper, or a Helper built for a different Core) falls back to the direct Core without requesting elevation.
-  If `/start` reports a pre-spawn failure — `coreVerificationFailed` (the on-disk Core no longer matches the SHA the
-  Helper and manifest agree on) or `processLaunchFailed` (the Core process could not be spawned) — the launcher degrades
-  to the direct Core rather than failing the launch. `/start` releases the previously managed Core before it verifies,
-  so the Helper owns no Core when either code is reported and the direct retry cannot race a Helper-managed Core.
-  A mismatched Helper is reinstalled through the explicit TUN authorization flow, not at startup.
-- TUN is not a required run condition. A direct Core runs unelevated and cannot bring up TUN, so any degrade to the
-  direct Core — an unready Helper at resolve time, or a pre-spawn `/start` failure — silently drops TUN and keeps the
-  Core running. Degrading is preferred over failing the launch: an unverified Core carries no privilege the direct
-  launch path did not already have. `manifestMissing` is the one readiness that is surfaced to the user, because it
-  means the installation itself is incomplete.
-- Flutter creates a 128-bit lowercase-hex session ID and uses it as the random named-pipe suffix. `/start` receives only
-  that address and session ID, validates the fixed `FlClashCore_<session>` namespace, starts the fixed Core beside the
-  Helper, and returns the same session ID plus the spawned PID. Flutter verifies both the session and named-pipe peer PID.
-- `/stop` requires the same session ID. A missing process returns `notRunning`; a different owner returns
-  `sessionMismatch` without terminating that process. Session IDs are ownership tokens for lifecycle safety, not a claim
-  that the loopback HTTP endpoints are authenticated.
-- The Core must not outlive the Helper. On Linux the systemd unit's cgroup and `Restart=on-failure` cover that. On
-  Windows the Helper creates the Core suspended and resumes its main thread only after assigning it to a Job Object
-  with `KILL_ON_JOB_CLOSE`. The kernel then kills the Core when the Helper process ends for any reason.
-  The `install` subcommand configures SCM failure actions (three restarts, 5 s apart,
-  reset after 24 h). Stopping a Core sends SIGTERM first on Linux, because only a shutdown removes the policy routes
-  sing-tun installed; the Core runs the same teardown itself when its IPC host disconnects or it receives a termination
-  signal. `HelperClient.stopTimeout` must stay above the Helper's graceful-plus-kill budget.
-- Never take `MANAGED_CORE` or `LOGS` with `lock().unwrap()`. The Helper is a long-lived service running as SYSTEM, so a
-  single panic while a lock is held would poison it and turn every later request into another panic — the service stays
-  dead until Windows restarts it. `lock_surviving_poison` recovers the guard through `PoisonError::into_inner` instead.
-  `hub.rs` uses it at every lock site, tests included, and two tests in that file pin the behaviour.
-
 Build configuration defaults live in `plugins/setup/setup_hooks/lib/src/options.dart` and can be overridden via the root
 `build_config.yaml`, which holds `concord_dir`, `core_bundle_id`, `product_name` and `helper_dir`. On macOS the hook hands dist a plist with `core_bundle_id`, which it links into the Core as its
 `__info_plist`, so codesign signs the
@@ -2166,7 +1825,7 @@ processes, which `PROCESS-NAME` rules need, only when its identifier contains a 
 
 ### Packaging
 
-`tool/package.dart` (sources in `tool/src/package/`) replaced the forked `flutter_distributor`. It runs one
+`tool/package.dart` (sources in `tool/src/package/`) runs one
 `flutter build` per platform, then the native tool of each format: Inno Setup's `ISCC` for the installer, `appdmg`,
 `dpkg-deb`, `rpmbuild` and `appimagetool`; the portable zip is written in Dart. `--dry-run` prints every artifact name
 and step without building, for any platform.
@@ -2180,7 +1839,7 @@ and step without building, for any platform.
   packager refuses a tag that is not `vX.Y.Z` or `vX.Y.Z-pre.N[+M]`, such as an old `-rs.N` one. The form is `setup`
   or `portable` on Windows and absent elsewhere.
 - Each run writes `dist/manifest.json` and `FlClash-<version>-SHA256SUMS`. The release job merges the per-platform
-  runs with `dart run tool/package.dart merge`, checks the result with `check` (Release File Names in `commands.md`),
+  runs with `dart run tool/package.dart merge`, checks the result with `check` (Release File Names in the `release` skill),
   and its release notes, Homebrew cask and F-Droid copy read names from the merged manifest.
 - Kept from the fork's patches: package trees normalized to 0755/0644 before `dpkg-deb`, `rpmbuild` and
   `appimagetool` (see Linux Helper below); `dpkg-deb -Zxz`, because the dpkg of UOS and other Debian derivatives
@@ -2202,7 +1861,8 @@ gone, and ending one cancels every subscription it started. Two clients hold one
   undefined behavior, and the VPN service outlives the engine.
 - The service's own, `CoreClient` in `:core` over `NativeCore`, opened on first use. The VPN service, `NetworkObserver`,
   the notification (a `traffic.watch`) and the memory callbacks reach the Core through `Core.kt`'s typed calls on it, so none
-  needs a Flutter engine. Its callbacks run on the Core's threads and must not block.
+  needs a Flutter engine. Its callbacks run on the Core's threads and must not block. When the Core releases the receiver,
+  JNI notifies that session so pending calls fail and watches can reopen even if no further frame is sent.
 
 `PlatformHost` (`protect`, `resolveUid`, `resolvePackage`) is no session: it is registered through JNI beside `tun.start`,
 whose `inherited` source names the descriptor `concord_adopt_fd` took over. `Core.startTun` registers the host before the call
@@ -2237,25 +1897,9 @@ library, in every variant and whether or not Flutter started the build. The task
   classes JNI looks up by name.
 - The CI `android` job compiles `:core` without Flutter, so it passes `-Ptarget-platform=android-arm64` to build one ABI.
 
-## Local Plugins
-
-- `setup`: build-time harness for the Concord core and the Rust helper, driven by a Dart build hook; no runtime Dart API.
-- `proxy`: system proxy configuration. On Windows the package installer and uninstaller kill the app, and then run
-  `FlClash.exe --clear-stale-proxy`, the installer once the new files are in place; the runner hands it to the plugin
-  before any engine starts, and it turns off only a proxy still set to FlClash's `127.0.0.1:<port>` with nothing
-  listening on that port. In the app `SystemProxyQueue` sets the system proxy when the Core starts with it on, and
-  stops it on a stop or exit only when this run set it, since a stop also clears a proxy, PAC or auto-detect setting
-  someone else made. Nothing is stored, so a launch leaves alone the proxy a crashed run left.
-- `rust_api`: runtime Flutter Rust Bridge FFI package built through Native Assets. See below.
-- `window`: desktop window control for Linux, macOS and Windows. Written for FlClash; replaced the
-  `window_manager` fork. See below.
-- `code_forge`: the text editor behind `EditorPage`, derived from upstream `code_forge`. See below.
-
 ## code_forge Plugin
 
-`CodeForgeController` is the document: text lives in the Rust `RopeBridge`, and the controller's methods are split by
-concern into `lib/code_forge/controller/` extensions. `CodeForge` builds `_CodeFieldRenderer`, whose painting, layout,
-folding, caret, gutter and pointer code sit in `lib/code_forge/code_area/` part files.
+`CodeForgeController` is the document; its text lives in the Rust `RopeBridge`.
 
 - A document arrives as a `CodeForgeDocument`, which `load` swaps in as a copy of its rope that costs nothing to make.
   `openFile` reads the file, checks it is UTF-8 and turns CRLF into LF on a Rust worker thread; `fromText` encodes a
@@ -2295,7 +1939,7 @@ folding, caret, gutter and pointer code sit in `lib/code_forge/code_area/` part 
 - A caret the input method moves has to set `selection` on the change record like any other move, or the renderer
   neither repaints nor follows it.
 - A line's fold comes from the renderer's `_computeFoldRangeForLine` up to 10000 lines and from `compute_all` in
-  `rust_api`'s `editor/folds.rs` past that, and the two must find the same ranges; `folding_test.dart` compares them on
+  `native`'s `editor/folds.rs` past that, and the two must find the same ranges; `folding_test.dart` compares them on
   one document. The per-line pass reads the lines below a line in batches that grow as it goes: one call into the
   rope per line spends a frame on a key heading thousands of lines. A folded range, and the folded ranges inside it
   that it folds again when it opens, outlive an edit
@@ -2312,7 +1956,6 @@ folding, caret, gutter and pointer code sit in `lib/code_forge/code_area/` part 
   the sheet as a list does.
 - `Rope` keeps its length and line count between its own `insert` and `delete`, which every edit goes through, so
   `core` is only for Rust calls that read.
-- Tests live in `test/plugins/code_forge/` at the repository root and need the `rust_api` library.
 - `isMobile` comes from `Platform`, so host tests never reach the touch branches (selection handles, long press,
   magnifier); check those on an Android emulator.
 - A touch drag that moves the selection (a handle, the gutter, a long press that moves on) is won by
@@ -2320,14 +1963,12 @@ folding, caret, gutter and pointer code sit in `lib/code_forge/code_area/` part 
 
 ## Desktop Window
 
-`package:rust_api/window.dart` exposes `desktopWindow` (`DesktopWindow`) over rust_api's `window/` module, which replaced
-the `window` plugin, itself the successor of the `window_manager` fork. `lib/common/window.dart` and
+`package:native/window.dart` exposes `desktopWindow` (`DesktopWindow`) over `native`'s `window/` module.
+`lib/common/window.dart` and
 `lib/manager/window_manager.dart` are the only application callers; tests swap in `FakeDesktopWindow`
 (`test/helpers/fake_desktop_window.dart`) through `DesktopWindow.instance`. Coordinates and sizes are logical pixels with
-a top-left origin on every platform; Windows converts with `GetDpiForWindow`. Events reach `WindowListener`s as
-`WindowEvent`s: `close`, `maximize`, `unmaximize`, `minimize`, `restore`, `geometryChanged`, `enterFullScreen`,
-`leaveFullScreen`, `shouldTerminate` (macOS) and `activate` (another launch or a Dock reopen asked for the window;
-nothing is shown natively).
+a top-left origin on every platform; Windows converts with `GetDpiForWindow`. The `activate` event (another launch or
+a Dock reopen asked for the window) shows nothing natively.
 
 - Threading: every `api/window.rs` function is an ordinary asynchronous bridge call that hands its work to the
   platform's main thread and waits for it there: a job posted to the top-level window (a registered `flclash.window.job`
@@ -2335,7 +1976,7 @@ nothing is shown natively).
   Flutter 3.50 runs the UI isolate on that thread: a resize or a drag runs a nested loop that services engine tasks,
   which must not find Dart in the middle of an FFI call. State lives in a thread-local on the main thread in `Cell`s,
   never borrowed across a platform call, because those calls re-enter the module's own handlers synchronously.
-- Finding the window and its messages: Windows' runner loads `rust_api.dll` before the engine (`windows/runner/rust_api.h`)
+- Finding the window and its messages: Windows' runner loads `native.dll` before the engine (`windows/runner/native.h`)
   and keeps it, so Dart's later load gets the same module. `FlutterWindow::MessageHandler` calls the exported
   `flclash_window_message` after `HandleTopLevelWindowProc`, where a plugin's top-level delegate ran, rather than
   `SetWindowSubclass`, which would run first and consume the minimize `WM_SIZE` before the runner forwards it to the
@@ -2366,7 +2007,7 @@ nothing is shown natively).
 - Position and size changes surface as one `geometryChanged` that each platform coalesces natively (150 ms after the
   last `WM_WINDOWPOSCHANGED`, did-move/did-resize, or configure-event); `WindowManager` only debounces the capture on
   top of it.
-- `getDisplays` and `getCursorPosition` replace `screen_retriever`. Coordinates have a top-left origin at the primary
+- `getDisplays` and `getCursorPosition` give coordinates with a top-left origin at the primary
   display, in the units `getBounds` uses. On Windows that is physical pixels over the window's current scale for the
   displays, the cursor and the window alike, so they compare directly; a display's own `scaleFactor` only tells what
   size the window takes once it lands there, which `calcWindowPosition` centers with. A move onto a monitor with
@@ -2393,8 +2034,8 @@ nothing is shown natively).
   taken waits up to ten seconds for the other instance's window instead of exiting on the data-directory lock with its
   link, and an elevated owner's mutex, which a non-elevated launch is denied, counts as taken. The runner's window
   exists before its engine, and a message it gets until then is dropped with the default answer 0, so each link and the
-  activate message are resent until rust_api answers `HANDLED`.
-- Links (`package:rust_api/link.dart`, which replaced `app_links`) share one buffer in `window/link.rs`: a link that
+  activate message are resent until `native` answers `HANDLED`.
+- Links (`package:native/link.dart`) share one buffer in `window/link.rs`: a link that
   arrives while no Dart listener can take it waits for the next listener, so each is delivered once. The first listen
   adds the process's own `://` arguments on Windows and Linux. A relaunch forwards its arguments: on Windows by
   `WM_COPYDATA` from `flclash_forward_links`; on Linux the runner's `command_line` handler activates the `open-link`
@@ -2433,154 +2074,73 @@ nothing is shown natively).
   from `ensureInitialized` until the first `setEffect`, so the `none` request is what makes the window opaque and
   parks the effect view.
 
-## rust_api Crate Layout
+## `native`
 
-`plugins/rust_api` has no platform folders. `hook/build.dart` is a Dart build hook: Flutter runs it for every platform
-build and for `flutter test`, and `flutter_rust_bridge_hooks` (over `native_toolchain_rust`) compiles the crate with
-Cargo and registers `librust_api` as a code asset that Flutter bundles and signs. The build runs
-`rustup run <channel>`, so `rust/rust-toolchain.toml` must pin an exact channel and list every target the project ships;
-the hook refuses `stable` and a target missing from that list. `rustup show` installs the pinned toolchain and those
-targets on first use.
+`plugins/native` has no platform folders: its Dart build hook (`hook/build.dart`) compiles the crate with Cargo for
+every platform build and for `flutter test` and registers the library as a code asset that Flutter bundles and signs.
+The build runs `rustup run <channel>`, so `rust/rust-toolchain.toml` must pin an exact channel and list every target
+the project ships; the hook refuses `stable` and a target missing from that list.
 
-`flutter_rust_bridge_codegen generate` (see `.agents/commands.md`) writes `lib/src/rust/frb_generated.dart`,
-`frb_generated.io.dart`, `frb_generated.web.dart`, one `lib/src/rust/api/<module>.dart` per Rust API module, and
-`rust/src/frb_generated.rs`; none of them is edited by hand. A new Rust function is a public function in `rust/src/api/`,
-plus `pub mod <name>;` in `api/mod.rs` and an export from `lib/rust_api.dart` when it starts a new module. `RustLib` is
-the singleton entry point: `RustLib.init()` runs before any call and `RustLib.dispose()` on teardown. It is initialized on
-the main isolate only, so an isolate hands its result back and the main isolate makes the call; `transcodeCharset` returns
-UTF-8 bytes rather than a `String` so that decoding them stays off the UI isolate as well (`mitmBody` in
-`lib/providers/mitm.dart`).
+- The generated bindings (`flutter_rust_bridge_codegen generate`, see `.agents/commands.md`) are never edited by hand.
+  `rust/src/api/` is the only input the generator parses; every function there is a thin delegation and compiles on
+  every platform, so one set of bindings serves them all.
+- What a platform does not use, it does not compile: a dependency is declared under the target that needs it, and a
+  module Android lacks (`ipc`, `hotkey`, `tray`, `wifi`) swaps in its `unsupported.rs` there. A new capability takes the
+  same shape: its own module, a target-gated dependency, an unconditional `api/` entry.
+- `RustLib.init()` runs in `main` on every platform, on the main isolate only, so an isolate hands its result back and
+  the main isolate makes the call; `transcodeCharset` returns UTF-8 bytes rather than a `String` so that decoding them
+  stays off the UI isolate as well (`mitmBody` in `lib/providers/mitm.dart`). The editor shows its unavailable state
+  when `RustLib` is not initialized rather than loading the library itself.
+- A bridge function that takes a `StreamSink` must not return an error: the generated Dart code drops that call's
+  future, so an `Err` surfaces as an unhandled async error instead of reaching the caller. That is why
+  `IpcServer.bind` is its own call and everything after it is reported as an event. `send` and `sendTo` only enqueue
+  and are synchronous calls, so frames keep the order they were sent in, and `sendTo` checks the connection under the
+  same lock that queues the frame. A server serves one peer at a time on its own thread, and accepted connections are
+  numbered from one counter so no id comes back within the process.
+- macOS main thread: every entry point that touches AppKit or Carbon is `#[frb(sync)]`, so with Flutter 3.50's merged
+  UI and platform threads it already runs on the main thread. `tray/macos` checks `MainThreadMarker` and
+  `hotkey/owner` checks `pthread_main_np`, and each refuses an off-thread call instead of dispatching it. Work that has
+  to run after the call returns, such as tracking a menu, goes to a main run-loop block, not the main dispatch queue,
+  which a nested event loop would hold.
+- Global hotkeys register on the thread the platform binds them to. Linux is X11 only; a Wayland session without
+  XWayland gets an error rather than a silent no-op.
+- The tray's `show` and `hide` call `Shell_NotifyIconW` on the caller's thread on Windows so that a hide before `exit`
+  has landed. Linux exports a StatusNotifierItem over D-Bus, so it needs neither GTK nor libappindicator, and GNOME
+  shows the item only with the AppIndicator extension.
+- Autostart writes the entries the `launch_at_startup` fork wrote, in its value format (the Windows Run value is the
+  bare unquoted path), so an entry an older build registered reads as enabled and is removed on disable. The Linux
+  URL scheme handler stays in `lib/common/protocol.dart`: it is a desktop file and an `xdg-mime` call.
+- The Windows OS major version comes from `RtlGetVersion`, which reports 10 on Windows 11 as well.
+- Libraries a host may lack load at run time: `libfontconfig.so.1` for the font list, so a host without it gets an
+  empty list and a logged error, and `wlanapi.dll` for the SSID, since an install without the Wireless LAN feature has
+  none and a load-time import would stop the app from starting.
+- The SSID needs location: macOS keeps a `CLLocationManager` and its delegate on the main thread, because the prompt
+  and the callbacks need the main run loop, and reads the SSID from CoreWLAN only once location is authorized (macOS
+  14 and later); Windows asks for the `wiFiControl` capability from build 26100. Linux asks NetworkManager, iwd and
+  ConnMan over D-Bus and needs no permission; `nmcli` would ask the same NetworkManager.
+- The desktop network watch coalesces a burst, reading once 300 ms pass quietly or 1 s after it began, and sends the
+  state even when it reads the same, because a new address alone still moves the route tracker's host epoch and the
+  Core's network change. `CoreAction.reportNetworkChange` sends `interfaceChanged`, which closes every connection and
+  drops pooled sessions, only when the default uplink becomes another interface; another interface coming or going
+  only refreshes the Core's interface and DNS readings. The Core's own wintun or TUN never counts as a VPN.
+- The system proxy on Linux is only planned in Rust (`plan_start_system_proxy`, `plan_stop_system_proxy`) and run by
+  `_LinuxSystemProxy` with `Process.run`: while any `dart:io` child is alive, the Dart VM's exit code thread
+  (`process_linux.cc`) reaps every child of the app, so a command `native` started itself lost its exit status to
+  `ECHILD`. PAC mode serves the script from a loopback listener and adds a new `?v=` query on each start, so a system
+  that caches PAC files by URL fetches the edited script. On Windows a hidden window turns a proxy this run set back
+  off at `WM_ENDSESSION`, since shutdown kills the process before the Dart exit path runs.
+- The package installer and uninstaller kill the app and then run `FlClash.exe --clear-stale-proxy` (the installer once
+  the new files are in place); the runner calls `native`'s `flclash_clear_stale_proxy` before any engine starts, which
+  turns off only a proxy or `/flclash.pac` URL still set to FlClash's `127.0.0.1:<port>` with nothing listening on that
+  port. In the app `SystemProxyQueue` sets the system proxy when the Core starts with it on, and stops it on a stop or
+  exit only when this run set it, since a stop also clears a proxy, PAC or auto-detect setting someone else made.
+  Nothing is stored, so a launch leaves alone the proxy a crashed run left.
 
-`plugins/rust_api/rust/src/` separates the bridge boundary from the code behind it:
+## Profile Scripts
 
-- `api/` is the only input flutter_rust_bridge parses (`rust_input: crate::api`). Every function there is a thin
-  delegation, so the generated bindings stay identical on every platform.
-- `ipc/` implements the desktop socket server: `frame` (length-prefixed framing), `outbox` (the byte-bounded send
-  queue), `access` (the private socket directory, socket mode, the Unix peer uid check, and the peer PID), and `server` (bind, the accept loop, and
-  the read and write halves of a connection). Each `Server` runs a current-thread tokio runtime on an `ipc-server`
-  thread of its own, so I/O is event-driven on every platform and closing or dropping the handle releases the
-  socket. The only state servers share is the counter that names each accepted connection, so no id comes back
-  within the process. It serves one peer at a time; a second one waits in the backlog.
-- `script/` runs profile override scripts on QuickJS through `rquickjs`.
-- `editor/` backs `plugins/code_forge`: a `ropey` buffer that opens files and UTF-8 bytes and compares and copies its
-  text itself, fold ranges and bracket matching, indent guides for the viewport, and completion words. `api/editor.rs` exposes the buffer as the opaque `RopeBridge`; the selection
-  stays in Dart. Only the editor imports this module, through `lib/editor.dart`, so `lib/rust_api.dart` keeps its
-  generic names such as `GuideBlock` out of app code.
-- `hotkey/` registers desktop global shortcuts through `global-hotkey`: `keys` maps Flutter USB HID usages to key
-  codes, `owner` runs every registration on the thread the platform binds it to (a dedicated message-loop thread on
-  Windows, in place on the main thread on macOS, in place on Linux), and `service` owns the registry and forwards presses
-  to Dart. Linux is X11 only; a Wayland session without XWayland gets an error rather than a silent no-op.
-- macOS main thread: every entry point that touches AppKit or Carbon is `#[frb(sync)]`, so with Flutter 3.50's
-  merged UI and platform threads it already runs on the main thread. `tray/macos` checks `MainThreadMarker` and
-  `hotkey/owner` checks `pthread_main_np`, and each refuses an off-thread call instead of dispatching it. Work that
-  has to run after the call returns, such as tracking a menu, goes to a main run-loop block, not the main dispatch
-  queue, which a nested event loop would hold.
-- `tray/` shows the desktop status item behind `lib/tray.dart`, a library of its own whose `Tray` encodes the menu
-  with ids assigned in pre-order, suppresses an unchanged payload and turns `TraySignal`s back into item callbacks.
-  The calls are synchronous bridge calls, since the UI isolate runs on the platform thread. macOS builds an
-  `NSStatusItem` with self-drawn title and menu rows through `objc2`, and starts menu tracking from a main run-loop
-  block rather than inside the call, because tracking runs a nested event loop. Windows owns the icon from a hidden
-  top-level window on a `tray` thread, which gets `TaskbarCreated`, resume broadcasts and its retry timer there and
-  runs `TrackPopupMenu`; `show` and `hide` call `Shell_NotifyIconW` on the caller's thread so that a hide before
-  `exit` has landed. Linux exports a StatusNotifierItem and its dbusmenu over D-Bus with `ksni`, on a `tray` thread
-  with a current-thread tokio runtime, so it needs neither GTK nor libappindicator: a left click is
-  `TrayIconActivated`, the host shows the menu on a right click, and GNOME shows the item only with the AppIndicator
-  extension.
-- `launch/` covers how the system starts the app. Autostart is the `FlClash` value in the user's Run key plus its
-  `StartupApproved\Run` flag on Windows, `SMAppService.mainApp` on macOS 13 and later (nothing on macOS 12), and
-  `$HOME/.config/autostart/FlClash.desktop` on Linux: the entries the `launch_at_startup` fork wrote, in its value
-  format (the Windows Run value is the bare unquoted path), so an entry an older build registered reads as enabled
-  and is removed on disable. `SMAppService` is not tied to a thread, so these are plain worker-pool calls. It also
-  registers the `clash` URL schemes under `HKCU\Software\Classes` on Windows, and `readLocalMachineDword` is the
-  synchronous HKLM read behind the Helper port and the Smart App Control state. `readServiceRegistration` reads a
-  service's `Start` and `DeleteFlag` through one open of its key and tells a missing key from one it cannot read. The
-  Linux scheme handler stays in `lib/common/protocol.dart`: it is a desktop file and an `xdg-mime` call, with nothing
-  native to replace.
-- `device/` reports the OS major version `System.init` hands to bootstrap: the macOS major version from
-  `NSProcessInfo` and `RtlGetVersion`'s major version on Windows, which is 10 on Windows 11 as well. Android takes the
-  API level and whether the device is a TV (`FEATURE_TELEVISION` or `FEATURE_LEANBACK`) from `AppPlugin`'s
-  `getDeviceInfo` instead, and Linux reports 0.
-- `fonts/` lists the font families the picker offers, each through the API the engine resolves names with:
-  CoreText on macOS, the DirectWrite system collection (en-us name, else the first) on Windows, scalable fontconfig
-  families on Linux, and the named families of `/system/etc/fonts.xml` on Android. DirectWrite is called through its
-  vtable slots, and `libfontconfig.so.1` is opened at run time, so a host without it gets an empty list and a logged
-  error rather than a library that fails to load. Hidden (dot-prefixed) names and case-insensitive duplicates are
-  dropped and the rest sorted as Dart compares strings.
-- `network/` streams `NetworkState` (on Wi-Fi, behind a VPN) to `ConnectivityManager` on the desktop. Windows registers
-  `NotifyIpInterfaceChange`, `NotifyUnicastIpAddressChange` and `NotifyRouteChange2`, Linux reads rtnetlink and counts
-  only a change in link state, in the address set or in the default routes (wireless events and address lifetime
-  refreshes are not one), and macOS combines `nw_path_monitor` with the `SCDynamicStore` global and per-interface
-  address keys. A burst is coalesced on a `network-watch` thread, read once 300 ms pass quietly or 1 s after it began,
-  and sent even when the state reads the same, because a new address alone still moves the route tracker's host epoch
-  and the Core's network change. A VPN is a PPP or tunnel adapter holding a default route on Windows, the main table's
-  default PPP, TUN or WireGuard interface on Linux, and never on macOS; the Core's own wintun or TUN is not one. Android
-  takes the same events from `DefaultNetworkWatcher` in `AppPlugin`, the app's default network, which is the app's
-  own VPN while it runs.
-- `wifi/` reads the Wi-Fi SSID for on-demand's excluded networks and asks for the location permission it needs.
-  The three calls are async bridge calls, so they run on the flutter_rust_bridge tokio runtime, and each blocking read
-  goes to `spawn_blocking`. macOS keeps a `CLLocationManager` and its delegate on the main thread, reached through
-  the main dispatch queue, because the prompt and the delegate callbacks need the main run loop; a nested event loop
-  that holds the queue only delays the answer. The SSID comes from CoreWLAN, and from macOS 14 only once location is
-  authorized. Windows loads `wlanapi.dll` at run time, since an install without the Wireless LAN feature has none
-  and a load-time import would stop the app from starting, and from build 26100 (24H2) asks for the `wiFiControl`
-  capability through WinRT. Linux asks NetworkManager, iwd and ConnMan over the system D-Bus with `zbus` and needs
-  no permission; `nmcli` is not asked, being a client of the same NetworkManager D-Bus service. Android reads the SSID in the app's `WifiSsidPlugin`; `lib/plugins/wifi_ssid.dart`
-  picks the host.
-- `proxy/` sets the desktop system proxy: `networksetup` for every macOS network service, `gsettings` (GNOME, MATE)
-  or `kwriteconfig6`/`kwriteconfig5` (KDE) on Linux, and WinINet for the LAN and every RAS entry on Windows. On Linux
-  it only plans the commands (`plan_start_system_proxy`, `plan_stop_system_proxy`) and `_LinuxSystemProxy` in
-  `lib/common/proxy.dart` runs them with `Process.run`: while any `dart:io` child is alive, the Dart VM's exit code
-  thread (`process_linux.cc`) loops on `wait()` and reaps every child of the app, so a command rust_api started
-  itself lost its exit status to `ECHILD`. rust_api starts no child process on Linux for that reason. With
-  `NetworkProps.pacMode` on it points the system at a PAC URL instead: `pac` serves `NetworkProps.pacScript`, with
-  `%mixed-port%` replaced, from a loopback listener on an ephemeral port that lives as long as the app process, and
-  each start adds a new `?v=` query so a system that caches PAC files by URL fetches the edited script. On
-  Windows a hidden top-level window on its own thread turns a proxy this run set back off at `WM_ENDSESSION`, since
-  shutdown kills the process before the Dart exit path runs. The package installer and uninstaller kill the app and
-  then run `FlClash.exe --clear-stale-proxy`, the installer once the new files are in place; the runner loads
-  `rust_api.dll` and calls its exported `flclash_clear_stale_proxy` before any engine starts, which turns off only a
-  proxy or `/flclash.pac` URL still set to FlClash's `127.0.0.1:<port>` with nothing listening on that port. In the app
-  `SystemProxyQueue` (`lib/common/proxy.dart`) sets the system proxy when the Core starts with it on, and stops it on
-  a stop or exit only when this run set it, since a stop also clears a proxy, PAC or auto-detect setting someone else
-  made. Nothing is stored, so a launch leaves alone the proxy a crashed run left.
-- `window/` drives the desktop window the Flutter view lives in, one submodule per platform (Win32 and DWM, AppKit
-  through `objc2`, GTK through the `-sys` crates). See Desktop Window.
-
-`IpcServer.bind` resolves once the address is bound, `events()` attaches the one event stream, `send` and `sendTo`
-only enqueue and are synchronous calls so frames keep the order they were sent in (`sendTo` checks the connection
-under the same lock that queues the frame), and `close` joins the thread. A bridge function
-that takes a `StreamSink` must not return an error: the generated Dart code drops that call's future, so an `Err`
-surfaces as an unhandled async error instead of reaching the caller. That is why binding is its own call and
-everything after it is reported as an event.
-
-What a platform does not use, it does not compile. `interprocess`, `tokio` and `global-hotkey` are declared under
-`cfg(not(target_os = "android"))`, `objc2` and its framework crates only for macOS, `ksni` and `zbus` only for Linux
-and `windows` only for Windows, and `ipc/mod.rs`, `hotkey/mod.rs`, `tray/mod.rs` and `wifi/mod.rs` swap in their
-`unsupported.rs` on Android, which loads the Core in-process, has no global shortcuts or status item, and reads the
-SSID in Kotlin. Adding a capability follows the same shape: implement it in its own module, gate the dependency by
-target, and keep the `api/` entry point unconditional so one set of bindings still serves every platform.
-
-`RustLib.init()` runs on every platform in `main`, because the script engine and the editor are shared; the editor
-shows its unavailable state when `RustLib` is not initialized rather than loading the library itself.
-
-## Profile Script Engine
-
-`lib/common/javascript.dart` sends the profile as JSON to `evaluate_script`, which runs `main(config)` on QuickJS and
-returns the JSON the script produced. Nothing about the script runs in Dart.
-
-- QuickJS is compiled from source for the target being built, which is what removed the prebuilt `quickjs-c-bridge`
-  binaries: `flutter_js` shipped x64 Windows and desktop-only libraries, so Windows ARM64 could not start.
-- `rquickjs` carries pre-generated bindings for every target this project builds except the Android ones, so Android
-  builds enable its `bindgen` feature. That needs the NDK's own libclang and sysroot: `native_toolchain_rust` exports
-  the sysroot through `BINDGEN_EXTRA_CLANG_ARGS_<target>`, and `hook/build.dart` adds `LIBCLANG_PATH` from the NDK
-  toolchain Flutter hands the hook, because bindgen otherwise loads whatever libclang the host has, or none.
-- Evaluation is bounded: an interrupt deadline, a memory ceiling and an output limit, each sized by the profile handed
-  in (`Budget::for_input`), because a script that never returns would otherwise hold the profile forever. `console` is
-  installed before the script runs, since scripts written for other clients log as they work.
-- `rust/tests/fixtures/profile_script.js` is the compatibility regression: an extension script written for the suite that
-  performs the transform real ones perform, so it exercises `Map`/`Set`, spread, destructuring, optional chaining,
-  nullish coalescing, `Object.fromEntries`, named capture groups and lookbehind in one pass. Keep it first-party and
-  free of external URLs — vendoring somebody's published script here carries their attribution and their links.
+A profile's script runs in the Core, as a step of its recipe: `main(config)` takes the source and returns the profile,
+and the patch goes over what it returns. The app keeps no JavaScript engine; a bound script whose file is gone still
+goes in the recipe, so the Core refuses it and the profile falls back with the reason (Invalid Configuration in `rules.md`).
 
 ## Rust Helper Service
 
@@ -2600,6 +2160,11 @@ The helper owns its Windows Service Control Manager lifecycle through two elevat
   the app was unpacked to is the user's to choose and other accounts may write it, so the SYSTEM service and the Core
   it starts never run from there; `verify_install_dir` checks the copy, which Program Files passes by inheritance,
   and nothing writes a custom ACL. A service started without an owner exits instead of serving anyone.
+- `install` also replaces the inbound Windows Firewall rule named after the service with one for the copied Core, and
+  `uninstall` deletes it: a Core in session 0 gets no firewall prompt, so LAN clients could not reach its listeners
+  otherwise. Both deletions match name, direction and the copied Core's path, so another program's rule of that name
+  stays. The Helper is the only owner of that rule; a failure is printed and does not fail the command. The rule
+  does not follow allow-LAN, which the Core's listen address already enforces.
 - `FlClashHelperService.exe uninstall` stops the service, waits for shutdown, removes its registration and the copy
   under Program Files, and is also used by the Windows package installer and uninstaller. An update therefore
   unregisters the service and deletes the copy, and the next TUN authorization installs a fresh one; a portable copy
@@ -2629,7 +2194,7 @@ password the app asks for and hands to `sudo -S` on stdin. A 126 means the user 
   `/start`, which silently degrades every launch to the direct Core.
 - `FlClashHelperService uninstall` disables the unit, removes it and reloads systemd.
 - The unit carries `Group=` (the owner's primary GID), `RuntimeDirectory=flclash`, the owner's UID/GID in
-  `FLCLASH_HELPER_OWNER_UID`/`_GID`, a double-quoted `ExecStart=` with `%` escaped, and `Restart=on-failure` under a
+  `FLCLASH_HELPER_OWNER_UID` and `FLCLASH_HELPER_OWNER_GID`, a double-quoted `ExecStart=` with `%` escaped, and `Restart=on-failure` under a
   start limit so a broken unit ends up failed instead of restarting forever. The helper serves
   `/run/flclash/helper.sock` at mode `0660`, additionally drops any connection whose `SO_PEERCRED` UID is not the
   owner's, logs and retries an `accept` failure instead of letting hyper end the server, and handles SIGTERM so
@@ -2676,6 +2241,30 @@ older Helper must be reinstalled) uses 32-character lowercase-hex session owners
   may still hold was given no configuration, and exits when the app's listener drops it.
 - `GET /logs` exposes the bounded recent Helper/Core stderr buffer with `no-store` caching.
 
+Flutter reads the Core SHA256 for `/ping` from the bundled `manifest.json`, and checks the Helper path and protocol the
+answer names against the current installation (on Windows the copy under Program Files, whose bytes must equal the
+packaged Helper's). Every Flutter build mode uses the same protocol and may use TUN.
+
+- The launcher picks the Helper only when `/ping` reports ready; any other readiness (missing manifest, unavailable
+  Helper, a Helper built for a different Core) falls back to the direct Core without asking for elevation. A pre-spawn
+  `/start` failure, `coreVerificationFailed` or `processLaunchFailed`, also degrades to the direct Core; `/start`
+  released the previous Core before verifying, so the direct retry cannot race a Helper-managed one. A mismatched
+  Helper is reinstalled through the explicit TUN authorization flow, never at startup.
+- TUN is not a required run condition. A direct Core runs unelevated and cannot bring up TUN, so any degrade silently
+  drops TUN and keeps the Core running: an unverified Core carries no privilege the direct launch path did not already
+  have. `manifestMissing` is the one readiness surfaced to the user, because the installation itself is incomplete.
+- The Core must not outlive the Helper. On Linux the systemd unit's cgroup and `Restart=on-failure` cover that. On
+  Windows the Helper creates the Core suspended and resumes its main thread only after assigning it to a Job Object
+  with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. The kernel then kills the Core when the Helper process ends for any reason.
+  The `install` subcommand configures SCM failure actions (three restarts, 5 s apart,
+  reset after 24 h). Stopping a Core sends SIGTERM first on Linux, because only a shutdown removes the policy routes
+  sing-tun installed; the Core runs the same teardown itself when its IPC host disconnects or it receives a termination
+  signal. `HelperClient.stopTimeout` must stay above the Helper's graceful-plus-kill budget.
+- Never take `MANAGED_CORE` or `LOGS` with `lock().unwrap()`. The Helper is a long-lived service running as SYSTEM, so a
+  single panic while a lock is held would poison it and turn every later request into another panic — the service stays
+  dead until Windows restarts it. `lock_surviving_poison` recovers the guard through `PoisonError::into_inner` instead.
+  `hub.rs` uses it at every lock site, tests included, and two tests in that file pin the behaviour.
+
 `/start` and `/stop` take at most 4096 bytes and need a `Content-Length` (HTTP 413 and 411 otherwise); `HelperClient`
 always sends one. All endpoints reject `Origin` headers and non-local `Host` values, preventing browser requests and DNS
 rebinding through an owner-account browser, which would otherwise pass the Windows account check. The accepted
@@ -2694,7 +2283,7 @@ without that check any local account would host a SYSTEM Core. What no per-conne
 runs as the owner itself, on either platform. Lifecycle safety also comes from the fixed executable/hash, the strict
 address namespace (`\\.\pipe\FlClashCore_<32 hex>` on Windows, `/run/user/<uid>/FlClash/<32 hex>.sock` or
 `/tmp/FlClash/<32 hex>.sock` on Linux, the directory owned by the Helper owner and closed to others), the session-scoped
-stop contract, Dart-side peer-PID verification on Windows and, on Unix, the Core socket that `plugins/rust_api` sets to
+stop contract, Dart-side peer-PID verification on Windows and, on Unix, the Core socket that `plugins/native` sets to
 mode `0600` in a `0700` directory so only the owning user (and the root-effective Core) can connect, and the transport
 handshake that a listener without the token cannot complete. When the Helper service itself shuts down, it marks shutdown monotonically so no new `/start` can commit, clears any
 `Verifying` slot, marks any `Spawning` slot cancelled (preserving ownership so a returning child is bound and retired),

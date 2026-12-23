@@ -11,7 +11,6 @@ const _accents = [
   'blue',
   'purple',
   'pink',
-  'red',
   'orange',
   'yellow',
   'green',

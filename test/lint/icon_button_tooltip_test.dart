@@ -38,7 +38,7 @@ void main() {
     final unlabelled = <String>[];
 
     for (final file in [
-      for (final root in sourceRoots) ..._dartFilesIn(root),
+      for (final root in uiSourceRoots) ..._dartFilesIn(root),
     ]) {
       final source = file.readAsStringSync();
 

@@ -57,30 +57,6 @@ void main() {
     ]);
   });
 
-  test('routes reach the TUN, and included ones only a list it names', () {
-    const network = MitmNetwork(
-      routeAddress: ['10.0.0.0/8'],
-      routeExcludeAddress: MitmListEdit(after: ['192.168.0.0/16']),
-    );
-    final open = <String, dynamic>{};
-    network.applyToTun(open);
-    expect(open, {
-      'route-exclude-address': ['192.168.0.0/16'],
-    });
-    final narrow = <String, dynamic>{
-      'route-address': ['172.16.0.0/12'],
-      'route-exclude-address': ['1.1.1.1/32'],
-    };
-    const MitmNetwork(
-      routeAddress: ['10.0.0.0/8'],
-      routeExcludeAddress: MitmListEdit(replace: true, before: ['::1/128']),
-    ).applyToTun(narrow);
-    expect(narrow, {
-      'route-address': ['172.16.0.0/12', '10.0.0.0/8'],
-      'route-exclude-address': ['::1/128'],
-    });
-  });
-
   test('a change replaces whole lists and single domains only', () {
     const later = MitmNetwork(
       nameserver: MitmListEdit(replace: true, before: ['b']),

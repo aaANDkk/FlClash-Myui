@@ -79,7 +79,7 @@ class Migration {
 
   /// One-off setting changes for upgrades, apart from [currentVersion], which
   /// backups carry and an older app refuses when it is newer than its own.
-  static const upgradeVersion = 8;
+  static const upgradeVersion = 10;
 
   static const Map<int, Config Function(Config config)> _upgrades = {
     1: _resetThemeColors,
@@ -89,7 +89,9 @@ class Migration {
     5: _fixFormerDefaultHosts,
     6: _followDefaultColor,
     7: _adoptBloomStatusCard,
-    8: _updateBundledGeoSources,
+    8: _followIconColor,
+    9: _dropSystemRed,
+    10: _updateBundledGeoSources,
   };
 
   Future<Config> run() async {
@@ -251,6 +253,41 @@ Config _followDefaultColor(Config config) {
       primaryColors: colors.contains(defaultPrimaryColor)
           ? colors
           : [defaultPrimaryColor, ...colors],
+    ),
+  );
+}
+
+const _formerIconColor = 0xFFF04D13;
+
+Config _followIconColor(Config config) {
+  final theme = config.themeProps;
+  int follow(int color) =>
+      color == _formerIconColor ? defaultPrimaryColor : color;
+  return config.copyWith(
+    themeProps: theme.copyWith(
+      primaryColor: switch (theme.primaryColor) {
+        final color? => follow(color),
+        null => null,
+      },
+      primaryColors: [...theme.primaryColors.map(follow).toSet()],
+    ),
+  );
+}
+
+const _systemRed = 0xFFFF383C;
+
+Config _dropSystemRed(Config config) {
+  final theme = config.themeProps;
+  final picked = theme.primaryColor == _systemRed;
+  final colors = {...theme.primaryColors}..remove(_systemRed);
+  return config.copyWith(
+    themeProps: theme.copyWith(
+      primaryColor: picked ? defaultPrimaryColor : theme.primaryColor,
+      primaryColors: [
+        if (picked && !colors.contains(defaultPrimaryColor))
+          defaultPrimaryColor,
+        ...colors,
+      ],
     ),
   );
 }

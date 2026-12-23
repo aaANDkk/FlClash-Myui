@@ -444,6 +444,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
       httpFilters: _http.filters,
       dnsFilters: _dns.filters,
     );
+    final headerTop = _headerTopOf(context);
     return Scaffold(
       title: PageLabel.requests.label,
       searchState: AppBarSearchState(onSearch: _search),
@@ -463,7 +464,7 @@ class _RequestsViewState extends ConsumerState<RequestsView>
                 dnsSelected: _dns.selected,
                 httpSelected: _http.selected,
                 detailTitle: connectionDetailTitle(context),
-                top: _headerTop,
+                top: headerTop,
                 overview: CaptureOverview(
                   http: _http,
                   filter: switch (_segment) {
@@ -509,7 +510,7 @@ class _RequestsHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(top: _headerTop, bottom: 4),
+      padding: EdgeInsets.only(top: _headerTopOf(context), bottom: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 12,
@@ -550,4 +551,5 @@ bool _showsHttp(PatchClashConfig state) => httpCapturing(state);
 
 bool _offersCapture(PatchClashConfig state) => state.mitm.enable;
 
-const _headerTop = 4.0;
+double _headerTopOf(BuildContext context) =>
+    context.isInCompactSheet ? 0 : appBarContentGap;

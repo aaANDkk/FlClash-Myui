@@ -107,7 +107,7 @@ final class DesktopCoreFailure implements Exception {
   @override
   String toString() {
     return 'DesktopCoreFailure($code, $phase, revision: $revision, '
-        'owner: $owner, pid: $pid, '
+        'sessionId: $sessionId, owner: $owner, pid: $pid, '
         'generation: $connectionGeneration, cause: $cause)';
   }
 }

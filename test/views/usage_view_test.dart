@@ -747,6 +747,71 @@ void main() {
     });
   }
 
+  for (final failing in [false, true]) {
+    testWidgets('a tap on the chart left from the last period does nothing '
+        'while the next one reads (rankings ${failing ? 'failing' : 'read'})', (
+      tester,
+    ) async {
+      addTearDown(usageDatabase.close);
+      tester.view.physicalSize = const Size(400, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final semantics = tester.ensureSemantics();
+      final week = Completer<void>();
+      await tester.pumpWidget(
+        TestApp(
+          overrides: [
+            packageIconSourceProvider.overrideWithValue(null),
+            usageActionProvider.overrideWith(_CountingUsageAction.new),
+            usageBarsProvider.overrideWith(
+              (_, range) => Stream.value(
+                List.filled(range.barCount, const UsageSum(proxyDown: 1024)),
+              ),
+            ),
+            usageTopProvider.overrideWith((_, args) async* {
+              if (args.$2 != args.$3) {
+                await week.future;
+                if (failing) {
+                  throw StateError('unreadable');
+                }
+              }
+              yield (rows: const <UsageRank>[], count: 0);
+            }),
+          ],
+          child: const UsageView(),
+        ),
+      );
+      await _until(tester, () => _shows(find.byType(UsageSummary)));
+      UsageSummary summary() =>
+          tester.widget<UsageSummary>(find.byType(UsageSummary));
+      expect(summary().range.period, UsagePeriod.day);
+
+      await tester.tap(find.text('Week'));
+      await tester.pump();
+      final hour = find.bySemanticsLabel(RegExp(r' 12:00 – 13:00, '));
+      expect(hour, findsOneWidget);
+      await tester.tap(hour);
+      await tester.pump();
+      expect(summary().range.period, UsagePeriod.day);
+      expect(summary().selected, isNull);
+
+      week.complete();
+      await _until(tester, () => summary().range.period == UsagePeriod.week);
+      expect(summary().selected, isNull);
+      final day = find.bySemanticsLabel(
+        RegExp(
+          '^${DateFormat.MMMd('en').format(summary().range.dateOfBar(2))} ',
+        ),
+      );
+      await tester.tap(day);
+      await _until(tester, () => summary().selected == 2);
+
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
   testWidgets('a detail that cannot be read says so', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;

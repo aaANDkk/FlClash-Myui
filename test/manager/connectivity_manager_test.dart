@@ -11,7 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/rust_api.dart' show NetworkState;
+import 'package:native/native.dart' show NetworkState;
 
 const _wifi = NetworkState(wifi: true, vpn: false);
 const _offWifi = NetworkState(wifi: false, vpn: false);
@@ -265,10 +265,10 @@ void main() {
     expect(currentSsid(), isNull);
   });
 
-  testWidgets('a safe mode build never reads the SSID', (tester) async {
+  testWidgets('a Developer build never reads the SSID', (tester) async {
     container.dispose();
     container = ProviderContainer(
-      overrides: [safeModeProvider.overrideWithValue(true)],
+      overrides: [isDeveloperBuildProvider.overrideWithValue(true)],
     );
     globalState.container = container;
     var reads = 0;

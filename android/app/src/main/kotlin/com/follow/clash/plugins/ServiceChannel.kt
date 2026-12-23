@@ -1,8 +1,6 @@
 package com.follow.clash.plugins
 
 import com.follow.clash.ServiceStateMachine
-import com.follow.clash.UsageCollector
-import com.follow.clash.UsageSpool
 import com.follow.clash.common.Components
 import com.follow.clash.common.RunId
 import com.follow.clash.models.SharedState
@@ -20,7 +18,6 @@ internal class ServiceChannel(
     messenger: BinaryMessenger,
     private val machine: ServiceStateMachine,
     private val scope: CoroutineScope,
-    private val spool: () -> UsageSpool = { UsageCollector.spool },
     private val onPluginCall: MethodChannel.MethodCallHandler,
 ) : MethodChannel.MethodCallHandler {
     private val channel = MethodChannel(messenger, NAME)
@@ -113,17 +110,17 @@ internal class ServiceChannel(
             "resume" -> result.taken(machine.resume(this, revision(), call.argument("expected")))
             "setUsageRecording" -> setUsageRecording(call, result)
             "collectUsage" -> usageCall(result) {
-                spool().collect()
+                machine.spool.collect()
                 null
             }
-            "listUsage" -> usageCall(result) { spool().kept() }
-            "readUsage" -> usageCall(result) { spool().read(call.arguments as String) }
+            "listUsage" -> usageCall(result) { machine.spool.kept() }
+            "readUsage" -> usageCall(result) { machine.spool.read(call.arguments as String) }
             "dropUsage" -> usageCall(result) {
-                spool().discard(call.arguments as String)
+                machine.spool.discard(call.arguments as String)
                 null
             }
             "clearUsage" -> usageCall(result) {
-                spool().clear()
+                machine.spool.clear()
                 null
             }
             else -> onPluginCall.onMethodCall(call, result)
@@ -171,9 +168,9 @@ internal class ServiceChannel(
             result.error("INVALID_ARGUMENT", "The recording switch is a boolean", null)
             return
         }
-        val done = spool().accept(on)
+        val done = machine.spool.accept(on)
         scope.launch(Dispatchers.IO) {
-            runCatching { spool().applySwitches() }
+            runCatching { machine.spool.applySwitches() }
             runCatching { done.await() }
                 .onSuccess { result.success(null) }
                 .onFailure { result.error("USAGE_SPOOL", it.message, null) }
@@ -190,7 +187,7 @@ internal class ServiceChannel(
 
     fun reportUsageKept() {
         scope.launch(Dispatchers.Main) {
-            spool().written.collect { channel.invokeMethod("usageKept", null) }
+            machine.spool.written.collect { channel.invokeMethod("usageKept", null) }
         }
     }
 

@@ -66,10 +66,7 @@ Future<Rect> _pumpBar(
   required Widget child,
   required Size view,
 }) async {
-  tester.view.physicalSize = view;
-  tester.view.devicePixelRatio = 1;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
+  setTestView(tester, view);
   await tester.pumpWidget(
     TestApp(
       overrides: [viewSizeProvider.overrideWithBuild((_, _) => view)],
@@ -292,6 +289,7 @@ void main() {
 
   testWidgets('a mark stays on its button while a closing search regrows '
       'the group', (tester) async {
+    setTestView(tester, const Size(400, 800));
     await tester.pumpWidget(
       TestApp(
         wrapInProviderScope: true,
@@ -563,10 +561,7 @@ void main() {
   testWidgets('a root page keeps its title at the leading edge', (
     tester,
   ) async {
-    tester.view.physicalSize = _mobile;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestView(tester, _mobile);
     await tester.pumpWidget(
       TestApp(
         overrides: [viewSizeProvider.overrideWithBuild((_, _) => _mobile)],
@@ -584,10 +579,7 @@ void main() {
   testWidgets('search opens across a phone bar beside its cancel button', (
     tester,
   ) async {
-    tester.view.physicalSize = _mobile;
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    setTestView(tester, _mobile);
     await tester.pumpWidget(
       TestApp(
         overrides: [viewSizeProvider.overrideWithBuild((_, _) => _mobile)],

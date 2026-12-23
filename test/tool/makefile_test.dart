@@ -82,10 +82,10 @@ void main() {
       );
     });
 
-    test('run starts only a safe mode build', () {
+    test('run starts only a Developer build', () {
       final result = _make(['-n', 'run', 'DEVICE=macos']);
 
-      expect(result.stdout, contains('--dart-define=SAFE_MODE=true'));
+      expect(result.stdout, contains('--dart-define=DEVELOPER=true'));
       expect(result.stdout, contains('-d macos'));
     });
   }, skip: _hasMake ? false : 'make is not installed');

@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:fl_clash/common/app_localizations.dart';
+import 'package:fl_clash/common/app_ports.dart';
 import 'package:fl_clash/core/api/channels/ffi_channel.dart';
+import 'package:fl_clash/core/api/errors.dart';
 import 'package:fl_clash/core/api/frame_channel.dart';
 import 'package:fl_clash/core/desktop/model.dart';
+import 'package:fl_clash/core/error_message.dart';
 import 'package:fl_clash/core/lib.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/plugins/service.dart';
@@ -114,6 +117,61 @@ void main() {
         'The app lost its connection to the core: Bad state: gone',
       ]);
       await subscription.cancel();
+    });
+
+    test('classifies a refused FFI send and keeps the native cause', () async {
+      final frames = FfiFrameChannel(
+        library: () => const FakeConcordLibrary(refuseSend: true),
+      );
+      addTearDown(frames.close);
+      final backend = CoreLib.scoped(_FakeService(frames: frames));
+      addTearDown(backend.close);
+      await backend.start();
+      final reason = backend.crashes.first;
+      final ended = frames.events
+          .where((event) => event is ChannelDisconnected)
+          .cast<ChannelDisconnected>()
+          .first;
+
+      Object? failure;
+      try {
+        await backend.api.engineStatus();
+      } on CoreMethodException catch (error) {
+        failure = error;
+      }
+      expect(failure, isA<CoreMethodException>());
+      expect((await ended).error, same(failure));
+      expect(failure.toString(), contains('The Core ended the session'));
+      expect(
+        coreStopReason(failure!, currentAppLocalizations),
+        '${currentAppLocalizations.coreUnavailableTip} [transport_disconnected]',
+      );
+      expect(
+        await reason,
+        'The app lost its connection to the core: Bad state: The Core ended the session [transport_disconnected]',
+      );
+    });
+
+    test('logs the startup stages and preserves a session timeout', () async {
+      final logs = <String>[];
+      final previous = logPort;
+      addTearDown(() => logPort = previous);
+      logPort = (log) => logs.add(log.payload);
+      await lib.start();
+      final reason = lib.crashes.first;
+      final error = TimeoutException('Core method core.hello timed out');
+      service.frames.disconnect(error);
+
+      expect(await reason, endsWith('[timeout]'));
+      for (final stage in [
+        'service.init',
+        'frames.connect',
+        'vpnOptions',
+        'syncState',
+      ]) {
+        expect(logs, contains(matches('${RegExp.escape(stage)} [0-9]+ us')));
+      }
+      expect(logs.last, contains(error.toString()));
     });
 
     test('stays quiet when the lib itself replaces the session', () async {

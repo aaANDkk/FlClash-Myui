@@ -1286,7 +1286,7 @@ void main() {
   );
 
   testWidgets(
-    'speed test sheet shows concrete leaf node when bound to a strategy group',
+    'speed test keeps a chosen strategy group on the card and in the picker',
     (tester) async {
       _size(tester, 430, 1600);
       final client = _Client()
@@ -1308,7 +1308,7 @@ void main() {
               find.byType(SpeedTestConnectionCard),
             )
             .outbound,
-        'Node B',
+        'Group',
       );
 
       client.probeCompleter!.complete(
@@ -1330,7 +1330,7 @@ void main() {
               find.byType(SpeedTestConnectionCard),
             )
             .outbound,
-        'Node A',
+        'Group',
       );
 
       await tester.tap(find.text('Start Test'));
@@ -1359,20 +1359,23 @@ void main() {
               find.byType(SpeedTestConnectionCard),
             )
             .outbound,
-        'Node B',
+        'Group',
       );
       await tester.tap(
         find.byKey(const ValueKey('speed-test-outbound-picker')),
       );
       await tester.pumpAndSettle();
-      final nodeBRow = find.ancestor(
-        of: find.text('Node B').last,
+      final groupRow = find.ancestor(
+        of: find.text('Group').last,
         matching: find.byType(app_ui.DecorationListItem),
       );
-      expect(tester.widget<app_ui.DecorationListItem>(nodeBRow).isSelected, isTrue);
+      expect(
+        tester.widget<app_ui.DecorationListItem>(groupRow).isSelected,
+        isTrue,
+      );
       expect(
         find.descendant(
-          of: nodeBRow,
+          of: groupRow,
           matching: find.byType(app_ui.SelectionCheck),
         ),
         findsOneWidget,

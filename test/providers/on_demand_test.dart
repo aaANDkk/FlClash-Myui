@@ -73,12 +73,12 @@ void main() {
       );
     });
 
-    test('a safe mode build neither checks nor requests location', () async {
+    test('a Developer build neither checks nor requests location', () async {
       container.dispose();
       container = ProviderContainer(
         overrides: [
           excludeSSIDsProvider.overrideWithValue(const ['Office Wi-Fi']),
-          safeModeProvider.overrideWithValue(true),
+          isDeveloperBuildProvider.overrideWithValue(true),
         ],
       );
       answer((_) async => 0);

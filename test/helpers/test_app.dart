@@ -1,11 +1,13 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/manager/theme_manager.dart';
+import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 class TestApp extends StatelessWidget {
@@ -73,7 +75,9 @@ Widget wrapViewScopes(BuildContext context, Widget child) {
   final hasProviders =
       context.findAncestorWidgetOfExactType<UncontrolledProviderScope>() !=
       null;
-  return hasProviders ? AppViewScope(child: child) : child;
+  return hasProviders
+      ? AppViewScope(size: MediaQuery.sizeOf(context), child: child)
+      : child;
 }
 
 /// The scopes PrismApp and ThemeManager provide, for a test with its own
@@ -192,3 +196,16 @@ Future<T?> showDialog<T>({
   transitionBuilder: (_, animation, _, child) =>
       FadeTransition(opacity: animation, child: child),
 );
+
+/// Lays the test window out at [size], as resizing the app's window would.
+void setTestView(WidgetTester tester, Size size) {
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
+Override testViewSize(WidgetTester tester, Size size) {
+  setTestView(tester, size);
+  return viewSizeProvider.overrideWithBuild((_, _) => size);
+}

@@ -31,13 +31,21 @@ class ActivityIndicator extends StatefulWidget {
     this.size,
     this.color,
     this.semanticLabel,
-  }) : _page = false;
+  }) : refresh = null,
+       _page = false;
 
-  const ActivityIndicator.page({super.key, this.color, this.semanticLabel})
-    : size = null,
-      _page = true;
+  const ActivityIndicator.page({
+    super.key,
+    this.color,
+    this.semanticLabel,
+    this.refresh,
+  }) : size = null,
+       _page = true;
 
   static const _pageScale = 0.8;
+  static const pageLoop = _RelayPainter.loop;
+
+  final ({Animation<double> motion, double? pull})? refresh;
 
   final double? size;
   final Color? color;
@@ -56,21 +64,22 @@ class _ActivityIndicatorState extends State<ActivityIndicator>
 
   Duration get _loop => widget._page ? _RelayPainter.loop : _ArcPainter.loop;
 
-  late final AnimationController _progress = AnimationController(
+  AnimationController? _controller;
+  AnimationController get _progress => _controller ??= (AnimationController(
     vsync: this,
     duration: _loop,
     value:
         _clock.elapsedMicroseconds %
         _loop.inMicroseconds /
         _loop.inMicroseconds,
-  )..repeat();
+  )..repeat());
   late final Animation<double> _rise = context.disableAnimations
       ? kAlwaysCompleteAnimation
       : _Rise(_progress, _loop);
 
   @override
   void dispose() {
-    _progress.dispose();
+    _controller?.dispose();
     super.dispose();
   }
 
@@ -78,6 +87,7 @@ class _ActivityIndicatorState extends State<ActivityIndicator>
   Widget build(BuildContext context) {
     final color = widget.color ?? context.colorScheme.primary;
     final still = context.disableAnimations;
+    final refresh = widget.refresh;
     return Semantics(
       label: widget.semanticLabel,
       child: RepaintBoundary(
@@ -88,8 +98,11 @@ class _ActivityIndicatorState extends State<ActivityIndicator>
                       ActivityIndicator._pageScale,
                 ),
                 painter: _RelayPainter(
-                  progress: _progress,
-                  rise: _rise,
+                  progress: refresh?.motion ?? _progress,
+                  rise: refresh == null
+                      ? _rise
+                      : AlwaysStoppedAnimation(refresh.pull ?? 1),
+                  pulling: refresh?.pull != null,
                   presence: ActivityPresence.maybeOf(context),
                   color: color,
                   still: still,
@@ -219,6 +232,7 @@ class _RelayPainter extends CustomPainter {
   _RelayPainter({
     required this.progress,
     required this.rise,
+    required this.pulling,
     required this.presence,
     required this.color,
     required this.still,
@@ -265,6 +279,7 @@ class _RelayPainter extends CustomPainter {
 
   final Animation<double> progress;
   final Animation<double> rise;
+  final bool pulling;
   final Animation<double>? presence;
   final Color color;
   final bool still;
@@ -280,7 +295,7 @@ class _RelayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final k = math.min(rise.value, presence?.value ?? 1);
+    final k = math.min(pulling ? 1.0 : rise.value, presence?.value ?? 1.0);
     if (size.shortestSide <= 0 || k <= 0) {
       return;
     }
@@ -295,7 +310,22 @@ class _RelayPainter extends CustomPainter {
     canvas.scale(scale);
     for (var i = 0; i < _shapes.length; i++) {
       final x = (i - 1) * _spacing;
-      final phase = (t - i * _stagger) % 1;
+      final phase = pulling ? t * 2 * _hopShare : (t - i * _stagger) % 1;
+      final amount = pulling
+          ? math.sqrt(
+              ui.clampDouble(
+                (rise.value - i * _stagger) / (1 - 2 * _stagger),
+                0,
+                1,
+              ),
+            )
+          : 1.0;
+      if (amount == 0) continue;
+      if (pulling) {
+        ground.color = color.withValues(
+          alpha: color.a * _groundInk * fade * amount,
+        );
+      }
       canvas.drawRSuperellipse(
         RSuperellipse.fromRectAndRadius(
           Rect.fromCenter(
@@ -309,11 +339,12 @@ class _RelayPainter extends CustomPainter {
       );
       final breath = 0.5 - 0.5 * math.cos(phase * 2 * math.pi);
       solid.color = color.withValues(
-        alpha: color.a * fade * (still ? 0.4 + 0.6 * breath : 1),
+        alpha: color.a * fade * amount * (still ? 0.4 + 0.6 * breath : 1),
       );
       canvas.save();
-      canvas.translate(x, _shapeY - (still ? 0 : _height(phase) * _hop));
-      canvas.scale(_shapeRadius);
+      final y = pulling ? ui.lerpDouble(_groundY, _shapeY, amount)! : _shapeY;
+      canvas.translate(x, y - (still ? 0 : _height(phase) * _hop));
+      canvas.scale(_shapeRadius * amount);
       canvas.drawPath(_shapes[i], solid);
       canvas.restore();
     }
@@ -324,6 +355,7 @@ class _RelayPainter extends CustomPainter {
   bool shouldRepaint(_RelayPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.rise != rise ||
+        oldDelegate.pulling != pulling ||
         oldDelegate.presence != presence ||
         oldDelegate.color != color ||
         oldDelegate.still != still;

@@ -6,13 +6,15 @@ mixin _SetupTunAuthorization on _$SetupAction {
 
   static final _unauthorizedHelper = Object();
 
+  var _authorizing = false;
+
   TunAuthorization get _tun => ref.read(tunAuthorizationStateProvider);
 
   set _tun(TunAuthorization next) =>
       ref.read(tunAuthorizationStateProvider.notifier).value = next;
 
   /// Claims a grant as it is published: by [restart], or by a fresh restart.
-  Future<_Admission> _admit(CoreRestart? restart) async {
+  Future<SetupAdmission> _admit(CoreRestart? restart) async {
     Future<bool>? restarted;
     await requestAdmin(
       ref.read(patchClashConfigProvider).tun.enable,
@@ -25,13 +27,13 @@ mixin _SetupTunAuthorization on _$SetupAction {
       },
     );
     if (restarted case final restarted?) {
-      return _Refused(_FreshSessionNeeded(restarted));
+      return Refused(SetupNeedsFreshSession(restarted));
     }
     final session = _core.session;
     if (session == null && _core.bindsSessions) {
-      return const _Refused(_NoSession());
+      return const Refused(SetupWithoutSession());
     }
-    return _Admitted(session);
+    return Admitted(session);
   }
 
   void _revokeTunGrant(TunGrant grant) {
@@ -86,6 +88,18 @@ mixin _SetupTunAuthorization on _$SetupAction {
     disableTunThisRun(currentAppLocalizations.tunAuthorizationFailed);
   }
 
+  /// Every TUN switch writes here. Turning one on that this run disabled asks
+  /// again, so each attempt that fails says so.
+  void setTun(bool enable) {
+    if (enable && _tun is TunDisabled) {
+      _tun = _authorizing ? const TunAsking() : const TunUnasked();
+    }
+    ref
+        .read(patchClashConfigProvider.notifier)
+        .update((state) => state.copyWith.tun(enable: enable));
+  }
+
+  /// Failure affects only this run and leaves the saved option and switch unchanged.
   void disableTunThisRun(String message) {
     if (_tun is TunDisabled) {
       return;
@@ -105,7 +119,7 @@ mixin _SetupTunAuthorization on _$SetupAction {
   bool get tunNeedsAuthorization => system.isDesktop;
 
   bool _tunWanted(bool enableTun) =>
-      enableTun && tunNeedsAuthorization && !ref.read(safeModeProvider);
+      enableTun && tunNeedsAuthorization && !ref.read(isDeveloperBuildProvider);
 
   @visibleForTesting
   Future<TunGrant?> requestAdmin(
@@ -118,6 +132,7 @@ mixin _SetupTunAuthorization on _$SetupAction {
     _tun = const TunAsking();
 
     final AuthorizeCode code;
+    _authorizing = true;
     try {
       code = await authorizeCore();
     } catch (_) {
@@ -125,6 +140,8 @@ mixin _SetupTunAuthorization on _$SetupAction {
         _tun = const TunUnasked();
       }
       rethrow;
+    } finally {
+      _authorizing = false;
     }
     // A Core TUN fault or _refuseUnprivilegedTun may have disabled it meanwhile.
     if (_tun is! TunAsking) {

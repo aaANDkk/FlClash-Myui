@@ -21,7 +21,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 part 'generated/app.g.dart';
 
 @Riverpod(keepAlive: true)
-bool safeMode(Ref ref) => safeModeBuild;
+bool isDeveloperBuild(Ref ref) => developerBuild;
 
 @Riverpod(keepAlive: true)
 AppIconSource? packageIconSource(Ref ref) => app ?? DesktopAppIconSource();

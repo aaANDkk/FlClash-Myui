@@ -599,14 +599,12 @@ class _OverrideList<K extends OverrideKey, M> extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final keys = ref.watch(spec.target.select((state) => state.keys));
     final entries = spec.values.where(keys.contains);
-    return ListView(
-      padding: context.listInsets.page().copyWith(
-        top: context.sectionsTopPadding,
-        bottom: 16 + context.bottomInset,
-      ),
+    return SectionsView(
+      banner: switch (spec.target.issues) {
+        final issues? => CustomIssuesBanner(issues: ref.watch(issues)),
+        null => null,
+      },
       children: [
-        if (spec.target.issues case final issues?)
-          CustomIssuesBanner(issues: ref.watch(issues)),
         AnimatedEntries(
           children: [
             for (final (title, keys) in spec.sectionsOf(

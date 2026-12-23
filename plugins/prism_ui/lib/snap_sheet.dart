@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/deferred_push.dart';
+import 'package:prism_ui/keyboard_departure.dart';
 import 'package:prism_ui/scroll_behavior.dart';
 import 'package:prism_ui/surface.dart';
 
@@ -25,11 +26,7 @@ typedef SnapSheetBuilder =
 /// The heights a snap sheet rests at, as a fraction of the space it gets.
 const snapSheetDetents = [9 / 16, 0.9];
 
-/// UIKit's presentation spring, mass 3 and stiffness 1000, which iOS 27 runs
-/// critically damped for every move of a sheet.
-const _stiffness = 1000 / 3;
-
-final _omega = math.sqrt(_stiffness);
+final _omega = math.sqrt(sheetSpringStiffness);
 
 /// A sheet thrown at its detent overshoots it slightly on iOS.
 const _thrownRatio = 0.8;
@@ -348,11 +345,31 @@ class _Resting extends _Activity {
 }
 
 class _Holding extends _Activity {
-  _Holding(this.height, {required this.dragged, this.overshoot = 0});
+  _Holding(
+    this.height, {
+    required this.dragged,
+    this.overshoot = 0,
+    this.outside,
+  });
 
   double height;
   double overshoot;
   final bool dragged;
+
+  /// A height past the detents the sheet was taken at, which bounds it
+  /// instead until it comes back between them.
+  double? outside;
+}
+
+/// The sheet with the keyboard's part runs along the sheet spring to where
+/// [stop] rests without the keyboard once the pages' transition ends.
+class _Gliding extends _Activity {
+  _Gliding(this.stop, double from) {
+    glide.begin(from);
+  }
+
+  final int stop;
+  final glide = DepartureGlide();
 }
 
 /// An offset from the detent, which carries the sheet along as it moves.
@@ -394,7 +411,13 @@ class _SheetModel extends ChangeNotifier {
 
   double _available = 0;
   double _width = 0;
+
+  /// The keyboard the detents make room for, none while it leaves.
   double _keyboard = 0;
+  double _liveKeyboard = 0;
+
+  KeyboardDeparture? departure;
+  bool _glideFramePending = false;
 
   final corners = ValueNotifier(BorderRadius.zero);
   bool _cornersPending = false;
@@ -418,9 +441,12 @@ class _SheetModel extends ChangeNotifier {
     route.coverMoves = switch (value) {
       _Settling() => true,
       _Holding(:final dragged) => dragged,
-      _Resting() => false,
+      _Resting() || _Gliding() => false,
     };
   }
+
+  bool get _departing =>
+      _activity is _Gliding && (departure?.isLeaving ?? false);
 
   Animation<double> get _presentation => route.animation!;
 
@@ -429,30 +455,37 @@ class _SheetModel extends ChangeNotifier {
   double get _peak => math.max(_available - stackedSheetPeek, 0.0);
 
   /// The tallest detent, lifted by the keyboard up to a peek below the top.
-  double get _top {
+  double get _top => _topFor(_keyboard);
+
+  double _topFor(double keyboard) {
     final peak = _peak;
     final tallest = detents.last * _available;
     final room = clampDouble(peak - tallest, 0, _peakEase);
-    return peak - _rounded(peak - tallest - _keyboard, room);
+    return peak - _rounded(peak - tallest - keyboard, room);
   }
 
   /// A fit sheet follows its content up to each detent but never rests below
   /// the shortest one; each keeps what it shows above the keyboard.
-  List<double> get _stops {
+  List<double> get _stops => _stopsFor(_fitHeight);
+
+  List<double> _stopsFor(double fit) {
     final shortest = detents.first * _available;
     final top = _top;
     return [
       for (final fraction in detents)
-        math.max(_stopFor(fraction * _available, shortest, top), _keyboard) -
+        math.max(
+              _stopFor(fraction * _available, shortest, top, fit),
+              _keyboard,
+            ) -
             _keyboard,
     ];
   }
 
-  double _stopFor(double detent, double shortest, double top) {
+  double _stopFor(double detent, double shortest, double top, double fit) {
     final rest = route.retainExpandedHeight && detent > shortest
         ? detent
-        : clampDouble(_fitHeight, shortest, detent);
-    final blank = rest - math.min(_fitHeight, rest);
+        : clampDouble(fit, shortest, detent);
+    final blank = rest - math.min(fit, rest);
     return math.min(top, rest + _rounded(_keyboard - blank, blank / 2));
   }
 
@@ -464,11 +497,22 @@ class _SheetModel extends ChangeNotifier {
 
   double _heightIn(List<double> stops) => switch (_activity) {
     _Resting(:final stop) => stops[stop],
-    _Holding(:final height, :final overshoot) =>
-      clampDouble(height, stops.first, stops.last) +
+    _Holding(:final height, :final overshoot, :final outside) =>
+      clampDouble(
+            height,
+            math.min(stops.first, outside ?? stops.first),
+            math.max(stops.last, outside ?? stops.last),
+          ) +
           _rubberBand(overshoot, _stretchExtent(stops.last)),
     _Settling(:final stop, :final offset) => stops[stop] + offset,
+    _Gliding(:final glide) => glide.value - _keyboard,
   };
+
+  static double? _outside(double height, List<double> stops) =>
+      height > stops.last + precisionErrorTolerance ||
+          height < stops.first - precisionErrorTolerance
+      ? height
+      : null;
 
   double _stretchExtent(double tallest) =>
       clampDouble(_peak - _keyboard - tallest, 0, _rubberBandExtent);
@@ -476,10 +520,14 @@ class _SheetModel extends ChangeNotifier {
   bool get isSettling => _activity is _Settling;
 
   /// Toward the tallest detent from the shortest; one detent counts only there.
+  /// A sheet the keyboard's departure runs counts where it will rest.
   double get reach {
     final shortest = detents.first * _available;
     final tallest = detents.last * _available;
-    final height = this.height;
+    final height = switch (_activity) {
+      _Gliding(:final stop) => _stops[stop],
+      _ => this.height,
+    };
     if (tallest - shortest < precisionErrorTolerance) {
       return height >= tallest - precisionErrorTolerance ? 1 : 0;
     }
@@ -487,7 +535,7 @@ class _SheetModel extends ChangeNotifier {
   }
 
   double get float =>
-      (1 - reach) * (1 - clampDouble(_keyboard / _keyboardUnfloat, 0, 1));
+      (1 - reach) * (1 - clampDouble(_liveKeyboard / _keyboardUnfloat, 0, 1));
 
   double scaleAt(double float) =>
       _width > 0 ? 1 - 2 * sheetFloatInset * float / _width : 1;
@@ -506,7 +554,9 @@ class _SheetModel extends ChangeNotifier {
   bool get isOpen {
     final stops = _stops;
     final height = switch (_activity) {
-      _Resting(:final stop) || _Settling(:final stop) => stops[stop],
+      _Resting(:final stop) ||
+      _Settling(:final stop) ||
+      _Gliding(:final stop) => stops[stop],
       _Holding(:final height) => height,
     };
     return height >= stops.last - precisionErrorTolerance;
@@ -517,22 +567,33 @@ class _SheetModel extends ChangeNotifier {
   double beginLayout(double available, double width, double keyboard) {
     _available = available;
     _width = width;
-    _keyboard = keyboard;
+    _liveKeyboard = keyboard;
+    final leaving = (departure?..keyboardIs(keyboard))?.isLeaving ?? false;
+    _keyboard = leaving && !_dragged ? 0 : keyboard;
     final stops = _stops;
-    final height = _heightIn(stops);
+    if (_activity case final _Gliding gliding) {
+      _glideOn(gliding, stops, leaving: leaving);
+    }
+    final height = switch (_activity) {
+      _Gliding(:final stop) => stops[stop],
+      _ => _heightIn(stops),
+    };
     final measured = switch (_activity) {
       _ when height >= stops.last - precisionErrorTolerance =>
         detents.length - 1,
-      _Resting(:final stop) => stop,
+      _Resting(:final stop) || _Gliding(:final stop) => stop,
       _ => null,
     };
+    // While the keyboard leaves, the pages are measured within the room the
+    // sheet ends with, without it, so the page they end on reports its full
+    // height from the first frame.
+    final above = leaving ? _topFor(0) : _top - _keyboard;
     _contentRoom = measured == null || !fitsContent
         ? math.max(height, stops.first)
-        : math.max(
-            math.min(detents[measured] * available, _top - keyboard),
-            height,
-          );
-    if (!fitsContent || !_isShortOfLimit) {
+        : math.max(math.min(detents[measured] * available, above), height);
+    if (!fitsContent ||
+        !_isShortOfLimit ||
+        (leaving && _contentRoom > _contentLimit)) {
       _contentLimit = _contentRoom;
     }
     return _contentLimit;
@@ -607,6 +668,74 @@ class _SheetModel extends ChangeNotifier {
     _activity = _Settling(activity.stop, offset, launch.velocity, launch.ratio);
   }
 
+  bool get _dragged => switch (_activity) {
+    _Holding(:final dragged) => dragged,
+    _ => false,
+  };
+
+  void _departed() {
+    _glideIfLeaving();
+    _changed();
+  }
+
+  /// From the focus change that sends the keyboard away, the sheet runs to
+  /// where it rests without it from where it stands, instead of standing on
+  /// the inset. A drag that holds the sheet keeps it, on the inset, until its
+  /// release decides where the sheet and its route go.
+  void _glideIfLeaving() {
+    final activity = _activity;
+    if (!(departure?.isLeaving ?? false) || activity is _Gliding || _dragged) {
+      return;
+    }
+    final stops = _stops;
+    final height = _heightIn(stops);
+    final stop = switch (activity) {
+      _Resting(:final stop) || _Settling(:final stop) => stop,
+      _ => _nearest(stops, height),
+    };
+    _stopTicker();
+    _activity = _Gliding(stop, height + _keyboard);
+  }
+
+  static int _nearest(List<double> stops, double height) {
+    var nearest = 0;
+    for (final (index, stop) in stops.indexed) {
+      if ((stop - height).abs() < (stops[nearest] - height).abs()) {
+        nearest = index;
+      }
+    }
+    return nearest;
+  }
+
+  /// Heads for the detent's rest once the pages' transition ends; it rests
+  /// there once the keyboard is down and the pages have stopped.
+  void _glideOn(_Gliding gliding, List<double> stops, {required bool leaving}) {
+    final end = fitsContent ? departure?.destination : null;
+    final rest = end == null
+        ? stops[gliding.stop]
+        : _stopsFor(end)[gliding.stop];
+    final target = math.max(rest, stops.first) + _keyboard;
+    final glide = gliding.glide..at(target);
+    if (!glide.isAt(target)) {
+      _glideFrame();
+    } else if (!leaving && end == null) {
+      _activity = _Resting(gliding.stop);
+    }
+  }
+
+  void _glideFrame() {
+    if (_glideFramePending) {
+      return;
+    }
+    _glideFramePending = true;
+    SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _glideFramePending = false;
+      if (!_disposed && _activity is _Gliding) {
+        notifyListeners();
+      }
+    });
+  }
+
   void endLayout(BorderRadius? display) {
     _syncLift();
     _syncOpen();
@@ -660,21 +789,41 @@ class _SheetModel extends ChangeNotifier {
     _syncOpen();
   }
 
-  void _hold({required bool dragged}) {
+  /// Returns whether the sheet was taken: while the keyboard leaves, iOS 27
+  /// moves a sheet with the keyboard, not the finger, so nothing takes it. A
+  /// run to rest is taken where it stands, past the detents too.
+  bool _hold({required bool dragged}) {
     final activity = _activity;
+    if (_departing) {
+      return false;
+    }
     if (activity is _Holding && activity.dragged == dragged) {
-      return;
+      return true;
     }
     final stops = _stops;
     final height = _heightIn(stops);
     _stopTicker();
-    _activity = _Holding(
-      math.min(height, stops.last),
-      dragged: dragged,
-      overshoot: _overshootOf(height - stops.last, _stretchExtent(stops.last)),
-    );
+    _activity = activity is _Gliding
+        ? _Holding(height, dragged: dragged, outside: _outside(height, stops))
+        : _Holding(
+            math.min(height, stops.last),
+            dragged: dragged,
+            overshoot: _overshootOf(
+              height - stops.last,
+              _stretchExtent(stops.last),
+            ),
+          );
     if (dragged) {
       _measureBeforeMoving();
+    }
+    return true;
+  }
+
+  /// A drag the content takes stops the sheet's run to rest, so the content
+  /// follows the finger.
+  void take() {
+    if (_activity is _Gliding) {
+      _hold(dragged: true);
     }
   }
 
@@ -694,8 +843,10 @@ class _SheetModel extends ChangeNotifier {
   double toContent(double delta) =>
       delta * (_fingerScale ?? scaleAt(float)) / scaleAt(float);
 
-  void dragEnd(double velocity) =>
-      _dragEnd(velocity * (_fingerScale ?? scaleAt(float)));
+  void dragEnd(double velocity) {
+    _dragEnd(velocity * (_fingerScale ?? scaleAt(float)));
+    _glideIfLeaving();
+  }
 
   double _dragBy(double delta, {required bool stretches}) {
     // A drag the pop caught mid-gesture would hold the route from leaving.
@@ -703,19 +854,24 @@ class _SheetModel extends ChangeNotifier {
       return delta;
     }
     final prevActivity = _activity;
-    _hold(dragged: true);
+    if (!_hold(dragged: true)) {
+      return delta;
+    }
     final held = _activity as _Holding;
     final stops = _stops;
+    final outside = held.outside;
+    final shortest = math.min(stops.first, outside ?? stops.first);
+    final tallest = math.max(stops.last, outside ?? stops.last);
     final prevHeight = held.height;
     final prevOvershoot = held.overshoot;
-    held.height = clampDouble(held.height, stops.first, stops.last);
+    held.height = clampDouble(held.height, shortest, tallest);
     final extent = stops.first + _keyboard;
     var rest = delta;
     if (rest < 0) {
       final relax = math.max(rest, -held.overshoot);
       held.overshoot += relax;
       rest -= relax;
-      final shrink = math.max(rest, math.min(stops.first - held.height, 0.0));
+      final shrink = math.max(rest, math.min(shortest - held.height, 0.0));
       held.height += shrink;
       rest -= shrink;
       if (rest < 0 && extent > 0) {
@@ -730,13 +886,16 @@ class _SheetModel extends ChangeNotifier {
         route._drag(shown + restored);
         rest -= restored * extent;
       }
-      final grow = math.min(rest, math.max(stops.last - held.height, 0.0));
+      final grow = math.min(rest, math.max(tallest - held.height, 0.0));
       held.height += grow;
       rest -= grow;
       if (stretches && _stretchExtent(stops.last) > 0) {
         held.overshoot += rest;
         rest = 0;
       }
+    }
+    if (outside != null) {
+      held.outside = _outside(held.height, stops);
     }
     if (!identical(_activity, prevActivity) ||
         held.height != prevHeight ||
@@ -790,6 +949,9 @@ class _SheetModel extends ChangeNotifier {
   }
 
   void settleTowards(double direction) {
+    if (_departing) {
+      return;
+    }
     final stops = _stops;
     final height = _heightIn(stops);
     var target = 0;
@@ -807,7 +969,9 @@ class _SheetModel extends ChangeNotifier {
       );
     }
     final current = switch (_activity) {
-      _Resting(:final stop) || _Settling(:final stop) => stop,
+      _Resting(:final stop) ||
+      _Settling(:final stop) ||
+      _Gliding(:final stop) => stop,
       _Holding() => null,
     };
     if (current != null && stops[current] == stops[target]) {
@@ -909,7 +1073,9 @@ class _SnapSheet extends StatefulWidget {
 
 class _SnapSheetState extends State<_SnapSheet>
     with SingleTickerProviderStateMixin {
-  late final _model = _SheetModel(route: widget.route, vsync: this);
+  final _departure = KeyboardDeparture();
+  late final _model = _SheetModel(route: widget.route, vsync: this)
+    ..departure = _departure;
   late final _scrollController = _SheetScrollController(model: _model);
 
   Duration? _lastWheel;
@@ -918,6 +1084,7 @@ class _SnapSheetState extends State<_SnapSheet>
   void initState() {
     super.initState();
     widget.route.animation!.addStatusListener(_handleRouteStatus);
+    _departure.addListener(_model._departed);
   }
 
   void _handleRouteStatus(AnimationStatus status) {
@@ -929,6 +1096,9 @@ class _SnapSheetState extends State<_SnapSheet>
   @override
   void dispose() {
     widget.route.animation!.removeStatusListener(_handleRouteStatus);
+    _departure
+      ..removeListener(_model._departed)
+      ..dispose();
     _scrollController.dispose();
     _model.dispose();
     super.dispose();
@@ -963,7 +1133,10 @@ class _SnapSheetState extends State<_SnapSheet>
     final route = widget.route;
     final sheetColor = SurfaceLevel.page.colorOf(context.colorScheme);
     final theme = Theme.of(context);
-    Widget content = route.builder(context, _scrollController);
+    Widget content = KeyboardDepartureScope(
+      departure: _departure,
+      child: route.builder(context, _scrollController),
+    );
     if (route.fitsContent) {
       content = PrimaryScrollController(
         controller: _scrollController,
@@ -1281,7 +1454,7 @@ class _RenderSheetViewport extends RenderBox
     final float = _risen
         ? _model.float
         : _model.float * clampDouble(_presentation.value, 0, 1);
-    final sheet = math.max(_shown, _model.minHeight) + _keyboard;
+    final sheet = math.max(_shown, _model.minHeight) + _model._keyboard;
     final cover = _cover.value * _coverReach.value * _model.reach;
     final scale = (1 - (1 - stackedSheetScale) * cover) * _model.scaleAt(float);
     final below = math.max(_model.minHeight - _shown, 0.0);
@@ -1619,6 +1792,7 @@ class _SheetContentDrag implements Drag {
       return;
     }
     final grow = -delta;
+    _sheet.take();
     if (grow > 0) {
       if (!_sheetHeld && (_position._contentScrolled || _sheet.isOpen)) {
         _content.update(_inContent(details));

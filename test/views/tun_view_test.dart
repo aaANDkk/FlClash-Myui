@@ -90,6 +90,32 @@ void main() {
         );
   }
 
+  testWidgets('Android shows who replaced the VPN exclusions', (tester) async {
+    String? module = 'One';
+    await pumpWidget(
+      tester,
+      HostScaffold(
+        body: ListView(
+          children: const [
+            TunSection(isDesktop: false, isLinux: false, isWindows: false),
+          ],
+        ),
+      ),
+      takeover: () async => (
+        keys: {MitmNetworkKey.routeExcludeAddress: ?module},
+        hosts: <String, String>{},
+        nameserverPolicy: <String, String>{},
+      ),
+    );
+    await tester.pumpAndSettle();
+    final subtitle = currentAppLocalizations.mitmChangeReplacedBy('One');
+    expect(find.text(subtitle), findsOneWidget);
+    module = null;
+    container.invalidate(mitmTakeoverProvider);
+    await tester.pumpAndSettle();
+    expect(find.text(subtitle), findsNothing);
+  });
+
   for (final desktop in [false, true]) {
     testWidgets('TUN takeover changes only the footer (desktop: $desktop)', (
       tester,

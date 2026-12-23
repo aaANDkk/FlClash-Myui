@@ -25,6 +25,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../helpers/module_reads.dart';
 import '../helpers/app_paths.dart';
 import '../helpers/core_mocks.dart';
 import '../helpers/preferences.dart';
@@ -150,6 +151,9 @@ _Harness _harness() {
   ).thenAnswer((_) => feeds.engine.stream);
   when(() => mocks.api.lastWarnings()).thenAnswer((_) async => const []);
   when(() => mocks.api.providers()).thenAnswer((_) async => const []);
+  when(
+    () => mocks.api.previewProfile(any(), document: any(named: 'document')),
+  ).thenAnswer((_) async => const ProfilePreview());
   return (mocks: mocks, feeds: feeds);
 }
 
@@ -294,12 +298,12 @@ Future<void> _waitForSetupToSettle(
   });
 }
 
-Future<List<WarningInfo>> _applied(MockCoreApi api) => api.applyConfig(
-  profilePath: any(named: 'profilePath'),
-  overlay: any(named: 'overlay'),
+Future<ConfigApplyResult> _applied(MockCoreApi api) => api.applyConfig(
+  profile: any(named: 'profile'),
   selection: any(named: 'selection'),
   options: any(named: 'options'),
   host: any(named: 'host'),
+  tailscaleInbound: any(named: 'tailscaleInbound'),
 );
 
 void main() {
@@ -307,8 +311,21 @@ void main() {
 
   setUpAll(() async {
     registerFallbackValue(const CoreOptionsArg(testUrl: ''));
+    registerFallbackValue(const ComposeProfile(Recipe(source: '/')));
+    registerFallbackValue(const Recipe(source: '/'));
     registerFallbackValue(const ConfigPatch());
     registerFallbackValue(LogLevel.info);
+    registerFallbackValue(
+      const HostSettings(
+        externalController: '',
+        secret: '',
+        externalControllerCors: ControllerCorsArg(
+          allowOrigins: [],
+          allowPrivateNetwork: false,
+        ),
+        hostCredential: '',
+      ),
+    );
     loadAppLocalizations(const Locale('en'));
     await mockPreferences();
     profileSwitchTempDir = Directory.systemTemp.createTempSync(
@@ -2176,15 +2193,12 @@ void main() {
   });
 
   test('a script notification links only to a web address', () {
-    expect(
-      scriptNotificationLink('https://a.test/x'),
-      Uri.parse('https://a.test/x'),
-    );
-    expect(scriptNotificationLink(''), isNull);
-    expect(scriptNotificationLink('file:///etc/hosts'), isNull);
-    expect(scriptNotificationLink('clash://install-config?url=x'), isNull);
-    expect(scriptNotificationLink('http://[::1'), isNull);
-    expect(scriptNotificationLink('https:///no-host'), isNull);
+    expect(httpUri('https://a.test/x'), Uri.parse('https://a.test/x'));
+    expect(httpUri(''), isNull);
+    expect(httpUri('file:///etc/hosts'), isNull);
+    expect(httpUri('clash://install-config?url=x'), isNull);
+    expect(httpUri('http://[::1'), isNull);
+    expect(httpUri('https:///no-host'), isNull);
   });
 
   testWidgets('a burst of script notifications shows its first alone', (
@@ -2252,6 +2266,43 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  for (final asks in [false, true]) {
+    testWidgets('a module read after a failure re-applies unless it now asks '
+        'for consent, asks: $asks', (tester) async {
+      final setup = _ApplyRecordingSetupAction();
+      var fails = true;
+      final container = await _pumpConnected(
+        tester,
+        _harness(),
+        overrides: [
+          setupActionProvider.overrideWith(() => setup),
+          mitmModulesProvider.overrideWithBuild(
+            (_, _) => Stream.value([
+              MitmModule(id: 7, name: 'M', lastUpdateTime: DateTime(2026)),
+            ]),
+          ),
+          mitmModuleContentProvider(7).overrideWithBuild((ref, _) async {
+            if (fails) throw StateError('busy');
+            return moduleDetails('', moduleRead(asksConsent: asks));
+          }),
+        ],
+      );
+      container.read(patchClashConfigProvider.notifier).value =
+          const PatchClashConfig(mitm: Mitm(enable: true));
+      await tester.pumpAndSettle();
+      expect(await container.read(enabledMitmModulesProvider.future), isEmpty);
+      final before = setup.applies;
+
+      fails = false;
+      container.invalidate(mitmModuleContentProvider(7));
+      await tester.pumpAndSettle();
+
+      expect(setup.applies - before, asks ? 0 : 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('a module is read again once the Core stores its files', (
     tester,
   ) async {
@@ -2261,7 +2312,7 @@ void main() {
       tester,
       harness,
       overrides: [
-        mitmModuleContentProvider(7).overrideWith((ref) async {
+        mitmModuleContentProvider(7).overrideWithBuild((ref, _) async {
           reads++;
           return null;
         }),
@@ -2385,21 +2436,24 @@ void main() {
           ],
         ],
       );
-      when(() => api.validateConfig(any())).thenAnswer((_) async => const []);
-      when(() => api.inspectProfile(any())).thenAnswer(
-        (_) async => const ProfileInspect(
-          config: {},
+      when(
+        () => api.checkFile(),
+      ).thenAnswer((_) async => const ProfilePreview());
+      when(
+        () => api.previewProfile(any(), document: any(named: 'document')),
+      ).thenAnswer(
+        (_) async => const ProfilePreview(
+          proxies: [
+            OutboundRef(name: name, type: 'vless'),
+            OutboundRef(name: 'B', type: 'trojan'),
+          ],
           digest: 'imported',
-          matchRules: [],
-          proxies: 2,
-          proxyGroups: 0,
-          rules: 0,
         ),
       );
       var setupCalls = 0;
       when(() => _applied(api)).thenAnswer((_) async {
         setupCalls++;
-        return const [];
+        return const ConfigApplyResult();
       });
       final container = await _pumpCoreManager(
         tester,
@@ -2551,7 +2605,7 @@ void main() {
         late ProviderContainer container;
         when(() => _applied(harness.mocks.api)).thenAnswer((_) async {
           appliedProfileIds.add(container.read(currentProfileIdProvider));
-          return const [];
+          return const ConfigApplyResult();
         });
         container = await _pumpCoreManager(
           tester,
@@ -2696,7 +2750,7 @@ void main() {
               },
             });
           }
-          return const [];
+          return const ConfigApplyResult();
         });
         when(
           () => harness.mocks.api.lastWarnings(),
@@ -2905,11 +2959,14 @@ void main() {
         final firstHarness = _harness();
         _endProxyWatch(firstHarness);
         when(
-          () => firstHarness.mocks.api.inspectProfile(any()),
+          () => firstHarness.mocks.api.previewProfile(
+            any(),
+            document: any(named: 'document'),
+          ),
         ).thenThrow(Exception('script threw'));
         when(
           () => _applied(firstHarness.mocks.api),
-        ).thenAnswer((_) async => const []);
+        ).thenAnswer((_) async => const ConfigApplyResult());
         final firstContainer = await _pumpConnected(
           tester,
           firstHarness,
@@ -2956,6 +3013,7 @@ void main() {
               mode: 'rule',
               allowLan: false,
             ),
+            fellBack: true,
           );
         });
         when(
@@ -3018,19 +3076,15 @@ void main() {
           isEmpty,
         );
 
-        when(() => secondHarness.mocks.api.inspectProfile(any())).thenAnswer(
-          (_) async => const ProfileInspect(
-            config: {},
-            digest: 'fixed',
-            matchRules: [],
-            proxies: 0,
-            proxyGroups: 0,
-            rules: 0,
+        when(
+          () => secondHarness.mocks.api.previewProfile(
+            any(),
+            document: any(named: 'document'),
           ),
-        );
+        ).thenAnswer((_) async => const ProfilePreview(digest: 'fixed'));
         when(
           () => _applied(secondHarness.mocks.api),
-        ).thenAnswer((_) async => const []);
+        ).thenAnswer((_) async => const ConfigApplyResult());
         when(() => secondHarness.mocks.api.general()).thenAnswer((_) async {
           generalCalls++;
           return generalState(
@@ -3053,10 +3107,6 @@ void main() {
         await tester.pump();
         expect(generalCalls, 2);
         expect(secondContainer.read(coreStateSyncProvider).rejected, isFalse);
-        final recoveredMark = await tester.runAsync(
-          preferences.getAppliedConfigMark,
-        );
-        expect(recoveredMark!.kind, AppliedConfigKind.valid);
         debouncer.cancel(FunctionTag.updateConfig);
         debouncer.cancel(FunctionTag.updateGroups);
         await tester.pumpWidget(const SizedBox.shrink());

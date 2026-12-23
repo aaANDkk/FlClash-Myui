@@ -71,7 +71,7 @@ void main() {
   testWidgets('holding the scrollbar thumb floats the time hint beside it', (
     tester,
   ) async {
-    await pumpLogsView(tester);
+    await pumpLogsView(tester, size: const Size(390, 844));
     expect(hintFinder(), findsNothing);
 
     final thumb = await revealScrollbarThumb(tester);
@@ -207,7 +207,7 @@ void main() {
   });
 
   testWidgets('the menu sets the Core log level', (tester) async {
-    await pumpLogsView(tester);
+    await pumpLogsView(tester, size: const Size(390, 844));
 
     await tester.tap(find.byTooltip('More'));
     await tester.pumpAndSettle();

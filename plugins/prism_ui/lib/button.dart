@@ -401,23 +401,21 @@ class TonalButtonTheme extends StatelessWidget {
         : context.raisedSurfaceLevel.colorOf(colorScheme);
     final foreground = colorScheme.onSurface;
     final disabledForeground = foreground.withValues(alpha: 0.38);
-    ButtonLayerBuilder? paneOf(bool Function(Set<WidgetState> states) tinted) {
+    ButtonBackground? paneOf(bool Function(Set<WidgetState> states) tinted) {
       if (!paned) {
         return null;
       }
-      final regularGlass = LiquidGlassStyle.regular(colorScheme);
-      final tintedGlass = LiquidGlassStyle.tinted(
-        colorScheme,
-        colorScheme.primary,
-      );
       return LiquidGlass.buttonBackground(
-        (states) => tinted(states) ? tintedGlass : regularGlass,
+        colorScheme,
+        (states) => tinted(states) ? colorScheme.primary : null,
       );
     }
 
-    ButtonLayerBuilder feedback(ButtonLayerBuilder? pane) {
-      return (context, states, child) {
-        final content = pane == null ? child! : pane(context, states, child);
+    ButtonBackground feedback(ButtonBackground? pane) {
+      return ButtonBackground((context, states, child) {
+        final content = pane == null
+            ? child!
+            : pane.builder(context, states, child);
         final mark = _HoverMarkScope.maybeOf(context);
         return mark == null
             ? ElasticHover(child: content)
@@ -426,11 +424,11 @@ class TonalButtonTheme extends StatelessWidget {
                 enabled: !states.contains(WidgetState.disabled),
                 child: content,
               );
-      };
+      }, fill: pane?.fill);
     }
 
     final iconPane = goo
-        ? GooSurface.buttonBackground
+        ? const ButtonBackground(GooSurface.buttonBackground)
         : paneOf((states) => states.contains(WidgetState.selected));
     final filledPane = paneOf(
       (states) => !states.contains(WidgetState.disabled),
@@ -452,7 +450,7 @@ class TonalButtonTheme extends StatelessWidget {
           padding: EdgeInsets.zero,
           iconSize: size.icon,
           tapTargetSize: TapTargetSize.shrinkWrap,
-          backgroundBuilder: feedback(iconPane),
+          backgroundLayer: feedback(iconPane),
           pressLook: PressLook.none,
           ringStandsOff: paned,
         ),
@@ -470,7 +468,7 @@ class TonalButtonTheme extends StatelessWidget {
             horizontal: filledHorizontalPadding,
           ),
           tapTargetSize: TapTargetSize.shrinkWrap,
-          backgroundBuilder: feedback(filledPane),
+          backgroundLayer: feedback(filledPane),
           pressLook: PressLook.none,
           ringStandsOff: !grouped,
         ),

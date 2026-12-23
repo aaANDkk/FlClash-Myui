@@ -2,10 +2,38 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:collection/collection.dart';
+import 'package:fl_clash/common/recipe.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 
 import 'dto.dart';
+
+sealed class ApplyProfile {
+  const ApplyProfile();
+
+  (String, JsonMap) get source;
+}
+
+/// The profile [recipe] makes; one that makes nothing loadable leaves the
+/// built-in default, reported as rejected with why.
+final class ComposeProfile extends ApplyProfile {
+  final Recipe recipe;
+
+  const ComposeProfile(this.recipe);
+
+  @override
+  (String, JsonMap) get source => ('compose', {'compose': recipe.toJson()});
+}
+
+/// The built-in default, for a profile the app could not build.
+final class FallbackProfile extends ApplyProfile {
+  final String reason;
+
+  const FallbackProfile(this.reason);
+
+  @override
+  (String, JsonMap) get source => ('fallback', {'reason': reason});
+}
 
 /// The options `config.apply` and `config.patch` carry to the Core.
 final class CoreOptionsArg {
@@ -245,9 +273,6 @@ abstract interface class CoreApi {
 
   Stream<MeshStatus> watchTailnet();
 
-  /// A peer's address or name, or empty for none.
-  Future<void> setExitNode(String exitNode);
-
   Future<void> logoutTailnet();
 
   /// Asks for a new login link, which arrives through [watchTailnet].
@@ -259,15 +284,13 @@ abstract interface class CoreApi {
 
   Future<void> stopEngine();
 
-  /// A null [profilePath] applies the config.yaml already in the home directory.
-  /// A null [host] keeps the host settings in force; [hostSettingsOf] makes one.
   /// With [generation], the apply is for that connection only.
-  Future<List<WarningInfo>> applyConfig({
-    String? profilePath,
-    JsonMap? overlay,
-    Map<String, String> selection = const {},
+  Future<ConfigApplyResult> applyConfig({
+    required ApplyProfile profile,
+    required Map<String, String> selection,
     required CoreOptionsArg options,
-    JsonMap? host,
+    required HostSettings host,
+    required JsonMap tailscaleInbound,
     int? generation,
   });
 
@@ -277,25 +300,13 @@ abstract interface class CoreApi {
 
   Future<GeneralStateDto> general();
 
-  Future<List<IssueInfo>> validateConfig(String profilePath);
-
   Future<TextOutput> decryptConfig(
     String profilePath,
     String key, {
     String? outputFile,
   });
 
-  Future<ConfigReadOutput> readConfig(String profilePath, {String? outputFile});
-
-  Future<ProfileInspect> inspectProfile(String profilePath);
-
-  Future<ProfileOutbounds> profileOutbounds(String profilePath);
-
-  Future<TextOutput> buildProfile(
-    String profilePath,
-    JsonMap overlay, {
-    String? outputFile,
-  });
+  Future<ProfilePreview> previewProfile(Recipe recipe, {bool document = false});
 
   Future<void> clearEffect(int profileId);
 
@@ -392,6 +403,7 @@ abstract interface class CoreApi {
   Future<OutboundIp> outboundIp(
     String proxy,
     List<String> urls, {
+    String? reuse,
     required int timeout,
     Duration? guard,
   });

@@ -6,7 +6,7 @@ for. The dashboard set this direction; every other screen follows it, and compon
 
 ## Levels
 
-`SurfaceLevel` in `prism_ui/lib/surface.dart` names four depths. Each surface takes the level one deeper than the one
+`SurfaceLevel` in `plugins/prism_ui/lib/surface.dart` names four depths. Each surface takes the level one deeper than the one
 it sits on, which `SurfaceScope` passes down the tree.
 
 | Level   | Light                     | Dark                      | Holds                                                   |
@@ -26,8 +26,8 @@ nothing nests below it, so a design that needs a fifth level needs fewer contain
 
 - A widget never picks its level at the call site. `Card` and the other shared surfaces read
   `context.raisedSurfaceLevel` and wrap their child in `SurfaceScope`, so the same row is white on a page and gray
-  inside a card. A branch on `isInBottomSheet` or on where a widget is placed to choose its fill is the bug this
-  replaces.
+  inside a card. Branching on where a widget is placed, in a bottom sheet or anywhere else, to choose its fill is the
+  bug this replaces.
 - Sheets are `page` level, like a page, so a section looks the same in a sheet and in a page. In dark mode a sheet
   presents a level up, as iOS presents a sheet on its elevated backgrounds: `ThemeData.elevated` moves every level
   up one, so the sheet's page takes the tone of the cards it covers, its cards the tone of a block, and its blocks
@@ -50,7 +50,7 @@ nothing nests below it, so a design that needs a fifth level needs fewer contain
 
 ## The Seeded Scheme
 
-`seededColorScheme` in `prism_ui/lib/color.dart` builds every app scheme: Material's scheme for the seed and the
+`seededColorScheme` in `plugins/prism_ui/lib/color.dart` builds every app scheme: Material's scheme for the seed and the
 `ColorStyle` picked in the theme settings, with four groups of roles replaced. Everything else stays Material,
 including `toPureBlack` applied after it.
 
@@ -65,29 +65,26 @@ tertiary, which the app barely shows, so most of them looked alike once surfaces
 | `monochrome` | monochrome       | black or white    | gray                            |
 
 
-- **Surfaces stay near gray.** Each `surface*` role keeps Material's tone but its chroma is capped at 3, the light
-  `surface` and `surfaceBright` at 1.5, and `outlineVariant` at 4. Material tints neutrals by the seed (content
-  divides the seed's chroma by 8), so a yellow, green, or rose seed tinted the whole page. `tinted` is that wash
-  chosen on purpose and made even: every surface takes the seed's hue at a sixth of its chroma, capped at 10, so a
-  gray seed stays gray and any vivid one tints about as much.
-- **`primaryContainer` comes from the primary palette.** It is primary's hue at tone 90 in light and 30 in dark,
-  with `onPrimaryContainer` at 30 and 90, and the pair's chroma is capped at 48. Content and fidelity otherwise put it
-  at the seed's own tone: a yellow seed filled it with pure yellow, a red seed with something that read as an error,
-  and dark mode with a light block under light text. The cap matters for light, chromatic hues: yellow at tone 90 is
-  still close to full strength.
+- **Surfaces stay near gray.** Each `surface*` role keeps Material's tone with its chroma capped near zero. Material
+  tints neutrals by the seed, so a yellow, green, or rose seed tinted the whole page. `tinted` is that wash chosen on
+  purpose and made even: every surface takes the seed's hue at a fixed share of its chroma, capped, so a gray seed
+  stays gray and any vivid one tints about as much.
+- **`primaryContainer` comes from the primary palette**, at a light tone in light and a dark one in dark, its chroma
+  capped. Content and fidelity otherwise put it at the seed's own tone: a yellow seed filled it with pure yellow, a red
+  seed with something that read as an error, and dark mode with a light block under light text. The cap matters for
+  light, chromatic hues: yellow at tone 90 is still close to full strength.
 - **`vivid` and `tinted` keep the seed as `primary`**, as an Apple accent color does: the color picked in the theme
-  settings is the color of every check, switch, and filled button. Light holds the seed's tone between 35 and 60, so
-  white text on it keeps about 3:1 and a near-black seed still reads as a color; dark lifts it 3 tones, as iOS lifts
-  its system colors, within 50 to 75, and puts dark text on it above 60. Material sets primary at tone 40 and 80 for
-  any seed, which turned iOS blue into navy in light and a pastel in dark. `soft` and `monochrome` keep Material's
+  settings is the color of every check, switch, and filled button. Light clamps the seed's tone so white text on it
+  keeps about 3:1 and a near-black seed still reads as a color; dark lifts it a little, as iOS lifts its system
+  colors. Material sets primary at tone 40 and 80 for any seed, which turned iOS blue into navy in light and a pastel
+  in dark. `soft` and `monochrome` keep Material's
   primary, since moving away from the seed is what they are for.
-- **Dark spreads its levels and lifts its titles.** `surfaceContainer`, `surfaceContainerHigh`, and
-  `surfaceContainerHighest` sit at tones 15, 21, and 27, not Material's 12, 17, and 22, for the steps under Levels.
-  `onSurface` sits at 97, not 90, which left a dark title about an eighth weaker than a light one; iOS 27 gives `label`
-  the same contrast in both modes. Dark `onSurfaceVariant`, `outline`, and the accent already fall off from light about
+- **Dark spreads its levels and lifts its titles.** The dark containers sit further apart than Material's, for the
+  steps under Levels, and `onSurface` sits above Material's 90, which left a dark title about an eighth weaker than a
+  light one; iOS 27 gives `label` the same contrast in both modes. Dark `onSurfaceVariant`, `outline`, and the accent already fall off from light about
   as iOS 27's `secondaryLabel`, `tertiaryLabel`, and `systemBlue` do. Weigh text across the modes with APCA: WCAG's
   ratio overrates light text on a dark surface and points the other way. Dark Liquid Glass keeps the tint it was
-  fitted to iOS 27 with, Material's old `surfaceContainerHighest`, seven tones over the card (`_darkGlassTint`).
+  fitted to iOS 27 with, Material's old `surfaceContainerHighest` (`_darkGlassTint`).
 
 ## State
 
@@ -96,7 +93,7 @@ Color marks the one item that differs, never the structure around it.
 - **Selected**, one of several rows, cards, or tiles: the item keeps its level's fill and a primary mark says which,
   as iOS checks the option picked from a list. A row in a grouped run takes `SelectionCheck` at its edge; a card that
   stands on its own, a profile or a proxy, and a tile take the filled `SelectionBadge`, which holds its own beside a
-  40 dp icon well where the bare check read as small and thin (`prism_ui/lib/selection_mark.dart`). `Card.isSelected` only reports the state to
+  40 dp icon well where the bare check read as small and thin (`plugins/prism_ui/lib/selection_mark.dart`). `Card.isSelected` only reports the state to
   accessibility. Fills were tried and rejected: a wash of primary landed on a gray that did not read as a choice, and
   `primaryContainer` read as a warning under rose seeds in light and as a heavy slab in dark, muddied the translucent
   marks on it, and cut a grouped run in two.
@@ -111,22 +108,20 @@ Color marks the one item that differs, never the structure around it.
 - **Error** on a row or card: `errorContainer` with `onErrorContainer`, no border.
 - **Status** values (delay, availability, success, warning): the color goes on text, a glyph, or a small chip, never
   on a whole card. `success` and `warning` come from fixed green and orange palettes that ignore the seed, like
-  Material's `error`; harmonizing pulled orange toward red under rose seeds until warning and error matched. Text takes
-  tone 40 in light and 80 in dark. A delay under 600 ms is success, above it warning, a failure error:
-  `ColorScheme.delayColor`.
+  Material's `error`; harmonizing pulled orange toward red under rose seeds until warning and error matched.
+  `ColorScheme.delayColor` maps a delay onto them.
 - **Solid status marks**, a dashboard chip, the bar's live status button, a badge, an action button, a filled disc in
   a status card's hero: `successFill`, `warningFill`, or `errorFill` with its `on` role, and `primary` with `onPrimary`
   where the mark states no status. A status fill is built as its style builds primary (`StatusFills`, carried by the
-  scheme), so a status button is as strong as the filled button beside it. `vivid` and `tinted` put iOS 27's
-  systemGreen, systemOrange and systemRed through the rule that keeps primary from its seed, in white content up to
-  tone 60 and dark content above; `soft` and `monochrome` take the status palettes at Material's primary tones, 40 in
-  light and 80 in dark, which are the text tones. A container was tried on these and read as gray beside a vivid
+  scheme), so a status button is as strong as the filled button beside it: `vivid` and `tinted` put iOS 27's
+  green, orange and red through the rule that keeps primary from its seed, and `soft` and `monochrome` take the status
+  palettes at Material's primary tones. A container was tried on these and read as gray beside a vivid
   primary: at tone 90 red, orange and blue hold a chroma of 13 to 20 whatever the palette. The text tones under a
   vivid primary gave a forest green and a brown in light and pastels in dark, and the vivid fills under `soft` made a
   status chip louder than the primary button beside it.
 - **Status washes**, the tint behind a status card's hero, a banner, a record label: `successContainer`,
-  `warningContainer`, or `errorContainer` (90/30) with the `on` role (30/90). The first two cap their chroma at 16,
-  near `errorContainer`: green otherwise keeps about 60 at tone 90 and fills the wash with a vivid slab.
+  `warningContainer`, or `errorContainer` with the `on` role. The first two cap their chroma near
+  `errorContainer`'s: green otherwise keeps about 60 at tone 90 and fills the wash with a vivid slab.
   A thin line drawn on a wash takes the text tone, `success` or `error`: a vivid fill stays near 3:1 on its own wash,
   enough for a disc and too little for a 2 dp line.
 - **Root access** on the dashboard's status card: a soft ring of hues around the card while su is granted
@@ -151,21 +146,17 @@ Color marks the one item that differs, never the structure around it.
   section would be uniform, assign the closest alternative group to one glyph. Vary that choice between sections
   on the same page. Never pick by row index. Lists repeating one kind of data (devices, nodes, rules) keep the
   same glyph color throughout.
-  `ColorScheme.glyphFills` provides each plate and its ink independently of status colors. Connections and routing
-  take primary. Data and resources rotate the seed hue by +108°, settings and interaction by −60°. A rotation
-  landing within 35° of the error hue continues in its direction to 45° past it. Both use primary's tone and
-  chroma (bounded to 32–100, subject to gamut). System and security keep the seed hue at a quarter of that
-  chroma, capped at 12. Below primary chroma 24, a 14-tone step separates the two near-neutrals.
-  Monochrome keeps one hue at chroma 6 and distinguishes the groups by tone (12/29/45/58 in light,
-  95/82/69/56 in dark, shifted together by up to two tones with the seed).
+  `ColorScheme.glyphFills` provides each plate and its ink independently of status colors, and keeps every group's
+  hue clear of the error hue.
 - `primaryContainer`, `secondaryContainer`, and `tertiaryContainer` are neither surface nor selection fills. Keep
   them out of cards, rows, marks, and navigation indicators. The code editor's completion popup is the one exception:
   it fills the highlighted suggestion with `primaryContainer` (`lib/features/editor/completion_popup.dart`).
 
 ## Borders That Stay
 
-- **Focus**: a 2 dp primary stroke while a surface has keyboard or remote focus. TV navigation depends on it, and a
-  fill change alone is too faint to follow from a couch. A card, a grouped row above all, rings only focus a key moved
+- **Focus**: a 2 dp primary stroke while a surface has keyboard or remote focus, `onSurface` on a primary-filled button
+  (the start button, a `FilledButton`, a selected toggle), where a primary ring reads as the button grown. TV navigation depends on it, and a fill change alone is too
+  faint to follow from a couch. A card, a grouped row above all, rings only focus a key moved
   there (`FocusMovedByKey`), or any focus while a remote drives the app: a tap or a click puts focus where the reader
   is already looking, a field's caret already marks it, and the ring then read as a selection box around the row.
 - **Inputs**: a form's field is a bare `FormRowTextField` at the end of a grouped `FormRow` whose title labels it, as
@@ -188,15 +179,13 @@ Color marks the one item that differs, never the structure around it.
 - **Window chrome**: the desktop sidebar's inner edge and the title bar's bottom edge draw a divider where they meet
   the content. The chrome fill alone left the edge to a four-tone step, which read as a smudge rather than a boundary.
 
-Nothing else draws an outline. Rows in a grouped run are separated by the hairline from `prism_ui/lib/list_row_separator.dart`, which divides
-one surface and does not outline it. Record lists, requests, connections, logs, and DNS queries, are not grouped: they
-run to thousands of tall rows, and one card that long reads as a slab rather than a group. A stacked row of three or
-four lines is already its own block, so each is a card of its own, `RecordListItem`: the raised fill at `xl`, 16 dp
-from the edges and 8 dp from the next, as the profile cards sit. Every card takes the same fill, so the warning and
-error tints on a label still stand out, where a fill on every other row competed with them; rows on the page split by
-a full-width divider were the one structural line left on screens otherwise drawn with fills. Laid out as a table,
-where a row is one line read across many columns, they drop the gap and give every other row the raised fill, inset
-and rounded like the column header, so the eye keeps its row; the dashboard's table does the same.
+Nothing else draws an outline. Rows in a grouped run are separated by the hairline from `plugins/prism_ui/lib/list_row_separator.dart`, which divides
+one surface and does not outline it. Record lists are grouped runs too: requests, connections and DNS queries one run
+per minute under that minute's header, logs outside a table one run of two-line rows. Every row in a run takes the
+same fill, so the warning and error tints on a label still stand out, where a fill on every other row competed with
+them. Laid out as a table, where a row is one line read across many columns, they drop the run and give every other
+row the raised fill, inset and rounded like the column header, so the eye keeps its row; the dashboard's table does
+the same.
 
 A detail page copies on a tap only the values one pastes elsewhere: a host, address, port, process path, domain or
 answer. Times, durations, traffic, sizes, types and states are not copyable. `DetailRow.text` is not copyable unless it
@@ -209,40 +198,18 @@ twice as much on the dark page as on the light one and carried the seed's tint.
 ## Press
 
 Cards, rows and the surfaces that act like them (dashboard cards and blocks, record rows, chips, swatches, segments)
-answer a press with ink under every pointer; buttons keep the tint iOS 27 gives a UIButton, measured in the
-simulator. Nothing scales.
+answer a press with ink under every pointer, as Material 3's `InkWell` does, with the sparkle on Android only;
+buttons keep the tint iOS 27 gives a UIButton (List/grid cell and UIButton press in `ios-measurements.md`). Nothing
+scales.
 
-- **Ink**: the `PressLook.ink` of `PressSurface`, drawn and timed as Material 3's `InkWell` . A state layer of the content color at 10% fades in over 200 ms and stays while held: from
-  pointer down under a mouse, which drags no scroll view, and under a touch once the tap recognizer reports it, at
-  `kPressTimeout` or on release. Release, a scroll, or another recognizer taking the pointer fades it out over 200 ms;
-  the activate key flashes it. On Android the press also sends a 617 ms sparkle from where it landed toward the
-  center with `InkSparkle`'s shader (`shaders/ink_sparkle.frag`, run by `PressSparkles` in
-  `prism_ui/lib/press_sparkle.dart`), from the center for a key, so a quick tap still answers; other
-  platforms show the state layer alone, as Material's desktop highlight does. The content color is `onSurface` on a
-  neutral card or row, `onPrimary` on a card that fills its selection (`PressSurface.inkColor`), the foreground where
-  one is set. The sparkle waits for the shader to load and is skipped under reduced motion.
-- **Tint**: a button, filled, text or icon, fades to 75% in light and mixes in 20% white in dark, so a held button
-  brightens there. Outside a scroll view it shows on pointer down; inside one that can scroll it waits 150 ms, as
-  UIScrollView holds a touch before handing it to the button, so a quick tap acts without lighting it, and a drag that
-  starts a scroll clears it at once. Release fades it over 250 ms on `Curves.easeInOut`; the activate key shows it and
-  fades it the same way. A button under `ElasticPress` (bar buttons, `ElasticButton`) and a selected segment take
-  `PressLook.none`, showing neither, and leave the press to the swell.
+- A button under `ElasticPress` (bar buttons, `ElasticButton`) and a selected segment take `PressLook.none`, showing
+  neither, and leave the press to the swell.
 - **Hover**: iPadOS 27 leaves list cells, grid cells, and filled and gray buttons unchanged under a pointer, but a
-  desktop pointer expects an answer, so a `PressSurface` lays `onSurface` at 4% over its fill, as faint as the
-  sidebar's, while a pointer rests on it, besides turning the cursor to a hand. A button whose style resolves its own
-  hover overlay (the alert's) shows only that, and a surface with `PressLook.none` leaves the hover to its owner: bar
-  button groups keep their pointer capsule, a lone bar button its lift, and the window's caption buttons shade as the
-  system's do.
-- A control inside a card, a switch, an icon button, a delay label, takes its own press and leaves the card unlit:
-  `CardSurface` (`prism_ui/lib/card_surface.dart`) skips a press whose hit lands on anything with a semantic tap.
-
-`PressSurface` (`prism_ui/lib/press_surface.dart`) owns the press, the ink, the focus ring, and the fill's
-transitions, drawn by `CardSurface`, one render object that lays out, paints, and hit-tests the surface. `Card` is a
-`PressSurface` with the card's fill and content styles; a row that is not a card, such as a record or a bare `ListItem`, takes a
-`PressSurface` of its own, transparent where the row has no fill. `IconButton` (`prism_ui/lib/common_button.dart`)
-is a `PressSurface` laid out and colored as a Material 3 icon button, styled by `ButtonStyle` and
-`ButtonTheme`. Rows lay out with `ListRow` (`prism_ui/lib/list_row.dart`),
-the geometry of a Material 3 list tile without its ink, so nothing in a list needs a `Material` ancestor.
+  desktop pointer expects an answer, so a `PressSurface` lays a faint `onSurface` over its fill while a pointer rests
+  on it. A button whose style resolves its own hover overlay (the alert's) shows only that, and a surface with
+  `PressLook.none` leaves the hover to its owner.
+- A control inside a card, a switch, an icon button, a delay label, takes its own press and leaves the card unlit.
+- Nothing in a list needs a `Material` ancestor: rows lay out with `ListRow` and press through `PressSurface`.
 
 ## Navigation
 
@@ -255,21 +222,12 @@ the geometry of a Material 3 list tile without its ink, so nothing in a list nee
 - The mobile dock and the docked navigation bar are floats; their indicator is a neutral platter one level above
   them, and the selected destination's content takes primary, as iOS's tab bar marks its selection.
 - With Liquid Glass on (Theme settings), the dock, the buttons of a page's bar, a docked search, popup
-  menus, and alerts are glass from `prism_ui/lib/liquid_glass.dart` instead of a fill, and the dock's platter takes the
+  menus, and alerts are glass from `plugins/prism_ui/lib/liquid_glass.dart` instead of a fill, and the dock's platter takes the
   secondary hue and chroma at tone 90, or at tone 4 in dark, which sinks it below the bar as iOS 27 does. A
   `SegmentedControl`'s thumb is glass only while it is lifted.
 - The proxies page's group tabs are compact choice chips, the current group in the chosen segment's solid `primary`.
   Once they overflow, a tonal button at their end opens every group as a popup menu, the current one checked and
   scrolled into view. A profile can carry dozens of groups, so the menu stops at seven rows and half of the next.
-
-## Where It Lives
-
-- `prism_ui/lib/surface.dart`: `SurfaceLevel`, `SurfaceScope`, `context.surfaceLevel`, `context.raisedSurfaceLevel`,
-  and `ColorScheme.chromeSurface`.
-- `prism_ui/lib/color.dart`: `seededColorScheme`, the status palettes and the solid status fills;
-  `lib/ui/delay_color.dart` maps a delay onto the palettes.
-- `lib/views/dashboard/style.dart`: `DashboardColors` maps `page`, `card`, `tone`, and `tone2` onto the levels and
-  adds the dashboard's switch, series, and status colors.
 
 ## Checking A Change
 

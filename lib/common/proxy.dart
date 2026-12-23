@@ -1,13 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fl_clash/common/app_localizations.dart';
 import 'package:fl_clash/common/constant.dart';
+import 'package:fl_clash/common/dialog.dart';
 import 'package:fl_clash/common/print.dart';
 import 'package:fl_clash/common/system.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart' show ProxyState;
+import 'package:fl_clash/ui/ui.dart' show BannerLevel;
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:rust_api/rust_api.dart' as rust_api;
+import 'package:native/native.dart' as native;
 
 class SystemProxyFailure {
   final String reason;
@@ -31,7 +34,7 @@ abstract interface class SystemProxy {
 class _NativeSystemProxy implements SystemProxy {
   const _NativeSystemProxy();
 
-  static const _failed = SystemProxyFailure('rust_api could not apply it');
+  static const _failed = SystemProxyFailure('native could not apply it');
 
   @override
   Future<SystemProxyFailure?> start(
@@ -39,7 +42,7 @@ class _NativeSystemProxy implements SystemProxy {
     List<String> bypassDomain,
     String? pacScript,
   ) async {
-    final applied = await rust_api.startSystemProxy(
+    final applied = await native.startSystemProxy(
       port: port,
       bypassDomain: bypassDomain,
       pacScript: pacScript,
@@ -49,7 +52,7 @@ class _NativeSystemProxy implements SystemProxy {
 
   @override
   Future<SystemProxyFailure?> stop() async {
-    return await rust_api.stopSystemProxy() ? null : _failed;
+    return await native.stopSystemProxy() ? null : _failed;
   }
 }
 
@@ -62,7 +65,7 @@ class _LinuxSystemProxy implements SystemProxy {
     List<String> bypassDomain,
     String? pacScript,
   ) async {
-    final commands = await rust_api.planStartSystemProxy(
+    final commands = await native.planStartSystemProxy(
       port: port,
       bypassDomain: bypassDomain,
       pacScript: pacScript,
@@ -73,7 +76,7 @@ class _LinuxSystemProxy implements SystemProxy {
   @override
   Future<SystemProxyFailure?> stop() async {
     return runEveryProxyCommand(
-      await rust_api.planStopSystemProxy(),
+      await native.planStopSystemProxy(),
       runProxyProcess,
     );
   }
@@ -95,7 +98,7 @@ Future<ProcessResult> runProxyProcess(String executable, List<String> args) {
 /// an empty one, configured nothing, so it fails too.
 @visibleForTesting
 Future<SystemProxyFailure?> runProxyCommands(
-  List<rust_api.ProxyCommand>? commands,
+  List<native.ProxyCommand>? commands,
   ProcessRunner run,
 ) async {
   if (commands == null || commands.isEmpty) {
@@ -113,7 +116,7 @@ Future<SystemProxyFailure?> runProxyCommands(
 /// A stop's commands each turn off a setting of their own, so all of them run.
 @visibleForTesting
 Future<SystemProxyFailure?> runEveryProxyCommand(
-  List<rust_api.ProxyCommand>? commands,
+  List<native.ProxyCommand>? commands,
   ProcessRunner run,
 ) async {
   if (commands == null || commands.isEmpty) {
@@ -130,7 +133,7 @@ Future<SystemProxyFailure?> runEveryProxyCommand(
 }
 
 Future<SystemProxyFailure?> _runProxyCommand(
-  rust_api.ProxyCommand command,
+  native.ProxyCommand command,
   ProcessRunner run,
 ) async {
   final line = [command.program, ...command.args].join(' ');
@@ -148,7 +151,7 @@ Future<SystemProxyFailure?> _runProxyCommand(
   }
 }
 
-final systemProxyQueue = system.isDesktop && !safeModeBuild
+final systemProxyQueue = system.isDesktop && !developerBuild
     ? SystemProxyQueue(
         Platform.isLinux
             ? const _LinuxSystemProxy()
@@ -181,6 +184,7 @@ class SystemProxyQueue {
           state.pacScript,
         );
         if (failure != null) {
+          // Failure affects only this attempt and leaves the saved option and switch unchanged.
           _logFailure(failure);
         }
       } else {
@@ -210,6 +214,10 @@ class SystemProxyQueue {
     commonPrint.log(
       'update system proxy failed: $failure',
       logLevel: LogLevel.warning,
+    );
+    dialogs.showBanner(
+      currentAppLocalizations.systemProxyFailed(failure.reason),
+      level: BannerLevel.error,
     );
   }
 

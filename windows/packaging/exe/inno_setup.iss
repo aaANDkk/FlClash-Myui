@@ -109,7 +109,7 @@ begin
   Result := ['clash', 'clashmeta', 'flclash'];
 end;
 
-// Formats match run_value and url_command in plugins/rust_api; the app rewrites
+// Formats match run_value and url_command in plugins/native; the app rewrites
 // both on its next start, this covers a reboot before that.
 procedure RepointUserRegistrations;
 var
@@ -215,6 +215,8 @@ english.RemoveUserData=Also delete your profiles and settings?
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+[InstallDelete]
+Type: files; Name: "{app}\\rust_api.dll"
 [Files]
 Source: "{{SOURCE_DIR}}\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files

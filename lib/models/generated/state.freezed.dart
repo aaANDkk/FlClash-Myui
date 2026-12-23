@@ -552,7 +552,7 @@ as int?,
 /// @nodoc
 mixin _$TrayState {
 
- Mode get mode; int get port; bool get autoLaunch; bool get systemProxy; bool get tunEnable; bool get isStart; bool get suspended; List<Group> get groups; Map<String, String> get selectedNames; bool get showTrayTitle; bool get monochromeTrayIcon; bool get safeMode; Map<HotAction, HotKeyAction> get hotKeys;
+ Mode get mode; int get port; bool get autoLaunch; bool get systemProxy; bool get tunEnable; bool get tunActive; bool get isStart; bool get suspended; List<Group> get groups; Map<String, String> get selectedNames; bool get showTrayTitle; bool get monochromeTrayIcon; bool get developerBuild; Map<HotAction, HotKeyAction> get hotKeys;
 /// Create a copy of TrayState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -564,20 +564,20 @@ $TrayStateCopyWith<TrayState> get copyWith => _$TrayStateCopyWithImpl<TrayState>
 @override
 bool operator ==(Object other) {
   final _this = this as TrayState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TrayState&&(identical(other.mode, _this.mode) || other.mode == _this.mode)&&(identical(other.port, _this.port) || other.port == _this.port)&&(identical(other.autoLaunch, _this.autoLaunch) || other.autoLaunch == _this.autoLaunch)&&(identical(other.systemProxy, _this.systemProxy) || other.systemProxy == _this.systemProxy)&&(identical(other.tunEnable, _this.tunEnable) || other.tunEnable == _this.tunEnable)&&(identical(other.isStart, _this.isStart) || other.isStart == _this.isStart)&&(identical(other.suspended, _this.suspended) || other.suspended == _this.suspended)&&const DeepCollectionEquality().equals(other.groups, _this.groups)&&const DeepCollectionEquality().equals(other.selectedNames, _this.selectedNames)&&(identical(other.showTrayTitle, _this.showTrayTitle) || other.showTrayTitle == _this.showTrayTitle)&&(identical(other.monochromeTrayIcon, _this.monochromeTrayIcon) || other.monochromeTrayIcon == _this.monochromeTrayIcon)&&(identical(other.safeMode, _this.safeMode) || other.safeMode == _this.safeMode)&&const DeepCollectionEquality().equals(other.hotKeys, _this.hotKeys));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is TrayState&&(identical(other.mode, _this.mode) || other.mode == _this.mode)&&(identical(other.port, _this.port) || other.port == _this.port)&&(identical(other.autoLaunch, _this.autoLaunch) || other.autoLaunch == _this.autoLaunch)&&(identical(other.systemProxy, _this.systemProxy) || other.systemProxy == _this.systemProxy)&&(identical(other.tunEnable, _this.tunEnable) || other.tunEnable == _this.tunEnable)&&(identical(other.tunActive, _this.tunActive) || other.tunActive == _this.tunActive)&&(identical(other.isStart, _this.isStart) || other.isStart == _this.isStart)&&(identical(other.suspended, _this.suspended) || other.suspended == _this.suspended)&&const DeepCollectionEquality().equals(other.groups, _this.groups)&&const DeepCollectionEquality().equals(other.selectedNames, _this.selectedNames)&&(identical(other.showTrayTitle, _this.showTrayTitle) || other.showTrayTitle == _this.showTrayTitle)&&(identical(other.monochromeTrayIcon, _this.monochromeTrayIcon) || other.monochromeTrayIcon == _this.monochromeTrayIcon)&&(identical(other.developerBuild, _this.developerBuild) || other.developerBuild == _this.developerBuild)&&const DeepCollectionEquality().equals(other.hotKeys, _this.hotKeys));
 }
 
 
 @override
 int get hashCode {
   final _this = this as TrayState;
-  return Object.hash(runtimeType,_this.mode,_this.port,_this.autoLaunch,_this.systemProxy,_this.tunEnable,_this.isStart,_this.suspended,const DeepCollectionEquality().hash(_this.groups),const DeepCollectionEquality().hash(_this.selectedNames),_this.showTrayTitle,_this.monochromeTrayIcon,_this.safeMode,const DeepCollectionEquality().hash(_this.hotKeys));
+  return Object.hash(runtimeType,_this.mode,_this.port,_this.autoLaunch,_this.systemProxy,_this.tunEnable,_this.tunActive,_this.isStart,_this.suspended,const DeepCollectionEquality().hash(_this.groups),const DeepCollectionEquality().hash(_this.selectedNames),_this.showTrayTitle,_this.monochromeTrayIcon,_this.developerBuild,const DeepCollectionEquality().hash(_this.hotKeys));
 }
 
 @override
 String toString() {
   final _this = this as TrayState;
-  return 'TrayState(mode: ${_this.mode}, port: ${_this.port}, autoLaunch: ${_this.autoLaunch}, systemProxy: ${_this.systemProxy}, tunEnable: ${_this.tunEnable}, isStart: ${_this.isStart}, suspended: ${_this.suspended}, groups: ${_this.groups}, selectedNames: ${_this.selectedNames}, showTrayTitle: ${_this.showTrayTitle}, monochromeTrayIcon: ${_this.monochromeTrayIcon}, safeMode: ${_this.safeMode}, hotKeys: ${_this.hotKeys})';
+  return 'TrayState(mode: ${_this.mode}, port: ${_this.port}, autoLaunch: ${_this.autoLaunch}, systemProxy: ${_this.systemProxy}, tunEnable: ${_this.tunEnable}, tunActive: ${_this.tunActive}, isStart: ${_this.isStart}, suspended: ${_this.suspended}, groups: ${_this.groups}, selectedNames: ${_this.selectedNames}, showTrayTitle: ${_this.showTrayTitle}, monochromeTrayIcon: ${_this.monochromeTrayIcon}, developerBuild: ${_this.developerBuild}, hotKeys: ${_this.hotKeys})';
 }
 
 
@@ -588,7 +588,7 @@ abstract mixin class $TrayStateCopyWith<$Res>  {
   factory $TrayStateCopyWith(TrayState value, $Res Function(TrayState) _then) = _$TrayStateCopyWithImpl;
 @useResult
 $Res call({
- Mode mode, int port, bool autoLaunch, bool systemProxy, bool tunEnable, bool isStart, bool suspended, List<Group> groups, Map<String, String> selectedNames, bool showTrayTitle, bool monochromeTrayIcon, bool safeMode, Map<HotAction, HotKeyAction> hotKeys
+ Mode mode, int port, bool autoLaunch, bool systemProxy, bool tunEnable, bool tunActive, bool isStart, bool suspended, List<Group> groups, Map<String, String> selectedNames, bool showTrayTitle, bool monochromeTrayIcon, bool developerBuild, Map<HotAction, HotKeyAction> hotKeys
 });
 
 
@@ -605,20 +605,21 @@ class _$TrayStateCopyWithImpl<$Res>
 
 /// Create a copy of TrayState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? mode = null,Object? port = null,Object? autoLaunch = null,Object? systemProxy = null,Object? tunEnable = null,Object? isStart = null,Object? suspended = null,Object? groups = null,Object? selectedNames = null,Object? showTrayTitle = null,Object? monochromeTrayIcon = null,Object? safeMode = null,Object? hotKeys = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? mode = null,Object? port = null,Object? autoLaunch = null,Object? systemProxy = null,Object? tunEnable = null,Object? tunActive = null,Object? isStart = null,Object? suspended = null,Object? groups = null,Object? selectedNames = null,Object? showTrayTitle = null,Object? monochromeTrayIcon = null,Object? developerBuild = null,Object? hotKeys = null,}) {
   return _then(TrayState(
 mode: null == mode ? _self.mode : mode // ignore: cast_nullable_to_non_nullable
 as Mode,port: null == port ? _self.port : port // ignore: cast_nullable_to_non_nullable
 as int,autoLaunch: null == autoLaunch ? _self.autoLaunch : autoLaunch // ignore: cast_nullable_to_non_nullable
 as bool,systemProxy: null == systemProxy ? _self.systemProxy : systemProxy // ignore: cast_nullable_to_non_nullable
 as bool,tunEnable: null == tunEnable ? _self.tunEnable : tunEnable // ignore: cast_nullable_to_non_nullable
+as bool,tunActive: null == tunActive ? _self.tunActive : tunActive // ignore: cast_nullable_to_non_nullable
 as bool,isStart: null == isStart ? _self.isStart : isStart // ignore: cast_nullable_to_non_nullable
 as bool,suspended: null == suspended ? _self.suspended : suspended // ignore: cast_nullable_to_non_nullable
 as bool,groups: null == groups ? _self.groups : groups // ignore: cast_nullable_to_non_nullable
 as List<Group>,selectedNames: null == selectedNames ? _self.selectedNames : selectedNames // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,showTrayTitle: null == showTrayTitle ? _self.showTrayTitle : showTrayTitle // ignore: cast_nullable_to_non_nullable
 as bool,monochromeTrayIcon: null == monochromeTrayIcon ? _self.monochromeTrayIcon : monochromeTrayIcon // ignore: cast_nullable_to_non_nullable
-as bool,safeMode: null == safeMode ? _self.safeMode : safeMode // ignore: cast_nullable_to_non_nullable
+as bool,developerBuild: null == developerBuild ? _self.developerBuild : developerBuild // ignore: cast_nullable_to_non_nullable
 as bool,hotKeys: null == hotKeys ? _self.hotKeys : hotKeys // ignore: cast_nullable_to_non_nullable
 as Map<HotAction, HotKeyAction>,
   ));
@@ -705,10 +706,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Mode mode,  int port,  bool autoLaunch,  bool systemProxy,  bool tunEnable,  bool isStart,  bool suspended,  List<Group> groups,  Map<String, String> selectedNames,  bool showTrayTitle,  bool monochromeTrayIcon,  bool safeMode,  Map<HotAction, HotKeyAction> hotKeys)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( Mode mode,  int port,  bool autoLaunch,  bool systemProxy,  bool tunEnable,  bool tunActive,  bool isStart,  bool suspended,  List<Group> groups,  Map<String, String> selectedNames,  bool showTrayTitle,  bool monochromeTrayIcon,  bool developerBuild,  Map<HotAction, HotKeyAction> hotKeys)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _TrayState() when $default != null:
-return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.tunEnable,_that.isStart,_that.suspended,_that.groups,_that.selectedNames,_that.showTrayTitle,_that.monochromeTrayIcon,_that.safeMode,_that.hotKeys);case _:
+return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.tunEnable,_that.tunActive,_that.isStart,_that.suspended,_that.groups,_that.selectedNames,_that.showTrayTitle,_that.monochromeTrayIcon,_that.developerBuild,_that.hotKeys);case _:
   return orElse();
 
 }
@@ -726,10 +727,10 @@ return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Mode mode,  int port,  bool autoLaunch,  bool systemProxy,  bool tunEnable,  bool isStart,  bool suspended,  List<Group> groups,  Map<String, String> selectedNames,  bool showTrayTitle,  bool monochromeTrayIcon,  bool safeMode,  Map<HotAction, HotKeyAction> hotKeys)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( Mode mode,  int port,  bool autoLaunch,  bool systemProxy,  bool tunEnable,  bool tunActive,  bool isStart,  bool suspended,  List<Group> groups,  Map<String, String> selectedNames,  bool showTrayTitle,  bool monochromeTrayIcon,  bool developerBuild,  Map<HotAction, HotKeyAction> hotKeys)  $default,) {final _that = this;
 switch (_that) {
 case _TrayState():
-return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.tunEnable,_that.isStart,_that.suspended,_that.groups,_that.selectedNames,_that.showTrayTitle,_that.monochromeTrayIcon,_that.safeMode,_that.hotKeys);case _:
+return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.tunEnable,_that.tunActive,_that.isStart,_that.suspended,_that.groups,_that.selectedNames,_that.showTrayTitle,_that.monochromeTrayIcon,_that.developerBuild,_that.hotKeys);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -746,10 +747,10 @@ return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Mode mode,  int port,  bool autoLaunch,  bool systemProxy,  bool tunEnable,  bool isStart,  bool suspended,  List<Group> groups,  Map<String, String> selectedNames,  bool showTrayTitle,  bool monochromeTrayIcon,  bool safeMode,  Map<HotAction, HotKeyAction> hotKeys)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( Mode mode,  int port,  bool autoLaunch,  bool systemProxy,  bool tunEnable,  bool tunActive,  bool isStart,  bool suspended,  List<Group> groups,  Map<String, String> selectedNames,  bool showTrayTitle,  bool monochromeTrayIcon,  bool developerBuild,  Map<HotAction, HotKeyAction> hotKeys)?  $default,) {final _that = this;
 switch (_that) {
 case _TrayState() when $default != null:
-return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.tunEnable,_that.isStart,_that.suspended,_that.groups,_that.selectedNames,_that.showTrayTitle,_that.monochromeTrayIcon,_that.safeMode,_that.hotKeys);case _:
+return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.tunEnable,_that.tunActive,_that.isStart,_that.suspended,_that.groups,_that.selectedNames,_that.showTrayTitle,_that.monochromeTrayIcon,_that.developerBuild,_that.hotKeys);case _:
   return null;
 
 }
@@ -761,7 +762,7 @@ return $default(_that.mode,_that.port,_that.autoLaunch,_that.systemProxy,_that.t
 
 
 class _TrayState implements TrayState {
-  const _TrayState({required this.mode, required this.port, required this.autoLaunch, required this.systemProxy, required this.tunEnable, required this.isStart, this.suspended = false, required  List<Group> groups,  Map<String, String> selectedNames = const {}, required this.showTrayTitle, this.monochromeTrayIcon = true, required this.safeMode,  Map<HotAction, HotKeyAction> hotKeys = const {}}): _groups = groups,_selectedNames = selectedNames,_hotKeys = hotKeys;
+  const _TrayState({required this.mode, required this.port, required this.autoLaunch, required this.systemProxy, required this.tunEnable, required this.tunActive, required this.isStart, this.suspended = false, required  List<Group> groups,  Map<String, String> selectedNames = const {}, required this.showTrayTitle, this.monochromeTrayIcon = true, required this.developerBuild,  Map<HotAction, HotKeyAction> hotKeys = const {}}): _groups = groups,_selectedNames = selectedNames,_hotKeys = hotKeys;
   
 
 @override final  Mode mode;
@@ -769,6 +770,7 @@ class _TrayState implements TrayState {
 @override final  bool autoLaunch;
 @override final  bool systemProxy;
 @override final  bool tunEnable;
+@override final  bool tunActive;
 @override final  bool isStart;
 @override@JsonKey() final  bool suspended;
  final  List<Group> _groups;
@@ -787,7 +789,7 @@ class _TrayState implements TrayState {
 
 @override final  bool showTrayTitle;
 @override@JsonKey() final  bool monochromeTrayIcon;
-@override final  bool safeMode;
+@override final  bool developerBuild;
  final  Map<HotAction, HotKeyAction> _hotKeys;
 @override@JsonKey() Map<HotAction, HotKeyAction> get hotKeys {
   if (_hotKeys is EqualUnmodifiableMapView) return _hotKeys;
@@ -806,18 +808,18 @@ _$TrayStateCopyWith<_TrayState> get copyWith => __$TrayStateCopyWithImpl<_TraySt
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _TrayState&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.port, port) || other.port == port)&&(identical(other.autoLaunch, autoLaunch) || other.autoLaunch == autoLaunch)&&(identical(other.systemProxy, systemProxy) || other.systemProxy == systemProxy)&&(identical(other.tunEnable, tunEnable) || other.tunEnable == tunEnable)&&(identical(other.isStart, isStart) || other.isStart == isStart)&&(identical(other.suspended, suspended) || other.suspended == suspended)&&const DeepCollectionEquality().equals(other.groups, _groups)&&const DeepCollectionEquality().equals(other.selectedNames, _selectedNames)&&(identical(other.showTrayTitle, showTrayTitle) || other.showTrayTitle == showTrayTitle)&&(identical(other.monochromeTrayIcon, monochromeTrayIcon) || other.monochromeTrayIcon == monochromeTrayIcon)&&(identical(other.safeMode, safeMode) || other.safeMode == safeMode)&&const DeepCollectionEquality().equals(other.hotKeys, _hotKeys));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _TrayState&&(identical(other.mode, mode) || other.mode == mode)&&(identical(other.port, port) || other.port == port)&&(identical(other.autoLaunch, autoLaunch) || other.autoLaunch == autoLaunch)&&(identical(other.systemProxy, systemProxy) || other.systemProxy == systemProxy)&&(identical(other.tunEnable, tunEnable) || other.tunEnable == tunEnable)&&(identical(other.tunActive, tunActive) || other.tunActive == tunActive)&&(identical(other.isStart, isStart) || other.isStart == isStart)&&(identical(other.suspended, suspended) || other.suspended == suspended)&&const DeepCollectionEquality().equals(other.groups, _groups)&&const DeepCollectionEquality().equals(other.selectedNames, _selectedNames)&&(identical(other.showTrayTitle, showTrayTitle) || other.showTrayTitle == showTrayTitle)&&(identical(other.monochromeTrayIcon, monochromeTrayIcon) || other.monochromeTrayIcon == monochromeTrayIcon)&&(identical(other.developerBuild, developerBuild) || other.developerBuild == developerBuild)&&const DeepCollectionEquality().equals(other.hotKeys, _hotKeys));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,mode,port,autoLaunch,systemProxy,tunEnable,isStart,suspended,const DeepCollectionEquality().hash(_groups),const DeepCollectionEquality().hash(_selectedNames),showTrayTitle,monochromeTrayIcon,safeMode,const DeepCollectionEquality().hash(_hotKeys));
+    return Object.hash(runtimeType,mode,port,autoLaunch,systemProxy,tunEnable,tunActive,isStart,suspended,const DeepCollectionEquality().hash(_groups),const DeepCollectionEquality().hash(_selectedNames),showTrayTitle,monochromeTrayIcon,developerBuild,const DeepCollectionEquality().hash(_hotKeys));
 }
 
 @override
 String toString() {
-    return 'TrayState(mode: $mode, port: $port, autoLaunch: $autoLaunch, systemProxy: $systemProxy, tunEnable: $tunEnable, isStart: $isStart, suspended: $suspended, groups: $groups, selectedNames: $selectedNames, showTrayTitle: $showTrayTitle, monochromeTrayIcon: $monochromeTrayIcon, safeMode: $safeMode, hotKeys: $hotKeys)';
+    return 'TrayState(mode: $mode, port: $port, autoLaunch: $autoLaunch, systemProxy: $systemProxy, tunEnable: $tunEnable, tunActive: $tunActive, isStart: $isStart, suspended: $suspended, groups: $groups, selectedNames: $selectedNames, showTrayTitle: $showTrayTitle, monochromeTrayIcon: $monochromeTrayIcon, developerBuild: $developerBuild, hotKeys: $hotKeys)';
 }
 
 
@@ -828,7 +830,7 @@ abstract mixin class _$TrayStateCopyWith<$Res> implements $TrayStateCopyWith<$Re
   factory _$TrayStateCopyWith(_TrayState value, $Res Function(_TrayState) _then) = __$TrayStateCopyWithImpl;
 @override @useResult
 $Res call({
- Mode mode, int port, bool autoLaunch, bool systemProxy, bool tunEnable, bool isStart, bool suspended, List<Group> groups, Map<String, String> selectedNames, bool showTrayTitle, bool monochromeTrayIcon, bool safeMode, Map<HotAction, HotKeyAction> hotKeys
+ Mode mode, int port, bool autoLaunch, bool systemProxy, bool tunEnable, bool tunActive, bool isStart, bool suspended, List<Group> groups, Map<String, String> selectedNames, bool showTrayTitle, bool monochromeTrayIcon, bool developerBuild, Map<HotAction, HotKeyAction> hotKeys
 });
 
 
@@ -845,20 +847,21 @@ class __$TrayStateCopyWithImpl<$Res>
 
 /// Create a copy of TrayState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? mode = null,Object? port = null,Object? autoLaunch = null,Object? systemProxy = null,Object? tunEnable = null,Object? isStart = null,Object? suspended = null,Object? groups = null,Object? selectedNames = null,Object? showTrayTitle = null,Object? monochromeTrayIcon = null,Object? safeMode = null,Object? hotKeys = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? mode = null,Object? port = null,Object? autoLaunch = null,Object? systemProxy = null,Object? tunEnable = null,Object? tunActive = null,Object? isStart = null,Object? suspended = null,Object? groups = null,Object? selectedNames = null,Object? showTrayTitle = null,Object? monochromeTrayIcon = null,Object? developerBuild = null,Object? hotKeys = null,}) {
   return _then(_TrayState(
 mode: null == mode ? _self.mode : mode // ignore: cast_nullable_to_non_nullable
 as Mode,port: null == port ? _self.port : port // ignore: cast_nullable_to_non_nullable
 as int,autoLaunch: null == autoLaunch ? _self.autoLaunch : autoLaunch // ignore: cast_nullable_to_non_nullable
 as bool,systemProxy: null == systemProxy ? _self.systemProxy : systemProxy // ignore: cast_nullable_to_non_nullable
 as bool,tunEnable: null == tunEnable ? _self.tunEnable : tunEnable // ignore: cast_nullable_to_non_nullable
+as bool,tunActive: null == tunActive ? _self.tunActive : tunActive // ignore: cast_nullable_to_non_nullable
 as bool,isStart: null == isStart ? _self.isStart : isStart // ignore: cast_nullable_to_non_nullable
 as bool,suspended: null == suspended ? _self.suspended : suspended // ignore: cast_nullable_to_non_nullable
 as bool,groups: null == groups ? _self._groups : groups // ignore: cast_nullable_to_non_nullable
 as List<Group>,selectedNames: null == selectedNames ? _self._selectedNames : selectedNames // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,showTrayTitle: null == showTrayTitle ? _self.showTrayTitle : showTrayTitle // ignore: cast_nullable_to_non_nullable
 as bool,monochromeTrayIcon: null == monochromeTrayIcon ? _self.monochromeTrayIcon : monochromeTrayIcon // ignore: cast_nullable_to_non_nullable
-as bool,safeMode: null == safeMode ? _self.safeMode : safeMode // ignore: cast_nullable_to_non_nullable
+as bool,developerBuild: null == developerBuild ? _self.developerBuild : developerBuild // ignore: cast_nullable_to_non_nullable
 as bool,hotKeys: null == hotKeys ? _self._hotKeys : hotKeys // ignore: cast_nullable_to_non_nullable
 as Map<HotAction, HotKeyAction>,
   ));
@@ -4735,7 +4738,8 @@ as String?,
 /// @nodoc
 mixin _$SharedState {
 
- SetupParams get setupParams; VpnOptions? get vpnOptions; String get stopTip; String get startTip; String get currentProfileName; String get stopText; bool get onlyStatisticsProxy; bool get showStopAction; bool get mitm;
+ VpnOptions? get vpnOptions; String get stopTip; String get startTip; String get currentProfileName; String get stopText; bool get onlyStatisticsProxy; bool get showStopAction; bool get mitm;/// Where the controller listens, empty when it is closed, for Android's replay.
+ String get externalController; bool get externalControllerCors;
 /// Create a copy of SharedState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -4749,20 +4753,20 @@ $SharedStateCopyWith<SharedState> get copyWith => _$SharedStateCopyWithImpl<Shar
 @override
 bool operator ==(Object other) {
   final _this = this as SharedState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SharedState&&(identical(other.setupParams, _this.setupParams) || other.setupParams == _this.setupParams)&&(identical(other.vpnOptions, _this.vpnOptions) || other.vpnOptions == _this.vpnOptions)&&(identical(other.stopTip, _this.stopTip) || other.stopTip == _this.stopTip)&&(identical(other.startTip, _this.startTip) || other.startTip == _this.startTip)&&(identical(other.currentProfileName, _this.currentProfileName) || other.currentProfileName == _this.currentProfileName)&&(identical(other.stopText, _this.stopText) || other.stopText == _this.stopText)&&(identical(other.onlyStatisticsProxy, _this.onlyStatisticsProxy) || other.onlyStatisticsProxy == _this.onlyStatisticsProxy)&&(identical(other.showStopAction, _this.showStopAction) || other.showStopAction == _this.showStopAction)&&(identical(other.mitm, _this.mitm) || other.mitm == _this.mitm));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is SharedState&&(identical(other.vpnOptions, _this.vpnOptions) || other.vpnOptions == _this.vpnOptions)&&(identical(other.stopTip, _this.stopTip) || other.stopTip == _this.stopTip)&&(identical(other.startTip, _this.startTip) || other.startTip == _this.startTip)&&(identical(other.currentProfileName, _this.currentProfileName) || other.currentProfileName == _this.currentProfileName)&&(identical(other.stopText, _this.stopText) || other.stopText == _this.stopText)&&(identical(other.onlyStatisticsProxy, _this.onlyStatisticsProxy) || other.onlyStatisticsProxy == _this.onlyStatisticsProxy)&&(identical(other.showStopAction, _this.showStopAction) || other.showStopAction == _this.showStopAction)&&(identical(other.mitm, _this.mitm) || other.mitm == _this.mitm)&&(identical(other.externalController, _this.externalController) || other.externalController == _this.externalController)&&(identical(other.externalControllerCors, _this.externalControllerCors) || other.externalControllerCors == _this.externalControllerCors));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as SharedState;
-  return Object.hash(runtimeType,_this.setupParams,_this.vpnOptions,_this.stopTip,_this.startTip,_this.currentProfileName,_this.stopText,_this.onlyStatisticsProxy,_this.showStopAction,_this.mitm);
+  return Object.hash(runtimeType,_this.vpnOptions,_this.stopTip,_this.startTip,_this.currentProfileName,_this.stopText,_this.onlyStatisticsProxy,_this.showStopAction,_this.mitm,_this.externalController,_this.externalControllerCors);
 }
 
 @override
 String toString() {
   final _this = this as SharedState;
-  return 'SharedState(setupParams: ${_this.setupParams}, vpnOptions: ${_this.vpnOptions}, stopTip: ${_this.stopTip}, startTip: ${_this.startTip}, currentProfileName: ${_this.currentProfileName}, stopText: ${_this.stopText}, onlyStatisticsProxy: ${_this.onlyStatisticsProxy}, showStopAction: ${_this.showStopAction}, mitm: ${_this.mitm})';
+  return 'SharedState(vpnOptions: ${_this.vpnOptions}, stopTip: ${_this.stopTip}, startTip: ${_this.startTip}, currentProfileName: ${_this.currentProfileName}, stopText: ${_this.stopText}, onlyStatisticsProxy: ${_this.onlyStatisticsProxy}, showStopAction: ${_this.showStopAction}, mitm: ${_this.mitm}, externalController: ${_this.externalController}, externalControllerCors: ${_this.externalControllerCors})';
 }
 
 
@@ -4773,11 +4777,11 @@ abstract mixin class $SharedStateCopyWith<$Res>  {
   factory $SharedStateCopyWith(SharedState value, $Res Function(SharedState) _then) = _$SharedStateCopyWithImpl;
 @useResult
 $Res call({
- SetupParams setupParams, VpnOptions? vpnOptions, String stopTip, String startTip, String currentProfileName, String stopText, bool onlyStatisticsProxy, bool showStopAction, bool mitm
+ VpnOptions? vpnOptions, String stopTip, String startTip, String currentProfileName, String stopText, bool onlyStatisticsProxy, bool showStopAction, bool mitm, String externalController, bool externalControllerCors
 });
 
 
-$SetupParamsCopyWith<$Res> get setupParams;$VpnOptionsCopyWith<$Res>? get vpnOptions;
+$VpnOptionsCopyWith<$Res>? get vpnOptions;
 
 }
 /// @nodoc
@@ -4790,10 +4794,9 @@ class _$SharedStateCopyWithImpl<$Res>
 
 /// Create a copy of SharedState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? setupParams = null,Object? vpnOptions = freezed,Object? stopTip = null,Object? startTip = null,Object? currentProfileName = null,Object? stopText = null,Object? onlyStatisticsProxy = null,Object? showStopAction = null,Object? mitm = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? vpnOptions = freezed,Object? stopTip = null,Object? startTip = null,Object? currentProfileName = null,Object? stopText = null,Object? onlyStatisticsProxy = null,Object? showStopAction = null,Object? mitm = null,Object? externalController = null,Object? externalControllerCors = null,}) {
   return _then(SharedState(
-setupParams: null == setupParams ? _self.setupParams : setupParams // ignore: cast_nullable_to_non_nullable
-as SetupParams,vpnOptions: freezed == vpnOptions ? _self.vpnOptions : vpnOptions // ignore: cast_nullable_to_non_nullable
+vpnOptions: freezed == vpnOptions ? _self.vpnOptions : vpnOptions // ignore: cast_nullable_to_non_nullable
 as VpnOptions?,stopTip: null == stopTip ? _self.stopTip : stopTip // ignore: cast_nullable_to_non_nullable
 as String,startTip: null == startTip ? _self.startTip : startTip // ignore: cast_nullable_to_non_nullable
 as String,currentProfileName: null == currentProfileName ? _self.currentProfileName : currentProfileName // ignore: cast_nullable_to_non_nullable
@@ -4801,19 +4804,12 @@ as String,stopText: null == stopText ? _self.stopText : stopText // ignore: cast
 as String,onlyStatisticsProxy: null == onlyStatisticsProxy ? _self.onlyStatisticsProxy : onlyStatisticsProxy // ignore: cast_nullable_to_non_nullable
 as bool,showStopAction: null == showStopAction ? _self.showStopAction : showStopAction // ignore: cast_nullable_to_non_nullable
 as bool,mitm: null == mitm ? _self.mitm : mitm // ignore: cast_nullable_to_non_nullable
+as bool,externalController: null == externalController ? _self.externalController : externalController // ignore: cast_nullable_to_non_nullable
+as String,externalControllerCors: null == externalControllerCors ? _self.externalControllerCors : externalControllerCors // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
 /// Create a copy of SharedState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$SetupParamsCopyWith<$Res> get setupParams {
-  
-  return $SetupParamsCopyWith<$Res>(_self.setupParams, (value) {
-    return _then(_self.copyWith(setupParams: value));
-  });
-}/// Create a copy of SharedState
 /// with the given fields replaced by the non-null parameter values.
 @override
 @pragma('vm:prefer-inline')
@@ -4907,10 +4903,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( SetupParams setupParams,  VpnOptions? vpnOptions,  String stopTip,  String startTip,  String currentProfileName,  String stopText,  bool onlyStatisticsProxy,  bool showStopAction,  bool mitm)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( VpnOptions? vpnOptions,  String stopTip,  String startTip,  String currentProfileName,  String stopText,  bool onlyStatisticsProxy,  bool showStopAction,  bool mitm,  String externalController,  bool externalControllerCors)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _SharedState() when $default != null:
-return $default(_that.setupParams,_that.vpnOptions,_that.stopTip,_that.startTip,_that.currentProfileName,_that.stopText,_that.onlyStatisticsProxy,_that.showStopAction,_that.mitm);case _:
+return $default(_that.vpnOptions,_that.stopTip,_that.startTip,_that.currentProfileName,_that.stopText,_that.onlyStatisticsProxy,_that.showStopAction,_that.mitm,_that.externalController,_that.externalControllerCors);case _:
   return orElse();
 
 }
@@ -4928,10 +4924,10 @@ return $default(_that.setupParams,_that.vpnOptions,_that.stopTip,_that.startTip,
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( SetupParams setupParams,  VpnOptions? vpnOptions,  String stopTip,  String startTip,  String currentProfileName,  String stopText,  bool onlyStatisticsProxy,  bool showStopAction,  bool mitm)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( VpnOptions? vpnOptions,  String stopTip,  String startTip,  String currentProfileName,  String stopText,  bool onlyStatisticsProxy,  bool showStopAction,  bool mitm,  String externalController,  bool externalControllerCors)  $default,) {final _that = this;
 switch (_that) {
 case _SharedState():
-return $default(_that.setupParams,_that.vpnOptions,_that.stopTip,_that.startTip,_that.currentProfileName,_that.stopText,_that.onlyStatisticsProxy,_that.showStopAction,_that.mitm);case _:
+return $default(_that.vpnOptions,_that.stopTip,_that.startTip,_that.currentProfileName,_that.stopText,_that.onlyStatisticsProxy,_that.showStopAction,_that.mitm,_that.externalController,_that.externalControllerCors);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -4948,10 +4944,10 @@ return $default(_that.setupParams,_that.vpnOptions,_that.stopTip,_that.startTip,
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( SetupParams setupParams,  VpnOptions? vpnOptions,  String stopTip,  String startTip,  String currentProfileName,  String stopText,  bool onlyStatisticsProxy,  bool showStopAction,  bool mitm)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( VpnOptions? vpnOptions,  String stopTip,  String startTip,  String currentProfileName,  String stopText,  bool onlyStatisticsProxy,  bool showStopAction,  bool mitm,  String externalController,  bool externalControllerCors)?  $default,) {final _that = this;
 switch (_that) {
 case _SharedState() when $default != null:
-return $default(_that.setupParams,_that.vpnOptions,_that.stopTip,_that.startTip,_that.currentProfileName,_that.stopText,_that.onlyStatisticsProxy,_that.showStopAction,_that.mitm);case _:
+return $default(_that.vpnOptions,_that.stopTip,_that.startTip,_that.currentProfileName,_that.stopText,_that.onlyStatisticsProxy,_that.showStopAction,_that.mitm,_that.externalController,_that.externalControllerCors);case _:
   return null;
 
 }
@@ -4963,10 +4959,9 @@ return $default(_that.setupParams,_that.vpnOptions,_that.stopTip,_that.startTip,
 @JsonSerializable()
 
 class _SharedState implements SharedState {
-  const _SharedState({required this.setupParams, this.vpnOptions, required this.stopTip, required this.startTip, required this.currentProfileName, required this.stopText, required this.onlyStatisticsProxy, this.showStopAction = true, this.mitm = false});
+  const _SharedState({this.vpnOptions, required this.stopTip, required this.startTip, required this.currentProfileName, required this.stopText, required this.onlyStatisticsProxy, this.showStopAction = true, this.mitm = false, this.externalController = '', this.externalControllerCors = false});
   factory _SharedState.fromJson(Map<String, dynamic> json) => _$SharedStateFromJson(json);
 
-@override final  SetupParams setupParams;
 @override final  VpnOptions? vpnOptions;
 @override final  String stopTip;
 @override final  String startTip;
@@ -4975,6 +4970,9 @@ class _SharedState implements SharedState {
 @override final  bool onlyStatisticsProxy;
 @override@JsonKey() final  bool showStopAction;
 @override@JsonKey() final  bool mitm;
+/// Where the controller listens, empty when it is closed, for Android's replay.
+@override@JsonKey() final  String externalController;
+@override@JsonKey() final  bool externalControllerCors;
 
 /// Create a copy of SharedState
 /// with the given fields replaced by the non-null parameter values.
@@ -4989,18 +4987,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SharedState&&(identical(other.setupParams, setupParams) || other.setupParams == setupParams)&&(identical(other.vpnOptions, vpnOptions) || other.vpnOptions == vpnOptions)&&(identical(other.stopTip, stopTip) || other.stopTip == stopTip)&&(identical(other.startTip, startTip) || other.startTip == startTip)&&(identical(other.currentProfileName, currentProfileName) || other.currentProfileName == currentProfileName)&&(identical(other.stopText, stopText) || other.stopText == stopText)&&(identical(other.onlyStatisticsProxy, onlyStatisticsProxy) || other.onlyStatisticsProxy == onlyStatisticsProxy)&&(identical(other.showStopAction, showStopAction) || other.showStopAction == showStopAction)&&(identical(other.mitm, mitm) || other.mitm == mitm));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _SharedState&&(identical(other.vpnOptions, vpnOptions) || other.vpnOptions == vpnOptions)&&(identical(other.stopTip, stopTip) || other.stopTip == stopTip)&&(identical(other.startTip, startTip) || other.startTip == startTip)&&(identical(other.currentProfileName, currentProfileName) || other.currentProfileName == currentProfileName)&&(identical(other.stopText, stopText) || other.stopText == stopText)&&(identical(other.onlyStatisticsProxy, onlyStatisticsProxy) || other.onlyStatisticsProxy == onlyStatisticsProxy)&&(identical(other.showStopAction, showStopAction) || other.showStopAction == showStopAction)&&(identical(other.mitm, mitm) || other.mitm == mitm)&&(identical(other.externalController, externalController) || other.externalController == externalController)&&(identical(other.externalControllerCors, externalControllerCors) || other.externalControllerCors == externalControllerCors));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,setupParams,vpnOptions,stopTip,startTip,currentProfileName,stopText,onlyStatisticsProxy,showStopAction,mitm);
+    return Object.hash(runtimeType,vpnOptions,stopTip,startTip,currentProfileName,stopText,onlyStatisticsProxy,showStopAction,mitm,externalController,externalControllerCors);
 }
 
 @override
 String toString() {
-    return 'SharedState(setupParams: $setupParams, vpnOptions: $vpnOptions, stopTip: $stopTip, startTip: $startTip, currentProfileName: $currentProfileName, stopText: $stopText, onlyStatisticsProxy: $onlyStatisticsProxy, showStopAction: $showStopAction, mitm: $mitm)';
+    return 'SharedState(vpnOptions: $vpnOptions, stopTip: $stopTip, startTip: $startTip, currentProfileName: $currentProfileName, stopText: $stopText, onlyStatisticsProxy: $onlyStatisticsProxy, showStopAction: $showStopAction, mitm: $mitm, externalController: $externalController, externalControllerCors: $externalControllerCors)';
 }
 
 
@@ -5011,11 +5009,11 @@ abstract mixin class _$SharedStateCopyWith<$Res> implements $SharedStateCopyWith
   factory _$SharedStateCopyWith(_SharedState value, $Res Function(_SharedState) _then) = __$SharedStateCopyWithImpl;
 @override @useResult
 $Res call({
- SetupParams setupParams, VpnOptions? vpnOptions, String stopTip, String startTip, String currentProfileName, String stopText, bool onlyStatisticsProxy, bool showStopAction, bool mitm
+ VpnOptions? vpnOptions, String stopTip, String startTip, String currentProfileName, String stopText, bool onlyStatisticsProxy, bool showStopAction, bool mitm, String externalController, bool externalControllerCors
 });
 
 
-@override $SetupParamsCopyWith<$Res> get setupParams;@override $VpnOptionsCopyWith<$Res>? get vpnOptions;
+@override $VpnOptionsCopyWith<$Res>? get vpnOptions;
 
 }
 /// @nodoc
@@ -5028,10 +5026,9 @@ class __$SharedStateCopyWithImpl<$Res>
 
 /// Create a copy of SharedState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? setupParams = null,Object? vpnOptions = freezed,Object? stopTip = null,Object? startTip = null,Object? currentProfileName = null,Object? stopText = null,Object? onlyStatisticsProxy = null,Object? showStopAction = null,Object? mitm = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? vpnOptions = freezed,Object? stopTip = null,Object? startTip = null,Object? currentProfileName = null,Object? stopText = null,Object? onlyStatisticsProxy = null,Object? showStopAction = null,Object? mitm = null,Object? externalController = null,Object? externalControllerCors = null,}) {
   return _then(_SharedState(
-setupParams: null == setupParams ? _self.setupParams : setupParams // ignore: cast_nullable_to_non_nullable
-as SetupParams,vpnOptions: freezed == vpnOptions ? _self.vpnOptions : vpnOptions // ignore: cast_nullable_to_non_nullable
+vpnOptions: freezed == vpnOptions ? _self.vpnOptions : vpnOptions // ignore: cast_nullable_to_non_nullable
 as VpnOptions?,stopTip: null == stopTip ? _self.stopTip : stopTip // ignore: cast_nullable_to_non_nullable
 as String,startTip: null == startTip ? _self.startTip : startTip // ignore: cast_nullable_to_non_nullable
 as String,currentProfileName: null == currentProfileName ? _self.currentProfileName : currentProfileName // ignore: cast_nullable_to_non_nullable
@@ -5039,20 +5036,13 @@ as String,stopText: null == stopText ? _self.stopText : stopText // ignore: cast
 as String,onlyStatisticsProxy: null == onlyStatisticsProxy ? _self.onlyStatisticsProxy : onlyStatisticsProxy // ignore: cast_nullable_to_non_nullable
 as bool,showStopAction: null == showStopAction ? _self.showStopAction : showStopAction // ignore: cast_nullable_to_non_nullable
 as bool,mitm: null == mitm ? _self.mitm : mitm // ignore: cast_nullable_to_non_nullable
+as bool,externalController: null == externalController ? _self.externalController : externalController // ignore: cast_nullable_to_non_nullable
+as String,externalControllerCors: null == externalControllerCors ? _self.externalControllerCors : externalControllerCors // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
 
 /// Create a copy of SharedState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$SetupParamsCopyWith<$Res> get setupParams {
-  
-  return $SetupParamsCopyWith<$Res>(_self.setupParams, (value) {
-    return _then(_self.copyWith(setupParams: value));
-  });
-}/// Create a copy of SharedState
 /// with the given fields replaced by the non-null parameter values.
 @override
 @pragma('vm:prefer-inline')
@@ -5398,461 +5388,11 @@ $TailscaleCopyWith<$Res> get tailscale {
 }
 
 /// @nodoc
-mixin _$MakeRealProfileState {
-
- String get profilesPath; int? get profileId; Map<String, dynamic> get rawConfig; PatchClashConfig get realPatchConfig; ProfileOverrides get overrides; bool get bypassPrivateRoute; bool get appendSystemDns;/// `Platform.operatingSystem` of the Core the config is for; null is this one.
- String? get os; List<ProxyGroup> get proxyGroups; List<Rule> get rules; List<Rule> get addedRules; String get defaultUA; List<String> get authentication;/// Keeps the built config as an object beside its text, for a profile
-/// whose Core merges it over the profile's own file.
- bool get keepOverlay; Map<String, dynamic> get injectedProxyProviders; Map<String, dynamic> get injectedRuleProviders; Map<String, String> get exitTargets;/// The profile's own outbounds when [rawConfig] does not carry them.
- Set<String>? get outboundNames; String? get defaultExitTarget; bool get safeMode; List<MitmModuleSource> get mitmModules; Tailscale get tailscale;
-/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-$MakeRealProfileStateCopyWith<MakeRealProfileState> get copyWith => _$MakeRealProfileStateCopyWithImpl<MakeRealProfileState>(this as MakeRealProfileState, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-  final _this = this as MakeRealProfileState;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MakeRealProfileState&&(identical(other.profilesPath, _this.profilesPath) || other.profilesPath == _this.profilesPath)&&(identical(other.profileId, _this.profileId) || other.profileId == _this.profileId)&&const DeepCollectionEquality().equals(other.rawConfig, _this.rawConfig)&&(identical(other.realPatchConfig, _this.realPatchConfig) || other.realPatchConfig == _this.realPatchConfig)&&(identical(other.overrides, _this.overrides) || other.overrides == _this.overrides)&&(identical(other.bypassPrivateRoute, _this.bypassPrivateRoute) || other.bypassPrivateRoute == _this.bypassPrivateRoute)&&(identical(other.appendSystemDns, _this.appendSystemDns) || other.appendSystemDns == _this.appendSystemDns)&&(identical(other.os, _this.os) || other.os == _this.os)&&const DeepCollectionEquality().equals(other.proxyGroups, _this.proxyGroups)&&const DeepCollectionEquality().equals(other.rules, _this.rules)&&const DeepCollectionEquality().equals(other.addedRules, _this.addedRules)&&(identical(other.defaultUA, _this.defaultUA) || other.defaultUA == _this.defaultUA)&&const DeepCollectionEquality().equals(other.authentication, _this.authentication)&&(identical(other.keepOverlay, _this.keepOverlay) || other.keepOverlay == _this.keepOverlay)&&const DeepCollectionEquality().equals(other.injectedProxyProviders, _this.injectedProxyProviders)&&const DeepCollectionEquality().equals(other.injectedRuleProviders, _this.injectedRuleProviders)&&const DeepCollectionEquality().equals(other.exitTargets, _this.exitTargets)&&const DeepCollectionEquality().equals(other.outboundNames, _this.outboundNames)&&(identical(other.defaultExitTarget, _this.defaultExitTarget) || other.defaultExitTarget == _this.defaultExitTarget)&&(identical(other.safeMode, _this.safeMode) || other.safeMode == _this.safeMode)&&const DeepCollectionEquality().equals(other.mitmModules, _this.mitmModules)&&(identical(other.tailscale, _this.tailscale) || other.tailscale == _this.tailscale));
-}
-
-
-@override
-int get hashCode {
-  final _this = this as MakeRealProfileState;
-  return Object.hashAll([runtimeType,_this.profilesPath,_this.profileId,const DeepCollectionEquality().hash(_this.rawConfig),_this.realPatchConfig,_this.overrides,_this.bypassPrivateRoute,_this.appendSystemDns,_this.os,const DeepCollectionEquality().hash(_this.proxyGroups),const DeepCollectionEquality().hash(_this.rules),const DeepCollectionEquality().hash(_this.addedRules),_this.defaultUA,const DeepCollectionEquality().hash(_this.authentication),_this.keepOverlay,const DeepCollectionEquality().hash(_this.injectedProxyProviders),const DeepCollectionEquality().hash(_this.injectedRuleProviders),const DeepCollectionEquality().hash(_this.exitTargets),const DeepCollectionEquality().hash(_this.outboundNames),_this.defaultExitTarget,_this.safeMode,const DeepCollectionEquality().hash(_this.mitmModules),_this.tailscale]);
-}
-
-@override
-String toString() {
-  final _this = this as MakeRealProfileState;
-  return 'MakeRealProfileState(profilesPath: ${_this.profilesPath}, profileId: ${_this.profileId}, rawConfig: ${_this.rawConfig}, realPatchConfig: ${_this.realPatchConfig}, overrides: ${_this.overrides}, bypassPrivateRoute: ${_this.bypassPrivateRoute}, appendSystemDns: ${_this.appendSystemDns}, os: ${_this.os}, proxyGroups: ${_this.proxyGroups}, rules: ${_this.rules}, addedRules: ${_this.addedRules}, defaultUA: ${_this.defaultUA}, authentication: ${_this.authentication}, keepOverlay: ${_this.keepOverlay}, injectedProxyProviders: ${_this.injectedProxyProviders}, injectedRuleProviders: ${_this.injectedRuleProviders}, exitTargets: ${_this.exitTargets}, outboundNames: ${_this.outboundNames}, defaultExitTarget: ${_this.defaultExitTarget}, safeMode: ${_this.safeMode}, mitmModules: ${_this.mitmModules}, tailscale: ${_this.tailscale})';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class $MakeRealProfileStateCopyWith<$Res>  {
-  factory $MakeRealProfileStateCopyWith(MakeRealProfileState value, $Res Function(MakeRealProfileState) _then) = _$MakeRealProfileStateCopyWithImpl;
-@useResult
-$Res call({
- String profilesPath, int? profileId, Map<String, dynamic> rawConfig, PatchClashConfig realPatchConfig, ProfileOverrides overrides, bool bypassPrivateRoute, bool appendSystemDns, String? os, List<ProxyGroup> proxyGroups, List<Rule> rules, List<Rule> addedRules, String defaultUA, List<String> authentication, bool keepOverlay, Map<String, dynamic> injectedProxyProviders, Map<String, dynamic> injectedRuleProviders, Map<String, String> exitTargets, Set<String>? outboundNames, String? defaultExitTarget, bool safeMode, List<MitmModuleSource> mitmModules, Tailscale tailscale
-});
-
-
-$PatchClashConfigCopyWith<$Res> get realPatchConfig;$ProfileOverridesCopyWith<$Res> get overrides;$TailscaleCopyWith<$Res> get tailscale;
-
-}
-/// @nodoc
-class _$MakeRealProfileStateCopyWithImpl<$Res>
-    implements $MakeRealProfileStateCopyWith<$Res> {
-  _$MakeRealProfileStateCopyWithImpl(this._self, this._then);
-
-  final MakeRealProfileState _self;
-  final $Res Function(MakeRealProfileState) _then;
-
-/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? profilesPath = null,Object? profileId = freezed,Object? rawConfig = null,Object? realPatchConfig = null,Object? overrides = null,Object? bypassPrivateRoute = null,Object? appendSystemDns = null,Object? os = freezed,Object? proxyGroups = null,Object? rules = null,Object? addedRules = null,Object? defaultUA = null,Object? authentication = null,Object? keepOverlay = null,Object? injectedProxyProviders = null,Object? injectedRuleProviders = null,Object? exitTargets = null,Object? outboundNames = freezed,Object? defaultExitTarget = freezed,Object? safeMode = null,Object? mitmModules = null,Object? tailscale = null,}) {
-  return _then(MakeRealProfileState(
-profilesPath: null == profilesPath ? _self.profilesPath : profilesPath // ignore: cast_nullable_to_non_nullable
-as String,profileId: freezed == profileId ? _self.profileId : profileId // ignore: cast_nullable_to_non_nullable
-as int?,rawConfig: null == rawConfig ? _self.rawConfig : rawConfig // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,realPatchConfig: null == realPatchConfig ? _self.realPatchConfig : realPatchConfig // ignore: cast_nullable_to_non_nullable
-as PatchClashConfig,overrides: null == overrides ? _self.overrides : overrides // ignore: cast_nullable_to_non_nullable
-as ProfileOverrides,bypassPrivateRoute: null == bypassPrivateRoute ? _self.bypassPrivateRoute : bypassPrivateRoute // ignore: cast_nullable_to_non_nullable
-as bool,appendSystemDns: null == appendSystemDns ? _self.appendSystemDns : appendSystemDns // ignore: cast_nullable_to_non_nullable
-as bool,os: freezed == os ? _self.os : os // ignore: cast_nullable_to_non_nullable
-as String?,proxyGroups: null == proxyGroups ? _self.proxyGroups : proxyGroups // ignore: cast_nullable_to_non_nullable
-as List<ProxyGroup>,rules: null == rules ? _self.rules : rules // ignore: cast_nullable_to_non_nullable
-as List<Rule>,addedRules: null == addedRules ? _self.addedRules : addedRules // ignore: cast_nullable_to_non_nullable
-as List<Rule>,defaultUA: null == defaultUA ? _self.defaultUA : defaultUA // ignore: cast_nullable_to_non_nullable
-as String,authentication: null == authentication ? _self.authentication : authentication // ignore: cast_nullable_to_non_nullable
-as List<String>,keepOverlay: null == keepOverlay ? _self.keepOverlay : keepOverlay // ignore: cast_nullable_to_non_nullable
-as bool,injectedProxyProviders: null == injectedProxyProviders ? _self.injectedProxyProviders : injectedProxyProviders // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,injectedRuleProviders: null == injectedRuleProviders ? _self.injectedRuleProviders : injectedRuleProviders // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,exitTargets: null == exitTargets ? _self.exitTargets : exitTargets // ignore: cast_nullable_to_non_nullable
-as Map<String, String>,outboundNames: freezed == outboundNames ? _self.outboundNames : outboundNames // ignore: cast_nullable_to_non_nullable
-as Set<String>?,defaultExitTarget: freezed == defaultExitTarget ? _self.defaultExitTarget : defaultExitTarget // ignore: cast_nullable_to_non_nullable
-as String?,safeMode: null == safeMode ? _self.safeMode : safeMode // ignore: cast_nullable_to_non_nullable
-as bool,mitmModules: null == mitmModules ? _self.mitmModules : mitmModules // ignore: cast_nullable_to_non_nullable
-as List<MitmModuleSource>,tailscale: null == tailscale ? _self.tailscale : tailscale // ignore: cast_nullable_to_non_nullable
-as Tailscale,
-  ));
-}
-/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$PatchClashConfigCopyWith<$Res> get realPatchConfig {
-  
-  return $PatchClashConfigCopyWith<$Res>(_self.realPatchConfig, (value) {
-    return _then(_self.copyWith(realPatchConfig: value));
-  });
-}/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$ProfileOverridesCopyWith<$Res> get overrides {
-  
-  return $ProfileOverridesCopyWith<$Res>(_self.overrides, (value) {
-    return _then(_self.copyWith(overrides: value));
-  });
-}/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$TailscaleCopyWith<$Res> get tailscale {
-  
-  return $TailscaleCopyWith<$Res>(_self.tailscale, (value) {
-    return _then(_self.copyWith(tailscale: value));
-  });
-}
-}
-
-
-/// Adds pattern-matching-related methods to [MakeRealProfileState].
-extension MakeRealProfileStatePatterns on MakeRealProfileState {
-/// A variant of `map` that fallback to returning `orElse`.
-///
-/// It is equivalent to doing:
-/// ```dart
-/// switch (sealedClass) {
-///   case final Subclass value:
-///     return ...;
-///   case _:
-///     return orElse();
-/// }
-/// ```
-
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _MakeRealProfileState value)?  $default,{required TResult orElse(),}){
-final _that = this;
-switch (_that) {
-case _MakeRealProfileState() when $default != null:
-return $default(_that);case _:
-  return orElse();
-
-}
-}
-/// A `switch`-like method, using callbacks.
-///
-/// Callbacks receives the raw object, upcasted.
-/// It is equivalent to doing:
-/// ```dart
-/// switch (sealedClass) {
-///   case final Subclass value:
-///     return ...;
-///   case final Subclass2 value:
-///     return ...;
-/// }
-/// ```
-
-@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _MakeRealProfileState value)  $default,){
-final _that = this;
-switch (_that) {
-case _MakeRealProfileState():
-return $default(_that);case _:
-  throw StateError('Unexpected subclass');
-
-}
-}
-/// A variant of `map` that fallback to returning `null`.
-///
-/// It is equivalent to doing:
-/// ```dart
-/// switch (sealedClass) {
-///   case final Subclass value:
-///     return ...;
-///   case _:
-///     return null;
-/// }
-/// ```
-
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _MakeRealProfileState value)?  $default,){
-final _that = this;
-switch (_that) {
-case _MakeRealProfileState() when $default != null:
-return $default(_that);case _:
-  return null;
-
-}
-}
-/// A variant of `when` that fallback to an `orElse` callback.
-///
-/// It is equivalent to doing:
-/// ```dart
-/// switch (sealedClass) {
-///   case Subclass(:final field):
-///     return ...;
-///   case _:
-///     return orElse();
-/// }
-/// ```
-
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String profilesPath,  int? profileId,  Map<String, dynamic> rawConfig,  PatchClashConfig realPatchConfig,  ProfileOverrides overrides,  bool bypassPrivateRoute,  bool appendSystemDns,  String? os,  List<ProxyGroup> proxyGroups,  List<Rule> rules,  List<Rule> addedRules,  String defaultUA,  List<String> authentication,  bool keepOverlay,  Map<String, dynamic> injectedProxyProviders,  Map<String, dynamic> injectedRuleProviders,  Map<String, String> exitTargets,  Set<String>? outboundNames,  String? defaultExitTarget,  bool safeMode,  List<MitmModuleSource> mitmModules,  Tailscale tailscale)?  $default,{required TResult orElse(),}) {final _that = this;
-switch (_that) {
-case _MakeRealProfileState() when $default != null:
-return $default(_that.profilesPath,_that.profileId,_that.rawConfig,_that.realPatchConfig,_that.overrides,_that.bypassPrivateRoute,_that.appendSystemDns,_that.os,_that.proxyGroups,_that.rules,_that.addedRules,_that.defaultUA,_that.authentication,_that.keepOverlay,_that.injectedProxyProviders,_that.injectedRuleProviders,_that.exitTargets,_that.outboundNames,_that.defaultExitTarget,_that.safeMode,_that.mitmModules,_that.tailscale);case _:
-  return orElse();
-
-}
-}
-/// A `switch`-like method, using callbacks.
-///
-/// As opposed to `map`, this offers destructuring.
-/// It is equivalent to doing:
-/// ```dart
-/// switch (sealedClass) {
-///   case Subclass(:final field):
-///     return ...;
-///   case Subclass2(:final field2):
-///     return ...;
-/// }
-/// ```
-
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String profilesPath,  int? profileId,  Map<String, dynamic> rawConfig,  PatchClashConfig realPatchConfig,  ProfileOverrides overrides,  bool bypassPrivateRoute,  bool appendSystemDns,  String? os,  List<ProxyGroup> proxyGroups,  List<Rule> rules,  List<Rule> addedRules,  String defaultUA,  List<String> authentication,  bool keepOverlay,  Map<String, dynamic> injectedProxyProviders,  Map<String, dynamic> injectedRuleProviders,  Map<String, String> exitTargets,  Set<String>? outboundNames,  String? defaultExitTarget,  bool safeMode,  List<MitmModuleSource> mitmModules,  Tailscale tailscale)  $default,) {final _that = this;
-switch (_that) {
-case _MakeRealProfileState():
-return $default(_that.profilesPath,_that.profileId,_that.rawConfig,_that.realPatchConfig,_that.overrides,_that.bypassPrivateRoute,_that.appendSystemDns,_that.os,_that.proxyGroups,_that.rules,_that.addedRules,_that.defaultUA,_that.authentication,_that.keepOverlay,_that.injectedProxyProviders,_that.injectedRuleProviders,_that.exitTargets,_that.outboundNames,_that.defaultExitTarget,_that.safeMode,_that.mitmModules,_that.tailscale);case _:
-  throw StateError('Unexpected subclass');
-
-}
-}
-/// A variant of `when` that fallback to returning `null`
-///
-/// It is equivalent to doing:
-/// ```dart
-/// switch (sealedClass) {
-///   case Subclass(:final field):
-///     return ...;
-///   case _:
-///     return null;
-/// }
-/// ```
-
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String profilesPath,  int? profileId,  Map<String, dynamic> rawConfig,  PatchClashConfig realPatchConfig,  ProfileOverrides overrides,  bool bypassPrivateRoute,  bool appendSystemDns,  String? os,  List<ProxyGroup> proxyGroups,  List<Rule> rules,  List<Rule> addedRules,  String defaultUA,  List<String> authentication,  bool keepOverlay,  Map<String, dynamic> injectedProxyProviders,  Map<String, dynamic> injectedRuleProviders,  Map<String, String> exitTargets,  Set<String>? outboundNames,  String? defaultExitTarget,  bool safeMode,  List<MitmModuleSource> mitmModules,  Tailscale tailscale)?  $default,) {final _that = this;
-switch (_that) {
-case _MakeRealProfileState() when $default != null:
-return $default(_that.profilesPath,_that.profileId,_that.rawConfig,_that.realPatchConfig,_that.overrides,_that.bypassPrivateRoute,_that.appendSystemDns,_that.os,_that.proxyGroups,_that.rules,_that.addedRules,_that.defaultUA,_that.authentication,_that.keepOverlay,_that.injectedProxyProviders,_that.injectedRuleProviders,_that.exitTargets,_that.outboundNames,_that.defaultExitTarget,_that.safeMode,_that.mitmModules,_that.tailscale);case _:
-  return null;
-
-}
-}
-
-}
-
-/// @nodoc
-
-
-class _MakeRealProfileState implements MakeRealProfileState {
-  const _MakeRealProfileState({required this.profilesPath, required this.profileId, required  Map<String, dynamic> rawConfig, required this.realPatchConfig, this.overrides = const ProfileOverrides(), this.bypassPrivateRoute = false, required this.appendSystemDns, this.os, required  List<ProxyGroup> proxyGroups, required  List<Rule> rules, required  List<Rule> addedRules, required this.defaultUA,  List<String> authentication = const [], this.keepOverlay = false,  Map<String, dynamic> injectedProxyProviders = const {},  Map<String, dynamic> injectedRuleProviders = const {},  Map<String, String> exitTargets = const {},  Set<String>? outboundNames, this.defaultExitTarget, this.safeMode = false,  List<MitmModuleSource> mitmModules = const [], this.tailscale = defaultTailscale}): _rawConfig = rawConfig,_proxyGroups = proxyGroups,_rules = rules,_addedRules = addedRules,_authentication = authentication,_injectedProxyProviders = injectedProxyProviders,_injectedRuleProviders = injectedRuleProviders,_exitTargets = exitTargets,_outboundNames = outboundNames,_mitmModules = mitmModules;
-  
-
-@override final  String profilesPath;
-@override final  int? profileId;
- final  Map<String, dynamic> _rawConfig;
-@override Map<String, dynamic> get rawConfig {
-  if (_rawConfig is EqualUnmodifiableMapView) return _rawConfig;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableMapView(_rawConfig);
-}
-
-@override final  PatchClashConfig realPatchConfig;
-@override@JsonKey() final  ProfileOverrides overrides;
-@override@JsonKey() final  bool bypassPrivateRoute;
-@override final  bool appendSystemDns;
-/// `Platform.operatingSystem` of the Core the config is for; null is this one.
-@override final  String? os;
- final  List<ProxyGroup> _proxyGroups;
-@override List<ProxyGroup> get proxyGroups {
-  if (_proxyGroups is EqualUnmodifiableListView) return _proxyGroups;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableListView(_proxyGroups);
-}
-
- final  List<Rule> _rules;
-@override List<Rule> get rules {
-  if (_rules is EqualUnmodifiableListView) return _rules;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableListView(_rules);
-}
-
- final  List<Rule> _addedRules;
-@override List<Rule> get addedRules {
-  if (_addedRules is EqualUnmodifiableListView) return _addedRules;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableListView(_addedRules);
-}
-
-@override final  String defaultUA;
- final  List<String> _authentication;
-@override@JsonKey() List<String> get authentication {
-  if (_authentication is EqualUnmodifiableListView) return _authentication;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableListView(_authentication);
-}
-
-/// Keeps the built config as an object beside its text, for a profile
-/// whose Core merges it over the profile's own file.
-@override@JsonKey() final  bool keepOverlay;
- final  Map<String, dynamic> _injectedProxyProviders;
-@override@JsonKey() Map<String, dynamic> get injectedProxyProviders {
-  if (_injectedProxyProviders is EqualUnmodifiableMapView) return _injectedProxyProviders;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableMapView(_injectedProxyProviders);
-}
-
- final  Map<String, dynamic> _injectedRuleProviders;
-@override@JsonKey() Map<String, dynamic> get injectedRuleProviders {
-  if (_injectedRuleProviders is EqualUnmodifiableMapView) return _injectedRuleProviders;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableMapView(_injectedRuleProviders);
-}
-
- final  Map<String, String> _exitTargets;
-@override@JsonKey() Map<String, String> get exitTargets {
-  if (_exitTargets is EqualUnmodifiableMapView) return _exitTargets;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableMapView(_exitTargets);
-}
-
-/// The profile's own outbounds when [rawConfig] does not carry them.
- final  Set<String>? _outboundNames;
-/// The profile's own outbounds when [rawConfig] does not carry them.
-@override Set<String>? get outboundNames {
-  final value = _outboundNames;
-  if (value == null) return null;
-  if (_outboundNames is EqualUnmodifiableSetView) return _outboundNames;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableSetView(value);
-}
-
-@override final  String? defaultExitTarget;
-@override@JsonKey() final  bool safeMode;
- final  List<MitmModuleSource> _mitmModules;
-@override@JsonKey() List<MitmModuleSource> get mitmModules {
-  if (_mitmModules is EqualUnmodifiableListView) return _mitmModules;
-  // ignore: implicit_dynamic_type
-  return EqualUnmodifiableListView(_mitmModules);
-}
-
-@override@JsonKey() final  Tailscale tailscale;
-
-/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override @JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-_$MakeRealProfileStateCopyWith<_MakeRealProfileState> get copyWith => __$MakeRealProfileStateCopyWithImpl<_MakeRealProfileState>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MakeRealProfileState&&(identical(other.profilesPath, profilesPath) || other.profilesPath == profilesPath)&&(identical(other.profileId, profileId) || other.profileId == profileId)&&const DeepCollectionEquality().equals(other.rawConfig, _rawConfig)&&(identical(other.realPatchConfig, realPatchConfig) || other.realPatchConfig == realPatchConfig)&&(identical(other.overrides, overrides) || other.overrides == overrides)&&(identical(other.bypassPrivateRoute, bypassPrivateRoute) || other.bypassPrivateRoute == bypassPrivateRoute)&&(identical(other.appendSystemDns, appendSystemDns) || other.appendSystemDns == appendSystemDns)&&(identical(other.os, os) || other.os == os)&&const DeepCollectionEquality().equals(other.proxyGroups, _proxyGroups)&&const DeepCollectionEquality().equals(other.rules, _rules)&&const DeepCollectionEquality().equals(other.addedRules, _addedRules)&&(identical(other.defaultUA, defaultUA) || other.defaultUA == defaultUA)&&const DeepCollectionEquality().equals(other.authentication, _authentication)&&(identical(other.keepOverlay, keepOverlay) || other.keepOverlay == keepOverlay)&&const DeepCollectionEquality().equals(other.injectedProxyProviders, _injectedProxyProviders)&&const DeepCollectionEquality().equals(other.injectedRuleProviders, _injectedRuleProviders)&&const DeepCollectionEquality().equals(other.exitTargets, _exitTargets)&&const DeepCollectionEquality().equals(other.outboundNames, _outboundNames)&&(identical(other.defaultExitTarget, defaultExitTarget) || other.defaultExitTarget == defaultExitTarget)&&(identical(other.safeMode, safeMode) || other.safeMode == safeMode)&&const DeepCollectionEquality().equals(other.mitmModules, _mitmModules)&&(identical(other.tailscale, tailscale) || other.tailscale == tailscale));
-}
-
-
-@override
-int get hashCode {
-    return Object.hashAll([runtimeType,profilesPath,profileId,const DeepCollectionEquality().hash(_rawConfig),realPatchConfig,overrides,bypassPrivateRoute,appendSystemDns,os,const DeepCollectionEquality().hash(_proxyGroups),const DeepCollectionEquality().hash(_rules),const DeepCollectionEquality().hash(_addedRules),defaultUA,const DeepCollectionEquality().hash(_authentication),keepOverlay,const DeepCollectionEquality().hash(_injectedProxyProviders),const DeepCollectionEquality().hash(_injectedRuleProviders),const DeepCollectionEquality().hash(_exitTargets),const DeepCollectionEquality().hash(_outboundNames),defaultExitTarget,safeMode,const DeepCollectionEquality().hash(_mitmModules),tailscale]);
-}
-
-@override
-String toString() {
-    return 'MakeRealProfileState(profilesPath: $profilesPath, profileId: $profileId, rawConfig: $rawConfig, realPatchConfig: $realPatchConfig, overrides: $overrides, bypassPrivateRoute: $bypassPrivateRoute, appendSystemDns: $appendSystemDns, os: $os, proxyGroups: $proxyGroups, rules: $rules, addedRules: $addedRules, defaultUA: $defaultUA, authentication: $authentication, keepOverlay: $keepOverlay, injectedProxyProviders: $injectedProxyProviders, injectedRuleProviders: $injectedRuleProviders, exitTargets: $exitTargets, outboundNames: $outboundNames, defaultExitTarget: $defaultExitTarget, safeMode: $safeMode, mitmModules: $mitmModules, tailscale: $tailscale)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class _$MakeRealProfileStateCopyWith<$Res> implements $MakeRealProfileStateCopyWith<$Res> {
-  factory _$MakeRealProfileStateCopyWith(_MakeRealProfileState value, $Res Function(_MakeRealProfileState) _then) = __$MakeRealProfileStateCopyWithImpl;
-@override @useResult
-$Res call({
- String profilesPath, int? profileId, Map<String, dynamic> rawConfig, PatchClashConfig realPatchConfig, ProfileOverrides overrides, bool bypassPrivateRoute, bool appendSystemDns, String? os, List<ProxyGroup> proxyGroups, List<Rule> rules, List<Rule> addedRules, String defaultUA, List<String> authentication, bool keepOverlay, Map<String, dynamic> injectedProxyProviders, Map<String, dynamic> injectedRuleProviders, Map<String, String> exitTargets, Set<String>? outboundNames, String? defaultExitTarget, bool safeMode, List<MitmModuleSource> mitmModules, Tailscale tailscale
-});
-
-
-@override $PatchClashConfigCopyWith<$Res> get realPatchConfig;@override $ProfileOverridesCopyWith<$Res> get overrides;@override $TailscaleCopyWith<$Res> get tailscale;
-
-}
-/// @nodoc
-class __$MakeRealProfileStateCopyWithImpl<$Res>
-    implements _$MakeRealProfileStateCopyWith<$Res> {
-  __$MakeRealProfileStateCopyWithImpl(this._self, this._then);
-
-  final _MakeRealProfileState _self;
-  final $Res Function(_MakeRealProfileState) _then;
-
-/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? profilesPath = null,Object? profileId = freezed,Object? rawConfig = null,Object? realPatchConfig = null,Object? overrides = null,Object? bypassPrivateRoute = null,Object? appendSystemDns = null,Object? os = freezed,Object? proxyGroups = null,Object? rules = null,Object? addedRules = null,Object? defaultUA = null,Object? authentication = null,Object? keepOverlay = null,Object? injectedProxyProviders = null,Object? injectedRuleProviders = null,Object? exitTargets = null,Object? outboundNames = freezed,Object? defaultExitTarget = freezed,Object? safeMode = null,Object? mitmModules = null,Object? tailscale = null,}) {
-  return _then(_MakeRealProfileState(
-profilesPath: null == profilesPath ? _self.profilesPath : profilesPath // ignore: cast_nullable_to_non_nullable
-as String,profileId: freezed == profileId ? _self.profileId : profileId // ignore: cast_nullable_to_non_nullable
-as int?,rawConfig: null == rawConfig ? _self._rawConfig : rawConfig // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,realPatchConfig: null == realPatchConfig ? _self.realPatchConfig : realPatchConfig // ignore: cast_nullable_to_non_nullable
-as PatchClashConfig,overrides: null == overrides ? _self.overrides : overrides // ignore: cast_nullable_to_non_nullable
-as ProfileOverrides,bypassPrivateRoute: null == bypassPrivateRoute ? _self.bypassPrivateRoute : bypassPrivateRoute // ignore: cast_nullable_to_non_nullable
-as bool,appendSystemDns: null == appendSystemDns ? _self.appendSystemDns : appendSystemDns // ignore: cast_nullable_to_non_nullable
-as bool,os: freezed == os ? _self.os : os // ignore: cast_nullable_to_non_nullable
-as String?,proxyGroups: null == proxyGroups ? _self._proxyGroups : proxyGroups // ignore: cast_nullable_to_non_nullable
-as List<ProxyGroup>,rules: null == rules ? _self._rules : rules // ignore: cast_nullable_to_non_nullable
-as List<Rule>,addedRules: null == addedRules ? _self._addedRules : addedRules // ignore: cast_nullable_to_non_nullable
-as List<Rule>,defaultUA: null == defaultUA ? _self.defaultUA : defaultUA // ignore: cast_nullable_to_non_nullable
-as String,authentication: null == authentication ? _self._authentication : authentication // ignore: cast_nullable_to_non_nullable
-as List<String>,keepOverlay: null == keepOverlay ? _self.keepOverlay : keepOverlay // ignore: cast_nullable_to_non_nullable
-as bool,injectedProxyProviders: null == injectedProxyProviders ? _self._injectedProxyProviders : injectedProxyProviders // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,injectedRuleProviders: null == injectedRuleProviders ? _self._injectedRuleProviders : injectedRuleProviders // ignore: cast_nullable_to_non_nullable
-as Map<String, dynamic>,exitTargets: null == exitTargets ? _self._exitTargets : exitTargets // ignore: cast_nullable_to_non_nullable
-as Map<String, String>,outboundNames: freezed == outboundNames ? _self._outboundNames : outboundNames // ignore: cast_nullable_to_non_nullable
-as Set<String>?,defaultExitTarget: freezed == defaultExitTarget ? _self.defaultExitTarget : defaultExitTarget // ignore: cast_nullable_to_non_nullable
-as String?,safeMode: null == safeMode ? _self.safeMode : safeMode // ignore: cast_nullable_to_non_nullable
-as bool,mitmModules: null == mitmModules ? _self._mitmModules : mitmModules // ignore: cast_nullable_to_non_nullable
-as List<MitmModuleSource>,tailscale: null == tailscale ? _self.tailscale : tailscale // ignore: cast_nullable_to_non_nullable
-as Tailscale,
-  ));
-}
-
-/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$PatchClashConfigCopyWith<$Res> get realPatchConfig {
-  
-  return $PatchClashConfigCopyWith<$Res>(_self.realPatchConfig, (value) {
-    return _then(_self.copyWith(realPatchConfig: value));
-  });
-}/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$ProfileOverridesCopyWith<$Res> get overrides {
-  
-  return $ProfileOverridesCopyWith<$Res>(_self.overrides, (value) {
-    return _then(_self.copyWith(overrides: value));
-  });
-}/// Create a copy of MakeRealProfileState
-/// with the given fields replaced by the non-null parameter values.
-@override
-@pragma('vm:prefer-inline')
-$TailscaleCopyWith<$Res> get tailscale {
-  
-  return $TailscaleCopyWith<$Res>(_self.tailscale, (value) {
-    return _then(_self.copyWith(tailscale: value));
-  });
-}
-}
-
-/// @nodoc
 mixin _$MitmModuleSource {
 
- String get name; String get path; Map<String, String> get arguments; Map<String, String> get attachments; bool get enabled; Set<String> get policies; Map<String, Object?> get network;
+ String get name; String get path;/// What was read and agreed to, which the Core runs in place of the file;
+/// without it the module is off and only its [path] keeps its attachments.
+ String? get text; Map<String, String> get arguments; Map<String, String> get attachments; Set<String> get policies; Map<String, Object?> get network;
 /// Create a copy of MitmModuleSource
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -5864,20 +5404,20 @@ $MitmModuleSourceCopyWith<MitmModuleSource> get copyWith => _$MitmModuleSourceCo
 @override
 bool operator ==(Object other) {
   final _this = this as MitmModuleSource;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MitmModuleSource&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.path, _this.path) || other.path == _this.path)&&const DeepCollectionEquality().equals(other.arguments, _this.arguments)&&const DeepCollectionEquality().equals(other.attachments, _this.attachments)&&(identical(other.enabled, _this.enabled) || other.enabled == _this.enabled)&&const DeepCollectionEquality().equals(other.policies, _this.policies)&&const DeepCollectionEquality().equals(other.network, _this.network));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is MitmModuleSource&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.text, _this.text) || other.text == _this.text)&&const DeepCollectionEquality().equals(other.arguments, _this.arguments)&&const DeepCollectionEquality().equals(other.attachments, _this.attachments)&&const DeepCollectionEquality().equals(other.policies, _this.policies)&&const DeepCollectionEquality().equals(other.network, _this.network));
 }
 
 
 @override
 int get hashCode {
   final _this = this as MitmModuleSource;
-  return Object.hash(runtimeType,_this.name,_this.path,const DeepCollectionEquality().hash(_this.arguments),const DeepCollectionEquality().hash(_this.attachments),_this.enabled,const DeepCollectionEquality().hash(_this.policies),const DeepCollectionEquality().hash(_this.network));
+  return Object.hash(runtimeType,_this.name,_this.path,_this.text,const DeepCollectionEquality().hash(_this.arguments),const DeepCollectionEquality().hash(_this.attachments),const DeepCollectionEquality().hash(_this.policies),const DeepCollectionEquality().hash(_this.network));
 }
 
 @override
 String toString() {
   final _this = this as MitmModuleSource;
-  return 'MitmModuleSource(name: ${_this.name}, path: ${_this.path}, arguments: ${_this.arguments}, attachments: ${_this.attachments}, enabled: ${_this.enabled}, policies: ${_this.policies}, network: ${_this.network})';
+  return 'MitmModuleSource(name: ${_this.name}, path: ${_this.path}, text: ${_this.text}, arguments: ${_this.arguments}, attachments: ${_this.attachments}, policies: ${_this.policies}, network: ${_this.network})';
 }
 
 
@@ -5888,7 +5428,7 @@ abstract mixin class $MitmModuleSourceCopyWith<$Res>  {
   factory $MitmModuleSourceCopyWith(MitmModuleSource value, $Res Function(MitmModuleSource) _then) = _$MitmModuleSourceCopyWithImpl;
 @useResult
 $Res call({
- String name, String path, Map<String, String> arguments, Map<String, String> attachments, bool enabled, Set<String> policies, Map<String, Object?> network
+ String name, String path, String? text, Map<String, String> arguments, Map<String, String> attachments, Set<String> policies, Map<String, Object?> network
 });
 
 
@@ -5905,14 +5445,14 @@ class _$MitmModuleSourceCopyWithImpl<$Res>
 
 /// Create a copy of MitmModuleSource
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? path = null,Object? arguments = null,Object? attachments = null,Object? enabled = null,Object? policies = null,Object? network = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? name = null,Object? path = null,Object? text = freezed,Object? arguments = null,Object? attachments = null,Object? policies = null,Object? network = null,}) {
   return _then(MitmModuleSource(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
-as String,arguments: null == arguments ? _self.arguments : arguments // ignore: cast_nullable_to_non_nullable
+as String,text: freezed == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
+as String?,arguments: null == arguments ? _self.arguments : arguments // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,attachments: null == attachments ? _self.attachments : attachments // ignore: cast_nullable_to_non_nullable
-as Map<String, String>,enabled: null == enabled ? _self.enabled : enabled // ignore: cast_nullable_to_non_nullable
-as bool,policies: null == policies ? _self.policies : policies // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,policies: null == policies ? _self.policies : policies // ignore: cast_nullable_to_non_nullable
 as Set<String>,network: null == network ? _self.network : network // ignore: cast_nullable_to_non_nullable
 as Map<String, Object?>,
   ));
@@ -5999,10 +5539,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String path,  Map<String, String> arguments,  Map<String, String> attachments,  bool enabled,  Set<String> policies,  Map<String, Object?> network)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String name,  String path,  String? text,  Map<String, String> arguments,  Map<String, String> attachments,  Set<String> policies,  Map<String, Object?> network)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _MitmModuleSource() when $default != null:
-return $default(_that.name,_that.path,_that.arguments,_that.attachments,_that.enabled,_that.policies,_that.network);case _:
+return $default(_that.name,_that.path,_that.text,_that.arguments,_that.attachments,_that.policies,_that.network);case _:
   return orElse();
 
 }
@@ -6020,10 +5560,10 @@ return $default(_that.name,_that.path,_that.arguments,_that.attachments,_that.en
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String path,  Map<String, String> arguments,  Map<String, String> attachments,  bool enabled,  Set<String> policies,  Map<String, Object?> network)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String name,  String path,  String? text,  Map<String, String> arguments,  Map<String, String> attachments,  Set<String> policies,  Map<String, Object?> network)  $default,) {final _that = this;
 switch (_that) {
 case _MitmModuleSource():
-return $default(_that.name,_that.path,_that.arguments,_that.attachments,_that.enabled,_that.policies,_that.network);case _:
+return $default(_that.name,_that.path,_that.text,_that.arguments,_that.attachments,_that.policies,_that.network);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -6040,10 +5580,10 @@ return $default(_that.name,_that.path,_that.arguments,_that.attachments,_that.en
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String path,  Map<String, String> arguments,  Map<String, String> attachments,  bool enabled,  Set<String> policies,  Map<String, Object?> network)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String name,  String path,  String? text,  Map<String, String> arguments,  Map<String, String> attachments,  Set<String> policies,  Map<String, Object?> network)?  $default,) {final _that = this;
 switch (_that) {
 case _MitmModuleSource() when $default != null:
-return $default(_that.name,_that.path,_that.arguments,_that.attachments,_that.enabled,_that.policies,_that.network);case _:
+return $default(_that.name,_that.path,_that.text,_that.arguments,_that.attachments,_that.policies,_that.network);case _:
   return null;
 
 }
@@ -6055,11 +5595,14 @@ return $default(_that.name,_that.path,_that.arguments,_that.attachments,_that.en
 
 
 class _MitmModuleSource implements MitmModuleSource {
-  const _MitmModuleSource({required this.name, required this.path,  Map<String, String> arguments = const {},  Map<String, String> attachments = const {}, this.enabled = true,  Set<String> policies = const {},  Map<String, Object?> network = const {}}): _arguments = arguments,_attachments = attachments,_policies = policies,_network = network;
+  const _MitmModuleSource({required this.name, required this.path, this.text,  Map<String, String> arguments = const {},  Map<String, String> attachments = const {},  Set<String> policies = const {},  Map<String, Object?> network = const {}}): _arguments = arguments,_attachments = attachments,_policies = policies,_network = network;
   
 
 @override final  String name;
 @override final  String path;
+/// What was read and agreed to, which the Core runs in place of the file;
+/// without it the module is off and only its [path] keeps its attachments.
+@override final  String? text;
  final  Map<String, String> _arguments;
 @override@JsonKey() Map<String, String> get arguments {
   if (_arguments is EqualUnmodifiableMapView) return _arguments;
@@ -6074,7 +5617,6 @@ class _MitmModuleSource implements MitmModuleSource {
   return EqualUnmodifiableMapView(_attachments);
 }
 
-@override@JsonKey() final  bool enabled;
  final  Set<String> _policies;
 @override@JsonKey() Set<String> get policies {
   if (_policies is EqualUnmodifiableSetView) return _policies;
@@ -6100,18 +5642,18 @@ _$MitmModuleSourceCopyWith<_MitmModuleSource> get copyWith => __$MitmModuleSourc
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MitmModuleSource&&(identical(other.name, name) || other.name == name)&&(identical(other.path, path) || other.path == path)&&const DeepCollectionEquality().equals(other.arguments, _arguments)&&const DeepCollectionEquality().equals(other.attachments, _attachments)&&(identical(other.enabled, enabled) || other.enabled == enabled)&&const DeepCollectionEquality().equals(other.policies, _policies)&&const DeepCollectionEquality().equals(other.network, _network));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MitmModuleSource&&(identical(other.name, name) || other.name == name)&&(identical(other.path, path) || other.path == path)&&(identical(other.text, text) || other.text == text)&&const DeepCollectionEquality().equals(other.arguments, _arguments)&&const DeepCollectionEquality().equals(other.attachments, _attachments)&&const DeepCollectionEquality().equals(other.policies, _policies)&&const DeepCollectionEquality().equals(other.network, _network));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,name,path,const DeepCollectionEquality().hash(_arguments),const DeepCollectionEquality().hash(_attachments),enabled,const DeepCollectionEquality().hash(_policies),const DeepCollectionEquality().hash(_network));
+    return Object.hash(runtimeType,name,path,text,const DeepCollectionEquality().hash(_arguments),const DeepCollectionEquality().hash(_attachments),const DeepCollectionEquality().hash(_policies),const DeepCollectionEquality().hash(_network));
 }
 
 @override
 String toString() {
-    return 'MitmModuleSource(name: $name, path: $path, arguments: $arguments, attachments: $attachments, enabled: $enabled, policies: $policies, network: $network)';
+    return 'MitmModuleSource(name: $name, path: $path, text: $text, arguments: $arguments, attachments: $attachments, policies: $policies, network: $network)';
 }
 
 
@@ -6122,7 +5664,7 @@ abstract mixin class _$MitmModuleSourceCopyWith<$Res> implements $MitmModuleSour
   factory _$MitmModuleSourceCopyWith(_MitmModuleSource value, $Res Function(_MitmModuleSource) _then) = __$MitmModuleSourceCopyWithImpl;
 @override @useResult
 $Res call({
- String name, String path, Map<String, String> arguments, Map<String, String> attachments, bool enabled, Set<String> policies, Map<String, Object?> network
+ String name, String path, String? text, Map<String, String> arguments, Map<String, String> attachments, Set<String> policies, Map<String, Object?> network
 });
 
 
@@ -6139,14 +5681,14 @@ class __$MitmModuleSourceCopyWithImpl<$Res>
 
 /// Create a copy of MitmModuleSource
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? path = null,Object? arguments = null,Object? attachments = null,Object? enabled = null,Object? policies = null,Object? network = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? name = null,Object? path = null,Object? text = freezed,Object? arguments = null,Object? attachments = null,Object? policies = null,Object? network = null,}) {
   return _then(_MitmModuleSource(
 name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,path: null == path ? _self.path : path // ignore: cast_nullable_to_non_nullable
-as String,arguments: null == arguments ? _self._arguments : arguments // ignore: cast_nullable_to_non_nullable
+as String,text: freezed == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
+as String?,arguments: null == arguments ? _self._arguments : arguments // ignore: cast_nullable_to_non_nullable
 as Map<String, String>,attachments: null == attachments ? _self._attachments : attachments // ignore: cast_nullable_to_non_nullable
-as Map<String, String>,enabled: null == enabled ? _self.enabled : enabled // ignore: cast_nullable_to_non_nullable
-as bool,policies: null == policies ? _self._policies : policies // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,policies: null == policies ? _self._policies : policies // ignore: cast_nullable_to_non_nullable
 as Set<String>,network: null == network ? _self._network : network // ignore: cast_nullable_to_non_nullable
 as Map<String, Object?>,
   ));

@@ -379,6 +379,8 @@ _VpnProps _$VpnPropsFromJson(Map<String, dynamic> json) => _VpnProps(
   ipv6: json['ipv6'] as bool? ?? false,
   allowBypass: json['allowBypass'] as bool? ?? true,
   dnsHijacking: json['dnsHijacking'] as bool? ?? false,
+  inet4Address: json['inet4Address'] as String? ?? '',
+  inet6Address: json['inet6Address'] as String? ?? '',
   accessControlProps: json['accessControlProps'] == null
       ? defaultAccessControlProps
       : AccessControlProps.fromJson(
@@ -392,6 +394,8 @@ Map<String, dynamic> _$VpnPropsToJson(_VpnProps instance) => <String, dynamic>{
   'ipv6': instance.ipv6,
   'allowBypass': instance.allowBypass,
   'dnsHijacking': instance.dnsHijacking,
+  'inet4Address': instance.inet4Address,
+  'inet6Address': instance.inet6Address,
   'accessControlProps': instance.accessControlProps,
 };
 
@@ -568,6 +572,23 @@ const _$LiquidGlassModeEnumMap = {
   LiquidGlassMode.ultra: 'ultra',
 };
 
+_TailscaleInbound _$TailscaleInboundFromJson(Map<String, dynamic> json) =>
+    _TailscaleInbound(
+      tcp:
+          (json['tcp'] as List<dynamic>?)
+              ?.map((e) => (e as num).toInt())
+              .toList() ??
+          const [],
+      udp:
+          (json['udp'] as List<dynamic>?)
+              ?.map((e) => (e as num).toInt())
+              .toList() ??
+          const [],
+    );
+
+Map<String, dynamic> _$TailscaleInboundToJson(_TailscaleInbound instance) =>
+    <String, dynamic>{'tcp': instance.tcp, 'udp': instance.udp};
+
 _Tailscale _$TailscaleFromJson(Map<String, dynamic> json) => _Tailscale(
   enable: json['enable'] as bool? ?? false,
   hostname: json['hostname'] as String? ?? '',
@@ -577,6 +598,9 @@ _Tailscale _$TailscaleFromJson(Map<String, dynamic> json) => _Tailscale(
   acceptRoutes: json['acceptRoutes'] as bool? ?? false,
   exitNode: json['exitNode'] as String? ?? '',
   exitNodeAllowLanAccess: json['exitNodeAllowLanAccess'] as bool? ?? false,
+  inbound: json['inbound'] == null
+      ? const TailscaleInbound()
+      : TailscaleInbound.fromJson(json['inbound'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$TailscaleToJson(_Tailscale instance) =>
@@ -589,6 +613,7 @@ Map<String, dynamic> _$TailscaleToJson(_Tailscale instance) =>
       'acceptRoutes': instance.acceptRoutes,
       'exitNode': instance.exitNode,
       'exitNodeAllowLanAccess': instance.exitNodeAllowLanAccess,
+      'inbound': instance.inbound,
     };
 
 _Config _$ConfigFromJson(Map<String, dynamic> json) => _Config(

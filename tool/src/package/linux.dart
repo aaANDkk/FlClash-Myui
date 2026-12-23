@@ -55,18 +55,19 @@ Map<String, String> debFiles(
     'DEBIAN/control':
         '${[for (final MapEntry(:key, :value) in control.entries)
           if (value != null && value != '') '$key: $value'].join('\n')}\n',
-    'usr/share/applications/$binary.desktop': _desktopEntry({
-      'Type': 'Application',
-      'Name': config['display_name'],
-      'GenericName': config['generic_name'],
-      'Icon': binary,
-      'Exec': '$binary %U',
-      'MimeType': _joined(stringList(config['supported_mime_type'])),
-      'Categories': _joined(stringList(config['categories'])),
-      'Keywords': _joined(stringList(config['keywords'])),
-      'StartupNotify': config['startup_notify'],
-      'StartupWMClass': context.linuxApplicationId,
-    }),
+    'usr/share/applications/${context.linuxApplicationId}.desktop':
+        _desktopEntry({
+          'Type': 'Application',
+          'Name': config['display_name'],
+          'GenericName': config['generic_name'],
+          'Icon': binary,
+          'Exec': '$binary %U',
+          'MimeType': _joined(stringList(config['supported_mime_type'])),
+          'Categories': _joined(stringList(config['categories'])),
+          'Keywords': _joined(stringList(config['keywords'])),
+          'StartupNotify': config['startup_notify'],
+          'StartupWMClass': context.linuxApplicationId,
+        }),
     'DEBIAN/postinst': [
       '#!/usr/bin/env sh',
       'ln -s /opt/$binary/$binary /usr/bin/$binary',
@@ -174,7 +175,7 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
       'mkdir -p %{buildroot}%{_datadir}/pixmaps',
       'cp -r $binary/* %{buildroot}%{_datadir}/%{name}',
       'ln -s %{_datadir}/%{name}/$binary %{buildroot}%{_bindir}/%{name}',
-      'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/%{name}.desktop',
+      'cp -r $binary.desktop %{buildroot}%{_datadir}/applications/${context.linuxApplicationId}.desktop',
       'cp -r $binary.png %{buildroot}%{_datadir}/pixmaps/%{name}.png',
       'cp -r $binary*.xml %{buildroot}%{_datadir}/metainfo/%{name}.appdata.xml || :',
     ].join('\n'),
@@ -189,7 +190,7 @@ String rpmSpec(PackageContext context, Map<String, dynamic> config) {
     '%files': [
       '%{_bindir}/%{name}',
       '%{_datadir}/%{name}',
-      '%{_datadir}/applications/%{name}.desktop',
+      '%{_datadir}/applications/${context.linuxApplicationId}.desktop',
       '%{_datadir}/metainfo',
     ].join('\n'),
   };

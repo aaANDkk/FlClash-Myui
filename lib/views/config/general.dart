@@ -425,11 +425,7 @@ class GeneralView extends ConsumerWidget {
     );
     return BaseScaffold(
       title: appLocalizations.general,
-      body: ListView(
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 16 + context.bottomInset,
-        ),
+      body: SectionsView(
         children: [
           generateSection(
             title: appLocalizations.startupAndBackground,

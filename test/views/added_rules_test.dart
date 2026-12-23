@@ -116,6 +116,26 @@ void main() {
     expect(find.text('b.com'), findsOneWidget);
   });
 
+  testWidgets('the TAILSCALE policy is valid only while Tailscale is on', (
+    tester,
+  ) async {
+    await pumpRules(tester, const [
+      Rule(id: 1, content: 'ts.net', ruleTarget: tailscaleOutbound, order: '1'),
+    ]);
+    final invalid = find.byTooltip(currentAppLocalizations.tip);
+    expect(invalid, findsOneWidget);
+
+    container.read(tailscaleSettingProvider.notifier).value = const Tailscale(
+      enable: true,
+    );
+    await tester.pumpAndSettle();
+    expect(invalid, findsNothing);
+
+    container.read(tailscaleSettingProvider.notifier).value = const Tailscale();
+    await tester.pumpAndSettle();
+    expect(invalid, findsOneWidget);
+  });
+
   testWidgets('checking a rule enters selection mode', (tester) async {
     await pumpRules(tester, [_rule(1, 'a.com'), _rule(2, 'b.com')]);
 

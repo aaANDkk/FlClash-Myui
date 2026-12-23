@@ -4,7 +4,7 @@ import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:flutter/widgets.dart';
-import 'package:rust_api/tray.dart';
+import 'package:native/tray.dart';
 
 import 'app_localizations.dart';
 import 'l10n_labels.dart';
@@ -38,8 +38,9 @@ bool isWindowsTaskbarDark() {
     ]);
     if (result.exitCode == 0) {
       final output = result.stdout.toString();
-      final match = RegExp(r'SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-fA-F]+)')
-          .firstMatch(output);
+      final match = RegExp(
+        r'SystemUsesLightTheme\s+REG_DWORD\s+0x([0-9a-fA-F]+)',
+      ).firstMatch(output);
       if (match != null) {
         return int.tryParse(match.group(1)!, radix: 16) == 0;
       }
@@ -110,12 +111,12 @@ class AppTray implements TrayPort {
   String getTrayIcon({
     required bool isStart,
     required bool tunEnable,
-    required bool safeMode,
+    required bool developerBuild,
     bool monochrome = true,
     bool? isTaskbarDark,
   }) {
     final status = switch ((
-      safeMode,
+      developerBuild,
       _isTemplate(monochrome) || !isStart,
       tunEnable,
     )) {
@@ -156,15 +157,16 @@ class AppTray implements TrayPort {
         icon: TrayIcon.asset(
           getTrayIcon(
             isStart: trayState.isStart && !trayState.suspended,
-            tunEnable: trayState.tunEnable,
-            safeMode: trayState.safeMode,
+            tunEnable: trayState.tunActive,
+            developerBuild: trayState.developerBuild,
             monochrome: trayState.monochromeTrayIcon,
           ),
           isTemplate: _isTemplate(trayState.monochromeTrayIcon),
           size: isMacOS ? 18 : 16,
         ),
-        toolTip: trayState.safeMode
-            ? currentAppLocalizations.safeModeAppTitle(appName)
+        toolTip: trayState.developerBuild
+            ? '${appTitle(developerBuild: true)}\n'
+                  '${currentAppLocalizations.developerNoSystemChanges}'
             : appName,
         menu: _buildMenu(trayState: trayState, read: read),
       ),

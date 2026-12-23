@@ -73,7 +73,7 @@ class TailnetBadge extends StatelessWidget {
                   AppGlyphs.power,
                   colorScheme.onSurfaceVariant,
                 ),
-                TailnetPhase.idle => mark(
+                TailnetPhase.idle || TailnetPhase.suspended => mark(
                   AppGlyphs.block,
                   colorScheme.onSurfaceVariant,
                 ),
@@ -315,6 +315,7 @@ class _TailnetHeroState extends ConsumerState<TailnetHero>
       ],
       TailnetPhase.off ||
       TailnetPhase.idle ||
+      TailnetPhase.suspended ||
       TailnetPhase.connecting => [chip(appLocalizations.controlServer)],
     };
   }

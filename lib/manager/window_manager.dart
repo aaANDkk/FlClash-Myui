@@ -12,7 +12,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rust_api/window.dart';
+import 'package:native/window.dart';
 
 const _windowGeometryDelay = Duration(milliseconds: 120);
 
@@ -496,9 +496,11 @@ class _WindowHeaderState extends ConsumerState<WindowHeader> {
       backdropOpacity: backdropOpacity,
       onDragStart: desktopWindow.startDragging,
       onActionsWidthChanged: desktopWindow.setCaptionButtonsWidth,
-      // rust_api answers title-bar double clicks on macOS by the system setting.
+      // `native` answers title-bar double clicks on macOS by the system setting.
       onDoubleTap: system.isMacOS ? null : caption.toggleMaximized,
-      title: system.isMacOS ? const Text(appName) : null,
+      title: system.isMacOS
+          ? Text(appTitle(developerBuild: ref.watch(isDeveloperBuildProvider)))
+          : null,
       actions: system.isMacOS
           ? null
           : WindowHeaderActions(

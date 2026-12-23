@@ -146,8 +146,8 @@ class RouteTracker extends _$RouteTracker {
       _cancelRetry();
       unawaited(_feed?.cancel());
     });
-    final safeMode = ref.read(safeModeProvider);
-    if (safeMode) {
+    final developerBuild = ref.read(isDeveloperBuildProvider);
+    if (developerBuild) {
       ref.listen(isStartProvider, (_, _) => _scheduleSyncProxied());
       ref.listen(suspendProvider, (_, _) => _scheduleSyncProxied());
     }
@@ -166,10 +166,10 @@ class RouteTracker extends _$RouteTracker {
         _dropSync();
       }
     });
-    return RouteState(proxied: safeMode && _hostProxied);
+    return RouteState(proxied: developerBuild && _hostProxied);
   }
 
-  /// Followed only in safe mode, where the Core never starts its listeners.
+  /// Followed only in a Developer build, where the Core never starts its listeners.
   bool get _hostProxied =>
       ref.read(isStartProvider) && !ref.read(suspendProvider);
 
@@ -202,7 +202,7 @@ class RouteTracker extends _$RouteTracker {
     state = state.copyWith(
       coreEpoch: snapshot.coreEpoch,
       routeVersion: snapshot.routeVersion,
-      proxied: ref.read(safeModeProvider) ? null : snapshot.running,
+      proxied: ref.read(isDeveloperBuildProvider) ? null : snapshot.running,
       hostEpoch: state.synced ? state.hostEpoch : state.hostEpoch + 1,
       synced: true,
       live: true,

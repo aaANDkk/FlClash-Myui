@@ -1525,7 +1525,6 @@ class RiskChecksCard extends StatelessWidget {
               if (isWide) const Spacer(),
             ],
             _FlagGroupRow(
-              singleLine: isWide,
               title: switch (group) {
                 IpRiskGroup.datacenter => l.ipRiskHostingOrProxy,
                 IpRiskGroup.blacklist => l.ipRiskBlacklist,
@@ -1547,13 +1546,11 @@ class _FlagGroupRow extends StatelessWidget {
     required this.title,
     required this.checks,
     required this.homeBroadband,
-    required this.singleLine,
   });
 
   final String title;
   final List<IpRiskCheck> checks;
   final bool homeBroadband;
-  final bool singleLine;
 
   @override
   Widget build(BuildContext context) {
@@ -1588,11 +1585,9 @@ class _FlagGroupRow extends StatelessWidget {
             hit: false,
           ),
           home: true,
-          singleLine: singleLine,
         )
       else
-        for (final check in checks)
-          _RiskFlagPill(check: check, singleLine: singleLine),
+        for (final check in checks) _RiskFlagPill(check: check),
     ];
 
     return Column(
@@ -1607,18 +1602,11 @@ class _FlagGroupRow extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        if (singleLine)
-          FittedBox(
-            alignment: AlignmentDirectional.centerStart,
-            fit: BoxFit.scaleDown,
-            child: Row(spacing: ipFlagPillSpacing, children: pills),
-          )
-        else
-          Wrap(
-            spacing: ipFlagPillSpacing,
-            runSpacing: ipFlagPillSpacing,
-            children: pills,
-          ),
+        Wrap(
+          spacing: ipFlagPillSpacing,
+          runSpacing: ipFlagPillSpacing,
+          children: pills,
+        ),
       ],
     );
   }
@@ -1628,12 +1616,10 @@ class _RiskFlagPill extends StatelessWidget {
   const _RiskFlagPill({
     required this.check,
     this.home = false,
-    required this.singleLine,
   });
 
   final IpRiskCheck check;
   final bool home;
-  final bool singleLine;
 
   @override
   Widget build(BuildContext context) {
@@ -1663,7 +1649,6 @@ class _RiskFlagPill extends StatelessWidget {
       home
           ? context.appLocalizations.ipRiskHomeBroadband
           : riskCheckLabel(context, check.name),
-      maxLines: singleLine ? 1 : null,
       style: AppTextStyle.caption1
           .of(context, emphasized: hit || home)
           .copyWith(color: color),
@@ -1683,7 +1668,7 @@ class _RiskFlagPill extends StatelessWidget {
         spacing: ipFlagPillIconGap,
         children: [
           leading,
-          if (singleLine) label else Flexible(child: label),
+          Flexible(child: label),
         ],
       ),
     );

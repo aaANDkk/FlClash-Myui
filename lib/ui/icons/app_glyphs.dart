@@ -570,6 +570,12 @@ abstract final class AppGlyphs {
   static const dragHandle = Glyphs.dragHandle;
 
   static const sort = Glyphs.sort;
+  static const sortDone = Glyph([
+    GlyphPath(
+      'M4 7H20 M4 12H13 M4 17H9 M12.5 16L15.5 19L21 12.5',
+      role: GlyphRole.line,
+    ),
+  ], matchTextDirection: true);
 
   static const filter = Glyph([
     GlyphPolyline([
@@ -1214,22 +1220,46 @@ abstract final class AppGlyphs {
     ], role: GlyphRole.line),
   ]);
 
-  static const layers = Glyph([
+  static const resourceBox = Glyph([
+    GlyphPolyline(
+      [
+        GlyphVertex(4, 11, 1),
+        GlyphVertex(20, 11, 1),
+        GlyphVertex(20, 19, 2.5),
+        GlyphVertex(4, 19, 2.5),
+      ],
+      closed: true,
+      role: GlyphRole.line,
+    ),
     GlyphPolyline([
-      GlyphVertex(12, 3, 1.5),
-      GlyphVertex(20.8, 7.6, 1.2),
-      GlyphVertex(12, 12.2, 1.5),
-      GlyphVertex(3.2, 7.6, 1.2),
-    ], closed: true),
-    GlyphPolyline([
-      GlyphVertex(3.2, 12),
-      GlyphVertex(12, 16.6, 1.5),
-      GlyphVertex(20.8, 12),
+      GlyphVertex(6.5, 11),
+      GlyphVertex(6.5, 8, 1),
+      GlyphVertex(11, 8, 1),
+      GlyphVertex(11, 11),
     ], role: GlyphRole.line),
     GlyphPolyline([
-      GlyphVertex(3.2, 16.4),
-      GlyphVertex(12, 21, 1.5),
-      GlyphVertex(20.8, 16.4),
+      GlyphVertex(13, 11),
+      GlyphVertex(13, 5, 1),
+      GlyphVertex(17.5, 5, 1),
+      GlyphVertex(17.5, 11),
+    ], role: GlyphRole.line),
+  ]);
+
+  static const layers = Glyph([
+    GlyphPolyline(
+      [
+        GlyphVertex(12, 5, 1),
+        GlyphVertex(20, 9, 1),
+        GlyphVertex(12, 13, 1),
+        GlyphVertex(4, 9, 1),
+      ],
+      closed: true,
+      role: GlyphRole.line,
+    ),
+    GlyphPolyline([
+      GlyphVertex(4, 15),
+      GlyphVertex(12, 19, 1),
+      GlyphVertex(20, 15),
     ], role: GlyphRole.line),
   ]);
 

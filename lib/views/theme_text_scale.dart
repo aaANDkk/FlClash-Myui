@@ -138,7 +138,7 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
       context,
     ).clamp(minTextScale, maxTextScale).toDouble();
     final scale = _draft ?? (textScale.enable ? textScale.scale : systemScale);
-    final percent = '${(scale * 100).round()}%';
+    final percent = scale.percentText;
     final level = context.raisedSurfaceLevel;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,7 +150,8 @@ class _ThemeTextScaleItemState extends ConsumerState<ThemeTextScaleItem> {
           ),
           actions: [
             if (textScale.enable && textScale.scale != 1)
-              ThemeResetButton(
+              themeResetAction(
+                context,
                 onPressed: () => _update((state) => state.copyWith(scale: 1)),
               ),
           ],

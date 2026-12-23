@@ -225,11 +225,9 @@ class _CustomProxyGroupsSectionState
         child: SliverMainAxisGroup(
           slivers: [
             SliverToBoxAdapter(
-              child: TonalButtonTheme(
-                child: ListHeader(
-                  title: appLocalizations.proxyGroup,
-                  actions: _buildActions(ids, selected),
-                ),
+              child: ListHeader(
+                title: appLocalizations.proxyGroup,
+                actions: _buildActions(ids, selected),
               ),
             ),
             if (proxyGroups != null && proxyGroups.isEmpty)

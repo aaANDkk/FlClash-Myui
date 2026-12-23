@@ -362,7 +362,7 @@ void main() {
     );
 
     expect(button.center.dy, closeTo(row.center.dy, 1));
-    expect(button.right, closeTo(row.right - 16, 1));
+    expect(button.right, closeTo(row.right - ListInsets.wide.trailing, 1));
     expect(tester.getTopLeft(desc).dy, greaterThanOrEqualTo(row.bottom));
   });
 

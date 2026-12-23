@@ -2,8 +2,10 @@ package com.follow.clash.core
 
 import com.follow.clash.core.mobile.Mobile
 
-fun interface FrameReceiver {
+interface FrameReceiver {
     fun onFrame(frame: ByteArray): Boolean
+
+    fun onClosed()
 }
 
 interface PlatformHost {

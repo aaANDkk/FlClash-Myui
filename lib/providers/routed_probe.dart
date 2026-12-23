@@ -11,13 +11,16 @@ import 'route_state.dart';
 
 enum ProbePhase { empty, probing, fresh, failed }
 
+typedef ProbeKept<V> = ({V value, String route});
+
 @immutable
 class ProbeEntry<V> {
-  const ProbeEntry({required this.phase, this.value, this.stamp});
+  const ProbeEntry({required this.phase, this.value, this.stamp, this.kept});
 
   final ProbePhase phase;
   final V? value;
   final RouteStamp? stamp;
+  final ProbeKept<V>? kept;
 
   bool get isLoading => phase == ProbePhase.probing;
 
@@ -26,10 +29,11 @@ class ProbeEntry<V> {
       other is ProbeEntry<V> &&
       other.phase == phase &&
       other.value == value &&
-      other.stamp == stamp;
+      other.stamp == stamp &&
+      other.kept == kept;
 
   @override
-  int get hashCode => Object.hash(phase, value, stamp);
+  int get hashCode => Object.hash(phase, value, stamp, kept);
 }
 
 @immutable
@@ -62,10 +66,12 @@ class ProbeAnswer<V> {
     this.value,
     this.coreEpoch,
     this.routeVersion,
+    this.route,
     this.timedOut = false,
   });
 
   final V? value;
+  final String? route;
   final int? coreEpoch;
   final int? routeVersion;
   final bool timedOut;
@@ -262,10 +268,18 @@ mixin RoutedProbe<K, V>
       _retries.remove(target)?.cancel();
       _launchPicks[target] = route.picks;
       if (due != _Ask.confirm) cooled.add(target);
+      final entry = entries[target];
       if (!due.keepsEntry) {
         entries[target] = ProbeEntry(
           phase: ProbePhase.probing,
-          value: due.keepsValue ? entries[target]?.value : null,
+          value: due.keepsValue ? entry?.value : null,
+          kept: due == _Ask.move ? entry?.kept : null,
+        );
+      } else if (entry?.kept != null) {
+        entries[target] = ProbeEntry(
+          phase: entry!.phase,
+          value: entry.value,
+          stamp: entry.stamp,
         );
       }
     }
@@ -339,7 +353,7 @@ mixin RoutedProbe<K, V>
       _reprobe(target, entries);
     } else {
       _staleUnder.remove(target);
-      final settled = _settledEntry(answer.value, stamp);
+      final settled = _settledEntry(answer, stamp);
       _show(target, settled, entries, timedOut: answer.timedOut);
     }
     for (final MapEntry(key: other, value: answer) in answers.entries) {
@@ -368,12 +382,16 @@ mixin RoutedProbe<K, V>
     }
   }
 
-  ProbeEntry<V> _settledEntry(V? value, RouteStamp stamp) {
-    final failed = value == null || isFailure(value);
+  ProbeEntry<V> _settledEntry(ProbeAnswer<V> answer, RouteStamp stamp) {
+    final ProbeAnswer(:value, :route) = answer;
+    if (value == null || isFailure(value)) {
+      return ProbeEntry(phase: ProbePhase.failed, value: value, stamp: stamp);
+    }
     return ProbeEntry(
-      phase: failed ? ProbePhase.failed : ProbePhase.fresh,
+      phase: ProbePhase.fresh,
       value: value,
       stamp: stamp,
+      kept: route == null ? null : (value: value, route: route),
     );
   }
 
@@ -512,7 +530,10 @@ mixin RoutedProbe<K, V>
   void _reprobe(K target, Map<K, ProbeEntry<V>> entries) {
     _forgetFailures(target);
     if (_watchers.containsKey(target)) {
-      entries[target] = ProbeEntry(phase: ProbePhase.probing);
+      entries[target] = ProbeEntry(
+        phase: ProbePhase.probing,
+        kept: entries[target]?.kept,
+      );
       _queue(target, _Ask.move);
       _settle ??= Timer(moveSettleDuration, _settled);
     } else {

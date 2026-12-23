@@ -37,7 +37,7 @@ void main() {
   test('glyphs inside filled buttons are drawn filled', () {
     final offenders = <String>[];
 
-    for (final entity in sourceEntities()) {
+    for (final entity in sourceEntities(uiSourceRoots)) {
       if (entity is! File ||
           !entity.path.endsWith('.dart') ||
           entity.path.contains('/generated/')) {

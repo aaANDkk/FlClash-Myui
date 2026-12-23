@@ -9,15 +9,27 @@ void main() {
 
     test('windows loads ico files from the windows directory', () {
       expect(
-        windows.getTrayIcon(isStart: false, tunEnable: false, safeMode: false),
+        windows.getTrayIcon(
+          isStart: false,
+          tunEnable: false,
+          developerBuild: false,
+        ),
         'assets/images/tray/windows/status_1.ico',
       );
       expect(
-        windows.getTrayIcon(isStart: true, tunEnable: false, safeMode: false),
+        windows.getTrayIcon(
+          isStart: true,
+          tunEnable: false,
+          developerBuild: false,
+        ),
         'assets/images/tray/windows/status_2.ico',
       );
       expect(
-        windows.getTrayIcon(isStart: true, tunEnable: true, safeMode: false),
+        windows.getTrayIcon(
+          isStart: true,
+          tunEnable: true,
+          developerBuild: false,
+        ),
         'assets/images/tray/windows/status_3.ico',
       );
     });
@@ -32,7 +44,7 @@ void main() {
         darkWindows.getTrayIcon(
           isStart: false,
           tunEnable: false,
-          safeMode: false,
+          developerBuild: false,
         ),
         'assets/images/tray/windows/status_1_dark.ico',
       );
@@ -40,7 +52,7 @@ void main() {
         darkWindows.getTrayIcon(
           isStart: true,
           tunEnable: false,
-          safeMode: false,
+          developerBuild: false,
         ),
         'assets/images/tray/windows/status_2.ico',
       );
@@ -48,15 +60,27 @@ void main() {
 
     test('linux loads png files from the unix directory', () {
       expect(
-        linux.getTrayIcon(isStart: false, tunEnable: false, safeMode: false),
+        linux.getTrayIcon(
+          isStart: false,
+          tunEnable: false,
+          developerBuild: false,
+        ),
         'assets/images/tray/unix/status_1.png',
       );
       expect(
-        linux.getTrayIcon(isStart: true, tunEnable: false, safeMode: false),
+        linux.getTrayIcon(
+          isStart: true,
+          tunEnable: false,
+          developerBuild: false,
+        ),
         'assets/images/tray/unix/status_2.png',
       );
       expect(
-        linux.getTrayIcon(isStart: true, tunEnable: true, safeMode: false),
+        linux.getTrayIcon(
+          isStart: true,
+          tunEnable: true,
+          developerBuild: false,
+        ),
         'assets/images/tray/unix/status_3.png',
       );
     });
@@ -71,7 +95,7 @@ void main() {
           macOS.getTrayIcon(
             isStart: isStart,
             tunEnable: tunEnable,
-            safeMode: false,
+            developerBuild: false,
           ),
           'assets/images/tray/macos/status_1.png',
         );
@@ -79,7 +103,7 @@ void main() {
     });
 
     test('macOS shows the color icons once monochrome is off', () {
-      for (final (isStart, tunEnable, safeMode, status) in [
+      for (final (isStart, tunEnable, developerBuild, status) in [
         (false, false, false, 1),
         (true, false, false, 2),
         (true, true, false, 3),
@@ -89,7 +113,7 @@ void main() {
           macOS.getTrayIcon(
             isStart: isStart,
             tunEnable: tunEnable,
-            safeMode: safeMode,
+            developerBuild: developerBuild,
             monochrome: false,
           ),
           'assets/images/tray/unix/status_$status.png',
@@ -97,7 +121,7 @@ void main() {
       }
     });
 
-    test('safe mode shows its own icon whatever the core is doing', () {
+    test('a Developer build shows its own icon whatever the core is doing', () {
       for (final (isStart, tunEnable) in [
         (false, false),
         (true, false),
@@ -107,7 +131,7 @@ void main() {
           windows.getTrayIcon(
             isStart: isStart,
             tunEnable: tunEnable,
-            safeMode: true,
+            developerBuild: true,
           ),
           'assets/images/tray/windows/status_4.ico',
         );
@@ -115,7 +139,7 @@ void main() {
           linux.getTrayIcon(
             isStart: isStart,
             tunEnable: tunEnable,
-            safeMode: true,
+            developerBuild: true,
           ),
           'assets/images/tray/unix/status_4.png',
         );
@@ -123,7 +147,7 @@ void main() {
           macOS.getTrayIcon(
             isStart: isStart,
             tunEnable: tunEnable,
-            safeMode: true,
+            developerBuild: true,
           ),
           'assets/images/tray/macos/status_4.png',
         );

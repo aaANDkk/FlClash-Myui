@@ -488,9 +488,7 @@ void main() {
     await tester.pumpWidget(
       TestApp(
         wrapInProviderScope: true,
-        overrides: [
-          viewSizeProvider.overrideWithBuild((_, _) => const Size(400, 600)),
-        ],
+        overrides: [testViewSize(tester, const Size(400, 600))],
         child: Builder(
           builder: (context) => TextButton(
             onPressed: () => BaseNavigator.push(context, page),
@@ -599,7 +597,7 @@ void main() {
         onAdd: () {},
         emptyLabel: 'Empty',
         idOf: (item) => item,
-        sectionsOf: (ref, query, {required atTop}) => const [],
+        sectionsOf: (ref, query) => const [],
       );
       await tester.pumpWidget(
         TestApp(
@@ -665,7 +663,7 @@ void main() {
             emptyLabel: 'Empty',
             idOf: (item) => item,
             itemsTitle: 'Custom',
-            sectionsOf: (ref, query, {required atTop}) => arrived,
+            sectionsOf: (ref, query) => arrived,
           ),
         ),
       ),

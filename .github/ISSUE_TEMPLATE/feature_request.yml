@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        先在最新版里找一下，很多功能在“工具 → 进阶配置”里。一个 issue 只提一个功能。/ Look in the latest release first; many features are under "Tools → Advanced configuration". One feature per issue.
+        先在最新版里找一下，很多功能在“工具 → 网络与核心”和“配置 → 配置资源”里。一个 issue 只提一个功能。/ Look in the latest release first; many features are under "Tools → Network & core" and "Profiles → Profile resources". One feature per issue.
   - type: textarea
     id: problem
     attributes:

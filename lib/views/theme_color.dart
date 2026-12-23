@@ -21,25 +21,14 @@ final themeLiquidGlassProvider = themeSettingProvider.select(
   (state) => state.liquidGlass != LiquidGlassMode.none,
 );
 
-class ThemeResetButton extends StatelessWidget {
-  const ThemeResetButton({super.key, required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return TonalButtonTheme(
-      size: TonalButtonSize.section,
-      child: ElasticPress(
-        child: IconButton(
-          tooltip: context.appLocalizations.reset,
-          onPressed: onPressed,
-          icon: const GlyphIcon(AppGlyphs.reset),
-        ),
-      ),
-    );
-  }
-}
+IconButtonData themeResetAction(
+  BuildContext context, {
+  required VoidCallback onPressed,
+}) => IconButtonData(
+  glyph: AppGlyphs.reset,
+  tooltip: context.appLocalizations.reset,
+  onPressed: onPressed,
+);
 
 class ThemePrimaryColorItem extends ConsumerWidget {
   const ThemePrimaryColorItem({super.key});
@@ -189,7 +178,10 @@ class ThemePrimaryColorItem extends ConsumerWidget {
           ),
           actions: [
             if (!themeColors.isDefault)
-              ThemeResetButton(onPressed: () => _handleReset(context, ref)),
+              themeResetAction(
+                context,
+                onPressed: () => _handleReset(context, ref),
+              ),
           ],
         ),
         Padding(

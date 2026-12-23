@@ -8,10 +8,12 @@ import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
+import 'package:fl_clash/providers/config.dart';
 import 'package:fl_clash/providers/database.dart';
 import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
+import 'package:fl_clash/views/profiles/extend/added_rules.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -389,6 +391,13 @@ class MitmModuleView extends ConsumerWidget {
             itemBuilder: (argument) => _argumentItem(ref, module, argument),
             footer: _argumentsFooter(content),
           ),
+        if (content != null)
+          SliverToBoxAdapter(
+            child: ExitsSection.module(
+              ref.watch(currentProfileIdProvider),
+              policies: content.read.namedPolicies,
+            ),
+          ),
         if (resources.isNotEmpty)
           generateSliverSection<MitmModuleResourceStatus?>(
             title: appLocalizations.mitmResources,
@@ -444,61 +453,56 @@ class MitmModuleView extends ConsumerWidget {
                 builder: (cacheExtent) => CustomScrollView(
                   scrollCacheExtent: cacheExtent,
                   slivers: [
-                    SliverPadding(
-                      padding: context.listInsets.page().copyWith(
-                        top: context.sectionsTopPadding,
-                        bottom: 16 + context.bottomInset,
-                      ),
-                      sliver: SliverMainAxisGroup(
-                        slivers: [
+                    SliverSections(
+                      bottom: 16,
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: generateSection(
+                            items: [
+                              ListItem.toggle(
+                                title: Text(appLocalizations.enabled),
+                                value: module.enabled,
+                                onChanged: (value) =>
+                                    setMitmModuleEnabled(ref, module, value),
+                              ),
+                            ],
+                            footer: _aboutFooter(
+                              appLocalizations,
+                              module,
+                              content,
+                              readError: details.hasValue
+                                  ? null
+                                  : details.error,
+                            ),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: generateSection(
+                            title: appLocalizations.source,
+                            items: _sourceItems(context, ref, module),
+                          ),
+                        ),
+                        if (!module.isRemote)
                           SliverToBoxAdapter(
                             child: generateSection(
-                              items: [
-                                ListItem.toggle(
-                                  title: Text(appLocalizations.enabled),
-                                  value: module.enabled,
-                                  onChanged: (value) =>
-                                      setMitmModuleEnabled(ref, module, value),
-                                ),
-                              ],
-                              footer: _aboutFooter(
-                                appLocalizations,
-                                module,
-                                content,
-                                readError: details.hasValue
-                                    ? null
-                                    : details.error,
-                              ),
+                              title: appLocalizations.mitmAttachments,
+                              items: _attachmentItems(context, ref, module),
+                              footer: appLocalizations.mitmAttachmentsDesc,
+                              last: content == null && networkChanges.isEmpty,
                             ),
                           ),
-                          SliverToBoxAdapter(
-                            child: generateSection(
-                              title: appLocalizations.source,
-                              items: _sourceItems(context, ref, module),
-                            ),
+                        NextFrame.sliver(
+                          child: _deferredSlivers(
+                            context,
+                            ref,
+                            module: module,
+                            content: content,
+                            status: status,
+                            networkChanges: networkChanges,
+                            resources: resources,
                           ),
-                          if (!module.isRemote)
-                            SliverToBoxAdapter(
-                              child: generateSection(
-                                title: appLocalizations.mitmAttachments,
-                                items: _attachmentItems(context, ref, module),
-                                footer: appLocalizations.mitmAttachmentsDesc,
-                                last: content == null && networkChanges.isEmpty,
-                              ),
-                            ),
-                          NextFrame.sliver(
-                            child: _deferredSlivers(
-                              context,
-                              ref,
-                              module: module,
-                              content: content,
-                              status: status,
-                              networkChanges: networkChanges,
-                              resources: resources,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

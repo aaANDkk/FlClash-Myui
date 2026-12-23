@@ -1,9 +1,9 @@
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/api/errors.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/form/form.dart';
 import 'package:fl_clash/models/clash_config.dart';
 import 'package:fl_clash/models/profile.dart';
-import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/config/rules.dart';
@@ -22,17 +22,41 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
   final _key = uniqueId;
   late int _profileId;
 
+  Future<OutboundPick?> _pickTarget(
+    BuildContext context,
+    OutboundPick current,
+  ) {
+    final profileId = _profileId;
+    final disabled =
+        (ref.read(profileDisabledRuleIdsProvider(profileId)).value ??
+                const <int>[])
+            .toSet();
+    final exits = {
+      ...customExitsOf([
+        ...?ref
+            .read(globalRulesProvider)
+            .value
+            ?.where((rule) => !disabled.contains(rule.id)),
+      ]),
+      if (current.exit) current.name,
+    };
+    return showNestedSheet<OutboundPick>(
+      context,
+      builder: (_) => _OutboundSheet(
+        profileId: profileId,
+        title: context.appLocalizations.splitStrategy,
+        exits: exits,
+        selectedOf: (_) => current,
+      ),
+    );
+  }
+
   Future<void> _handleAddOrUpdate([Rule? rule]) async {
-    final exits = customExitsOf([
-      ...?ref.read(profileRulesProvider(_profileId)).value,
-      ...?ref.read(globalRulesProvider).value,
-    ]);
     final res = await showFormSheet<Rule>(
       context: context,
-      builder: (_) => RuleForm(
-        rule: rule,
-        exits: exits,
-        meshOutbounds: ref.read(meshOutboundsProvider),
+      props: nestedPagedSheetProps,
+      builder: (_) => NestedPagedSheet(
+        builder: (_) => RuleForm(rule: rule, pickTarget: _pickTarget),
       ),
     );
     if (res == null) {
@@ -97,7 +121,13 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
     _profileId = ProfileIdProvider.of(context)!.profileId;
   }
 
-  Widget _buildRuleItem(List<Rule> rules, int index, Set<dynamic> selected) {
+  Widget _buildRuleItem(
+    List<Rule> rules,
+    int index,
+    Set<dynamic> selected,
+    List<String> meshOutbounds,
+    Set<String>? names,
+  ) {
     final rule = rules[index];
     return ReorderDragStartListener(
       key: ObjectKey(rule),
@@ -110,6 +140,17 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
             isEditing: selected.isNotEmpty,
             isSelected: selected.contains(rule.id),
             rule: rule,
+            meshOutbounds: meshOutbounds,
+            invalidMessageOf: (rule) =>
+                names == null ||
+                    rule.customExit ||
+                    outboundDefined(
+                      rule.ruleTarget ?? '',
+                      defined: names,
+                      mesh: meshOutbounds,
+                    )
+                ? null
+                : context.appLocalizations.invalidPolicy(rule.ruleTarget ?? ''),
             onSelected: () {
               _handleSelected(rule.id);
             },
@@ -128,6 +169,9 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
     _profileId = ProfileIdProvider.of(context)!.profileId;
     final addedRules = ref.watch(profileRulesProvider(_profileId)).value ?? [];
     final selectedRules = ref.watch(itemsProvider(_key));
+    final meshOutbounds = ref.watch(meshOutboundsProvider);
+    final outbounds = _watchOutbounds(ref, _profileId);
+    final names = outbounds == null ? null : _namesOf(outbounds);
     return PopGuard(
       onPop: selectedRules.isEmpty
           ? null
@@ -173,10 +217,21 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
           ),
           SliverPrismReorderableList(
             itemCount: addedRules.length,
-            itemBuilder: (_, index) =>
-                _buildRuleItem(addedRules, index, selectedRules),
+            itemBuilder: (_, index) => _buildRuleItem(
+              addedRules,
+              index,
+              selectedRules,
+              meshOutbounds,
+              names,
+            ),
             proxyDecorator: (child, index, animation) => commonProxyDecorator(
-              _buildRuleItem(addedRules, index, selectedRules),
+              _buildRuleItem(
+                addedRules,
+                index,
+                selectedRules,
+                meshOutbounds,
+                names,
+              ),
               index,
               animation,
             ),
@@ -206,41 +261,34 @@ class _AddedRulesContentState extends ConsumerState<AddedRulesContent> {
 bool _runsScript(Profile? profile) =>
     profile?.type != ProfileType.custom && profile?.scriptId != null;
 
-/// A custom profile has no profile file: its own groups, the app's proxies
-/// and its own rules stand in.
+/// A custom profile has no profile file: its own groups, the app proxies they
+/// name and its own rules stand in.
 ClashConfig? _watchOutbounds(WidgetRef ref, int profileId) {
   if (ref.watch(
     profileProvider(
       profileId,
     ).select((state) => state?.type == ProfileType.custom),
   )) {
-    final groups = ref.watch(proxyGroupsProvider(profileId)).value;
+    final data = ref.watch(customProfileDataProvider(profileId));
     final proxies = ref.watch(customProxiesProvider).value;
     final rules = ref.watch(profileRulesProvider(profileId)).value;
-    if (groups == null || proxies == null || rules == null) {
+    if (data == null || proxies == null || rules == null) {
       return null;
     }
     return ClashConfig(
-      proxyGroups: groups,
+      proxyGroups: data.proxyGroups,
       rules: rules,
       proxies: [
         for (final proxy in proxies)
           if (proxy.definition case {
             'name': final String name,
             'type': final String type,
-          })
+          } when data.namedProxies.contains(name))
             Proxy(name: name, type: type),
       ],
     );
   }
-  final scripted = ref.watch(profileProvider(profileId).select(_runsScript))
-      ? ref.watch(scriptOutboundsProvider(profileId))
-      : const AsyncData<ClashConfig?>(null);
-  return switch (scripted) {
-    AsyncData(value: final config?) => config,
-    AsyncData() => ref.watch(clashConfigProvider(profileId)).value,
-    _ => null,
-  };
+  return ref.watch(clashConfigProvider(profileId)).value;
 }
 
 String? _watchFallback(WidgetRef ref, int profileId) =>
@@ -257,116 +305,157 @@ Set<String> _namesOf(ClashConfig config) => {
   for (final item in config.proxies) item.name,
 };
 
-/// The exits a profile's added rules and the enabled MITM modules name; a
-/// custom profile has only the modules'.
-class ExitsSection extends ConsumerWidget {
+class _OutboundSheet extends ConsumerWidget {
   final int profileId;
-  final bool modulesOnly;
+  final String title;
+  final OutboundPick? Function(WidgetRef ref) selectedOf;
 
-  const ExitsSection(this.profileId, {super.key, this.modulesOnly = false});
+  /// The exit being mapped, whose default then leads the sheet.
+  final String? exit;
+  final Iterable<String> exits;
 
-  List<String> _watchExits(WidgetRef ref, Map<String, List<String>> modules) {
-    if (modulesOnly) {
-      return modules.keys.toList();
+  const _OutboundSheet({
+    required this.profileId,
+    required this.title,
+    required this.selectedOf,
+    this.exit,
+    this.exits = const [],
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appLocalizations = context.appLocalizations;
+    final exit = this.exit;
+    const defaultPick = (name: '', exit: false);
+    final outbounds = ref.watch(profileProvider(profileId).select(_runsScript))
+        ? ref.watch(clashConfigProvider(profileId))
+        : const AsyncData(ClashConfig());
+    if (outbounds case AsyncError(:final error)) {
+      return Scaffold(
+        title: title,
+        body: NullStatus(
+          label: appLocalizations.scriptFailed,
+          description: switch (error) {
+            CoreMethodException(:final rejection) => rejection,
+            _ => '$error',
+          },
+          illustration: NullStatusIllustration.error,
+          action: exit == null
+              ? null
+              : TonalButton(
+                  size: TonalButtonSize.bar,
+                  label: appLocalizations.exitDefault,
+                  onPressed: () => Navigator.of(context).pop(defaultPick),
+                ),
+        ),
+      );
     }
+    final clashConfig = _watchOutbounds(ref, profileId);
+    final fallback = _watchFallback(ref, profileId);
+    final groups = clashConfig?.proxyGroups ?? const [];
+    final proxies = clashConfig?.proxies ?? const [];
+    final groupTypes = {for (final item in groups) item.name: item.type.name};
+    final proxyTypes = {for (final item in proxies) item.name: item.type};
+    OutboundPick outbound(String name) => (name: name, exit: false);
+    return SelectionSheet<OutboundPick>(
+      title: title,
+      sections: [
+        if (exit != null)
+          SelectionSection(
+            items: const [defaultPick],
+            subtitleBuilder: (_, _) =>
+                groupTypes.containsKey(exit) || proxyTypes.containsKey(exit)
+                ? exit
+                : fallback,
+          ),
+        SelectionSection(
+          label: appLocalizations.basicStrategy,
+          items: [
+            for (final name in RuleTarget.ruleTargetNames)
+              if (!groupTypes.containsKey(name)) outbound(name),
+            ...ref.watch(meshOutboundsProvider).map(outbound),
+          ],
+        ),
+        SelectionSection(
+          label: appLocalizations.ruleTarget,
+          items: groupTypes.keys.map(outbound).toList(),
+          subtitleBuilder: (_, item) => groupTypes[item.name] ?? '',
+        ),
+        SelectionSection(
+          label: appLocalizations.proxies,
+          items: proxyTypes.keys.map(outbound).toList(),
+          subtitleBuilder: (_, item) => proxyTypes[item.name] ?? '',
+        ),
+        if (exits.isNotEmpty)
+          SelectionSection(
+            label: appLocalizations.existingExits,
+            items: [for (final name in exits) (name: name, exit: true)],
+          ),
+      ],
+      labelBuilder: (item) =>
+          item.name.isEmpty ? appLocalizations.exitDefault : item.name,
+      selectedOf: selectedOf,
+      onSelected: (item) => Navigator.of(context).pop(item),
+      loadingStatus: outbounds is AsyncLoading
+          ? const NullStatus(illustration: NullStatusIllustration.proxies)
+          : null,
+    );
+  }
+}
+
+class ExitsSection extends ConsumerWidget {
+  final int? profileId;
+  final Set<String>? policies;
+
+  const ExitsSection(int this.profileId, {super.key}) : policies = null;
+
+  const ExitsSection.module(
+    this.profileId, {
+    super.key,
+    required Set<String> this.policies,
+  });
+
+  List<String> _watchExits(WidgetRef ref) {
+    if (policies case final policies?) {
+      return policies.toList();
+    }
+    final profileId = this.profileId!;
     final own = ref.watch(profileRulesProvider(profileId)).value ?? const [];
     final global = ref.watch(globalRulesProvider).value ?? const [];
     final disabled =
         (ref.watch(profileDisabledRuleIdsProvider(profileId)).value ??
                 const <int>[])
             .toSet();
-    return {
-      ...customExitsOf([
-        ...own,
-        ...global.where((rule) => !disabled.contains(rule.id)),
-      ]),
-      ...modules.keys,
-    }.toList();
+    return customExitsOf([
+      ...own,
+      ...global.where((rule) => !disabled.contains(rule.id)),
+    ]).toList();
   }
 
   Future<void> _handleSelect(
     BuildContext context,
     WidgetRef ref,
+    int profileId,
     String exit,
   ) async {
-    final res = await showNestedSheet<String>(
+    final pick = await showNestedSheet<OutboundPick>(
       context,
-      builder: (context) => Consumer(
-        builder: (_, ref, _) {
-          final appLocalizations = context.appLocalizations;
-          final scripted =
-              ref.watch(profileProvider(profileId).select(_runsScript))
-              ? ref.watch(scriptOutboundsProvider(profileId))
-              : const AsyncData<ClashConfig?>(null);
-          if (scripted case AsyncError(:final error)) {
-            return Scaffold(
-              title: exit,
-              body: NullStatus(
-                label: appLocalizations.scriptFailed,
-                description: '$error',
-                illustration: NullStatusIllustration.error,
-                action: TonalButton(
-                  size: TonalButtonSize.bar,
-                  label: appLocalizations.exitDefault,
-                  onPressed: () => Navigator.of(context).pop(''),
-                ),
-              ),
-            );
-          }
-          final clashConfig = _watchOutbounds(ref, profileId);
-          final fallback = _watchFallback(ref, profileId);
-          final groups = clashConfig?.proxyGroups ?? const [];
-          final proxies = clashConfig?.proxies ?? const [];
-          final groupTypes = {
-            for (final item in groups) item.name: item.type.name,
-          };
-          final proxyTypes = {for (final item in proxies) item.name: item.type};
-          final defaultTarget =
-              groupTypes.containsKey(exit) || proxyTypes.containsKey(exit)
-              ? exit
-              : fallback;
-          return SelectionSheet<String>(
-            title: exit,
-            sections: [
-              SelectionSection(
-                items: const [''],
-                subtitleBuilder: (_, _) => defaultTarget,
-              ),
-              SelectionSection(
-                label: appLocalizations.basicStrategy,
-                items: [
-                  for (final name in RuleTarget.ruleTargetNames)
-                    if (!groupTypes.containsKey(name)) name,
-                  ...ref.watch(meshOutboundsProvider),
-                ],
-              ),
-              SelectionSection(
-                label: appLocalizations.ruleTarget,
-                items: groupTypes.keys.toList(),
-                subtitleBuilder: (_, name) => groupTypes[name] ?? '',
-              ),
-              SelectionSection(
-                label: appLocalizations.proxies,
-                items: proxyTypes.keys.toList(),
-                subtitleBuilder: (_, name) => proxyTypes[name] ?? '',
-              ),
-            ],
-            labelBuilder: (item) =>
-                item.isEmpty ? appLocalizations.exitDefault : item,
-            selectedOf: (ref) => ref.watch(
-              profileProvider(
-                profileId,
-              ).select((state) => state?.exitTargets[exit] ?? ''),
-            ),
-            onSelected: (item) => Navigator.of(context).pop(item),
-            loadingStatus: scripted is AsyncLoading
-                ? const NullStatus(illustration: NullStatusIllustration.proxies)
-                : null,
-          );
-        },
+      builder: (_) => _OutboundSheet(
+        profileId: profileId,
+        title: exit,
+        exit: exit,
+        selectedOf: (ref) => (
+          name: ref.watch(
+            profileProvider(
+              profileId,
+            ).select((state) => state?.exitTargets[exit] ?? ''),
+          ),
+          exit: false,
+        ),
       ),
     );
-    if (res == null) {
+    final res = pick?.name;
+    if (res == null || !context.mounted) {
       return;
     }
     ref.read(profilesProvider.notifier).updateProfile(profileId, (state) {
@@ -375,40 +464,71 @@ class ExitsSection extends ConsumerWidget {
         exitTargets: res.isEmpty ? exitTargets : {...exitTargets, exit: res},
       );
     });
+    // The added rules page has its own apply button; a module's page has none.
+    if (policies != null) {
+      ref
+          .read(setupActionProvider.notifier)
+          .applyProfileDebounce(silence: true);
+    }
   }
 
   Widget _buildExit(
     BuildContext context,
     WidgetRef ref, {
+    required int? profileId,
     required String exit,
     required String? target,
     required Set<String>? names,
     required String? fallback,
-    required List<String>? modules,
   }) {
     bool usable(String? name) =>
         name != null &&
-        (RuleTarget.ruleTargets.contains(name) ||
-            ref.watch(meshOutboundsProvider).contains(name) ||
-            names!.contains(name));
+        outboundDefined(
+          name,
+          defined: names!,
+          mesh: ref.watch(meshOutboundsProvider),
+        );
     final invalid = names != null && target != null && !usable(target);
-    final actual = names == null || (target != null && !invalid)
+    final value = target ?? context.appLocalizations.exitDefault;
+    final onTap = profileId == null
+        ? null
+        : () {
+            _handleSelect(context, ref, profileId, exit);
+          };
+    if (policies != null) {
+      final row = ListItem(
+        title: Text(exit),
+        onTap: onTap,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: TooltipLabel(
+                value,
+                style: context.listValueStyle.copyWith(
+                  color: invalid ? context.colorScheme.error : null,
+                ),
+                maxLines: 1,
+              ),
+            ),
+            const GlyphIcon(AppGlyphs.chevronForward),
+          ],
+        ),
+      );
+      return profileId == null ? Opacity(opacity: 0.38, child: row) : row;
+    }
+    final actual = names == null || target != null
         ? null
         : names.contains(exit)
         ? exit
         : usable(fallback)
         ? fallback
         : null;
-    final lines = [
-      ?actual,
-      if (modules != null)
-        context.appLocalizations.mitmExitModules(modules.join(', ')),
-    ];
     return ListItem(
       title: Text(exit),
-      subtitle: lines.isEmpty ? null : Text(lines.join('\n')),
+      subtitle: actual == null ? null : Text(actual),
       trailing: Text(
-        target ?? context.appLocalizations.exitDefault,
+        value,
         style: AppTextStyle.subheadline
             .of(context)
             .toJetBrainsMono
@@ -418,37 +538,43 @@ class ExitsSection extends ConsumerWidget {
                   : context.colorScheme.tertiary,
             ),
       ),
-      onTap: () {
-        _handleSelect(context, ref, exit);
-      },
+      onTap: onTap,
     );
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final modules = ref.watch(mitmModuleExitsProvider).value ?? const {};
-    final exits = _watchExits(ref, modules);
+    final exits = _watchExits(ref);
     if (exits.isEmpty) {
       return const SizedBox.shrink();
     }
-    final exitTargets = ref.watch(
-      profileProvider(profileId).select((state) => state?.exitTargets),
-    );
-    final outbounds = _watchOutbounds(ref, profileId);
+    final appLocalizations = context.appLocalizations;
+    final profileId = this.profileId;
+    final profile = profileId == null
+        ? null
+        : ref.watch(profileProvider(profileId));
+    final outbounds = profileId == null
+        ? null
+        : _watchOutbounds(ref, profileId);
     final names = outbounds == null ? null : _namesOf(outbounds);
-    final fallback = _watchFallback(ref, profileId);
+    final fallback = profileId == null ? null : _watchFallback(ref, profileId);
     return generateSection(
-      title: context.appLocalizations.outboundExit,
+      title: appLocalizations.outboundExit,
+      footer: policies == null
+          ? null
+          : profile == null
+          ? appLocalizations.tailnetProxyNoProfile
+          : appLocalizations.mitmExitProfileNote(profile.realLabel),
       items: [
         for (final exit in exits)
           _buildExit(
             context,
             ref,
+            profileId: profileId,
             exit: exit,
-            target: exitTargets?[exit],
+            target: profile?.exitTargets[exit],
             names: names,
             fallback: fallback,
-            modules: modules[exit],
           ),
       ],
     );
@@ -552,46 +678,42 @@ class _EditGlobalAddedRulesState extends ConsumerState<_EditGlobalAddedRules> {
           child: Builder(
             builder: (context) => CustomScrollView(
               slivers: [
-                SliverToBoxAdapter(
-                  child: SizedBox(height: context.contentTopPadding),
-                ),
-                if (_query.isEmpty) ...[
-                  SliverPadding(
-                    padding: context.listInsets.page(),
-                    sliver: SliverToBoxAdapter(
-                      child: generateGroup([
-                        ListItem.open(
-                          title: Text(appLocalizations.goToConfigureAddedRules),
-                          widget: const AddedRulesView(),
+                SliverSections(
+                  bottom: 16,
+                  slivers: [
+                    if (_query.isEmpty)
+                      SliverToBoxAdapter(
+                        child: generateSection(
+                          items: [
+                            ListItem.open(
+                              title: Text(
+                                appLocalizations.goToConfigureAddedRules,
+                              ),
+                              widget: const AddedRulesView(),
+                            ),
+                          ],
                         ),
-                      ]),
+                      ),
+                    const SliverToBoxAdapter(child: ListSectionGap()),
+                    SliverFixedExtentList.builder(
+                      itemExtent: ruleItemHeight,
+                      itemBuilder: (context, index) {
+                        final rule = rules[index];
+                        final position = ItemPosition.get(index, rules.length);
+                        return ItemPositionProvider(
+                          position: position,
+                          child: RuleStatusItem(
+                            status: !disabledRuleIds.contains(rule.id),
+                            rule: rule,
+                            onChange: (status) {
+                              _handleChange(!status, rule.id);
+                            },
+                          ),
+                        );
+                      },
+                      itemCount: rules.length,
                     ),
-                  ),
-                  const SliverToBoxAdapter(child: ListSectionGap()),
-                ],
-                SliverPadding(
-                  padding: context.listInsets.page(),
-                  sliver: SliverFixedExtentList.builder(
-                    itemExtent: ruleItemHeight,
-                    itemBuilder: (context, index) {
-                      final rule = rules[index];
-                      final position = ItemPosition.get(index, rules.length);
-                      return ItemPositionProvider(
-                        position: position,
-                        child: RuleStatusItem(
-                          status: !disabledRuleIds.contains(rule.id),
-                          rule: rule,
-                          onChange: (status) {
-                            _handleChange(!status, rule.id);
-                          },
-                        ),
-                      );
-                    },
-                    itemCount: rules.length,
-                  ),
-                ),
-                SliverToBoxAdapter(
-                  child: SizedBox(height: 16 + context.bottomInset),
+                  ],
                 ),
               ],
             ),

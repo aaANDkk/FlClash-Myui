@@ -13,8 +13,8 @@ import 'package:fl_clash/views/profiles/profiles.dart';
 import 'package:fl_clash/views/proxies/providers.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yaml/yaml.dart';
 
 const _statSpacing = 8.0;
@@ -47,7 +47,7 @@ ProfileStats profileStatsOf(
   );
 }
 
-({String md5, ConfigCounts counts})? _countsCache;
+({String digest, ConfigCounts counts})? _countsCache;
 
 ValueNotifier<ConfigCounts?> get configCountsNotifier =>
     globalState.configCountsNotifier;
@@ -60,8 +60,8 @@ ConfigCounts? cachedConfigCounts() {
     return counts;
   }
   final cache = _countsCache;
-  final md5 = globalState.lastConfigMd5;
-  return cache != null && cache.md5 == md5 ? cache.counts : null;
+  final digest = globalState.lastConfigDigest;
+  return cache != null && cache.digest == digest ? cache.counts : null;
 }
 
 ConfigCounts? _countConfigFile(String path) {
@@ -90,15 +90,14 @@ Future<ConfigCounts?> _loadCounts([int? profileId]) async {
     globalState.lastConfigCounts = saved;
     return saved;
   }
-  final md5 = globalState.lastConfigMd5;
-  ConfigCounts? counts =
-      await compute(_countConfigFile, await appPath.configFilePath);
-  if (counts == null && profileId != null) {
+  final digest = globalState.lastConfigDigest;
+  ConfigCounts? counts;
+  if (profileId != null) {
     final profilePath = await appPath.getProfilePath(profileId.toString());
     counts = await compute(_countConfigFile, profilePath);
   }
-  if (md5 != null && counts != null) {
-    _countsCache = (md5: md5, counts: counts);
+  if (digest != null && counts != null) {
+    _countsCache = (digest: digest, counts: counts);
   }
   if (counts != null) {
     globalState.lastConfigCounts = counts;
@@ -191,24 +190,6 @@ mixin ConfigCountsWatch<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       unawaited(_reloadCounts());
     }
 
-    ref.listen(currentProfileIdProvider, (_, profileId) {
-      final cached = cachedConfigCounts() ?? configCountsNotifier.value;
-      if (cached != null) {
-        setState(() {
-          configCounts = cached;
-          configCountsFailed = false;
-        });
-      } else {
-        unawaited(_reloadCounts());
-      }
-    });
-
-    ref.listen(providersProvider, (_, _) {
-      if (mounted) {
-        setState(() {});
-      }
-    });
-
     ref.listen(groupsProvider, (_, _) {
       final cached = cachedConfigCounts() ?? configCountsNotifier.value;
       if (cached == null) {
@@ -285,11 +266,10 @@ class _ProfileDetailSheetState extends ConsumerState<ProfileDetailSheet>
                 SliverList.list(
                   children: [
                     _StatsGrid(
-                      stats: switch (configCounts ?? cachedConfigCounts()) {
+                      stats: switch (configCounts) {
                         final counts? => profileStatsOf(counts, providers),
                         null => null,
                       },
-                      failed: configCountsFailed,
                     ),
                     if (subscriptionInfo != null && subscriptionInfo.total > 0)
                       generateSection(
@@ -332,20 +312,19 @@ class _ProfileDetailSheetState extends ConsumerState<ProfileDetailSheet>
 }
 
 class _StatsGrid extends StatelessWidget {
-  const _StatsGrid({required this.stats, required this.failed});
+  const _StatsGrid({required this.stats});
 
   final ProfileStats? stats;
-  final bool failed;
 
   @override
   Widget build(BuildContext context) {
     final appLocalizations = context.appLocalizations;
     final stats = this.stats;
     final tiles = [
-      (appLocalizations.providerCount, stats?.providers),
-      (appLocalizations.nodeCount, stats?.proxies),
-      (appLocalizations.ruleCount, stats?.rules),
       (appLocalizations.proxyGroup, stats?.groups),
+      (appLocalizations.proxies, stats?.proxies),
+      (appLocalizations.rules, stats?.rules),
+      (appLocalizations.providers, stats?.providers),
     ];
     Widget rowOf(Iterable<(String, int?)> pair) {
       return Row(
@@ -353,10 +332,7 @@ class _StatsGrid extends StatelessWidget {
         children: [
           for (final (label, value) in pair)
             Expanded(
-              child: _StatTile(
-                label: label,
-                value: value?.toString() ?? (failed ? '-' : null),
-              ),
+              child: _StatTile(label: label, value: value?.toString() ?? '-'),
             ),
         ],
       );
@@ -376,7 +352,7 @@ class _StatTile extends StatelessWidget {
   const _StatTile({required this.label, required this.value});
 
   final String label;
-  final String? value;
+  final String value;
 
   @override
   Widget build(BuildContext context) {
@@ -395,7 +371,7 @@ class _StatTile extends StatelessWidget {
         spacing: 2,
         children: [
           Text(
-            value ?? '0',
+            value,
             maxLines: 1,
             style: AppTextStyle.title2
                 .of(context, emphasized: true)

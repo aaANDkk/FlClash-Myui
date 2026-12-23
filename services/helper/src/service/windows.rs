@@ -1,5 +1,6 @@
 use crate::service::acl::{check_install_security, AllowAce, SecurityDescriptor};
 use crate::service::core::EXPECTED_CORE_SHA256;
+use crate::service::firewall::{allow_core, remove_rule};
 use crate::service::install_copy::{needs_copy, remove_install_dir, sync_install_dir};
 use crate::service::owner::{
     is_valid_owner_sid, owner_sid_arguments, service_command, ServiceCommand,
@@ -11,7 +12,9 @@ use std::ffi::{c_void, OsStr, OsString};
 use std::fmt;
 use std::io::Error as IoError;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::thread::sleep;
@@ -20,7 +23,7 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use tokio::sync::watch;
 
-use windows_sys::core::PWSTR;
+use windows_sys::core::{GUID, PWSTR};
 use windows_sys::Win32::Foundation::{
     LocalFree, ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_NO_SECURITY_ON_OBJECT,
     ERROR_SUCCESS,
@@ -31,7 +34,9 @@ use windows_sys::Win32::Security::{
     OWNER_SECURITY_INFORMATION,
 };
 use windows_sys::Win32::System::Com::CoTaskMemFree;
-use windows_sys::Win32::UI::Shell::{FOLDERID_ProgramFiles, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+use windows_sys::Win32::UI::Shell::{
+    FOLDERID_ProgramFiles, FOLDERID_System, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
+};
 
 use windows_service::{
     define_windows_service,
@@ -46,6 +51,7 @@ use windows_service::{
     service_manager::{ServiceManager, ServiceManagerAccess},
 };
 
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const SERVICE_NAME: &str = env!("HELPER_SERVICE_NAME");
 const SERVICE_TYPE: ServiceType = ServiceType::OWN_PROCESS;
 const SERVICE_OPERATION_TIMEOUT: Duration = Duration::from_secs(10);
@@ -210,6 +216,13 @@ fn install_service(owner_pid: u32) -> Result<()> {
     remove_existing_service(&manager)?;
     let executable_path = install_copy_of_helper(&owner_sid)?;
     verify_install_dir(&executable_path, &owner_sid)?;
+    let core = executable_path.with_file_name(env!("CORE_NAME"));
+    if let Err(error) = allow_core(&core, netsh) {
+        eprintln!(
+            "could not allow {} through Windows Firewall: {error}",
+            core.display()
+        );
+    }
 
     let service_info = ServiceInfo {
         name: OsString::from(SERVICE_NAME),
@@ -271,18 +284,37 @@ fn helper_file_name() -> String {
     format!("{SERVICE_NAME}.exe")
 }
 
+fn netsh_path() -> Result<PathBuf, IoError> {
+    Ok(known_folder(&FOLDERID_System)?.join("netsh.exe"))
+}
+
+fn netsh_command(arguments: &[OsString]) -> Result<Command, IoError> {
+    let mut command = Command::new(netsh_path()?);
+    command.args(arguments).creation_flags(CREATE_NO_WINDOW);
+    Ok(command)
+}
+
+fn netsh(arguments: &[OsString]) -> std::io::Result<()> {
+    let output = netsh_command(arguments)?.output()?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(IoError::other(format!(
+        "netsh {arguments:?}: {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout).trim()
+    )))
+}
+
 fn installed_dir() -> Result<PathBuf, IoError> {
+    Ok(known_folder(&FOLDERID_ProgramFiles)?.join(SERVICE_NAME))
+}
+
+fn known_folder(id: &GUID) -> Result<PathBuf, IoError> {
     let mut raw: PWSTR = null_mut();
     // SAFETY: the folder id is static and `raw` is a valid out-pointer. A string it receives is
     // NUL-terminated, read within its bounds, and freed once, after it is copied into a path.
-    let status = unsafe {
-        SHGetKnownFolderPath(
-            &FOLDERID_ProgramFiles,
-            KF_FLAG_DEFAULT as u32,
-            null_mut(),
-            &mut raw,
-        )
-    };
+    let status = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT as u32, null_mut(), &mut raw) };
     let folder = if status >= 0 && !raw.is_null() {
         let wide = unsafe {
             let len = (0..).take_while(|&at| *raw.add(at) != 0).count();
@@ -293,7 +325,7 @@ fn installed_dir() -> Result<PathBuf, IoError> {
         Err(IoError::from_raw_os_error(status))
     };
     unsafe { CoTaskMemFree(raw.cast()) };
-    Ok(folder?.join(SERVICE_NAME))
+    folder
 }
 
 fn verify_install_dir(executable_path: &Path, owner_sid: &str) -> Result<()> {
@@ -405,6 +437,9 @@ fn uninstall_service() -> Result<()> {
         .context("open Windows service manager")?;
     remove_existing_service(&manager)?;
     let destination = installed_dir().context("locate Program Files")?;
+    if let Err(error) = remove_rule(&destination.join(env!("CORE_NAME")), netsh) {
+        eprintln!("could not remove the Windows Firewall rule: {error}");
+    }
     remove_install_dir(&destination)
         .with_context(|| format!("remove the helper copy in {}", destination.display()))
 }
@@ -525,5 +560,14 @@ mod tests {
     #[test]
     fn registers_under_the_name_the_app_looks_for() {
         assert_eq!(SERVICE_NAME, env!("HELPER_SERVICE_NAME"));
+    }
+
+    #[test]
+    fn netsh_is_the_one_in_the_system_directory() {
+        let command = netsh_command(&[]).unwrap();
+        let program = Path::new(command.get_program());
+        assert!(program.is_absolute());
+        assert_eq!(program, netsh_path().unwrap());
+        assert!(program.is_file());
     }
 }

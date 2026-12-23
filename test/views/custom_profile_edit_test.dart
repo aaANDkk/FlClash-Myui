@@ -825,12 +825,11 @@ void main() {
       await tester.pumpAndSettle();
       final banner = _bannerText(l.customIssueNoProxySource);
       final top = tester.getTopLeft(banner).dy;
-      final general = tester.getTopLeft(find.text(l.general)).dy;
 
-      await tester.drag(find.text(l.nodes), const Offset(0, -200));
+      await tester.drag(find.text(l.nodes), const Offset(0, -600));
       await tester.pumpAndSettle();
 
-      expect(tester.getTopLeft(find.text(l.general)).dy, lessThan(general));
+      expect(find.text(l.general).hitTestable(), findsNothing);
       expect(tester.getTopLeft(banner).dy, top);
     });
 

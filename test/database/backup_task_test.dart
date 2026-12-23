@@ -97,6 +97,26 @@ void main() {
       );
     });
 
+    test('keeps the source written for a live profile or for none', () {
+      final profiles = makeDir('profiles');
+      final sources = join(profiles.path, profileSourcesDirectoryName);
+      writeFile(join(sources, '1.yaml'), 'keep');
+      writeFile(join(sources, '$emptySourceName.yaml'), 'keep');
+      writeFile(join(sources, '2.yaml'), 'drop');
+
+      final orphans = shakeOrphanFiles(
+        profileIds: [1],
+        scriptIds: const [],
+        profilesDirPath: profiles.path,
+        providersDirPath: join(root.path, 'missing'),
+        scriptsDirPath: join(root.path, 'missing'),
+        providerFileNames: const [],
+        providerCacheDirPath: join(root.path, 'missing'),
+      );
+
+      expect(orphans, [join(sources, '2.yaml')]);
+    });
+
     test('treats an unparsable file name as an orphan', () {
       final profiles = makeDir('profiles');
       writeFile(join(profiles.path, 'stray.yaml'), 'drop');

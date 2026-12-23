@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/rust_api.dart';
+import 'package:native/native.dart';
 
 void main() {
   group('KeyboardModifierExt', () {
@@ -76,13 +76,13 @@ void main() {
 
     Future<(ProviderContainer, List<List<HotKeySpec>>)> pump(
       WidgetTester tester, {
-      bool safeMode = false,
+      bool developerBuild = false,
       List<HotKeyFailure> Function()? respond,
     }) async {
       final registrations = <List<HotKeySpec>>[];
       final container = ProviderContainer(
         overrides: [
-          safeModeProvider.overrideWithValue(safeMode),
+          isDeveloperBuildProvider.overrideWithValue(developerBuild),
           hotKeyActionsProvider.overrideWithValue([action]),
         ],
       );
@@ -114,8 +114,8 @@ void main() {
       expect(container.read(hotKeyFailuresProvider), isEmpty);
     });
 
-    testWidgets('a safe mode build registers nothing', (tester) async {
-      final (_, registrations) = await pump(tester, safeMode: true);
+    testWidgets('a Developer build registers nothing', (tester) async {
+      final (_, registrations) = await pump(tester, developerBuild: true);
 
       expect(registrations, isEmpty);
     });

@@ -2,7 +2,8 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/core.dart';
-import 'package:fl_clash/database/database.dart';
+import 'package:fl_clash/database/database.dart'
+    hide CustomProxies, ProxyGroups;
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
 import 'package:fl_clash/models/models.dart';
@@ -10,6 +11,7 @@ import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/config/mitm_modules.dart';
+import 'package:fl_clash/widgets/widgets.dart' show ListItem;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,13 +20,16 @@ import 'package:prism_ui/checkbox.dart';
 import 'package:prism_ui/color.dart';
 import 'package:prism_ui/context.dart';
 import 'package:prism_ui/list.dart';
+import 'package:prism_ui/list_row.dart';
 import 'package:prism_ui/loading.dart';
 import 'package:prism_ui/switch.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../helpers/core_mocks.dart';
 import '../helpers/database.dart';
 import '../helpers/module_reads.dart';
 import '../helpers/test_app.dart';
+import '../helpers/test_profiles.dart';
 
 const _module =
     r'''
@@ -131,6 +136,42 @@ class _PendingTurningOff extends _TurningOff {
   }
 }
 
+class _RecordingSetupAction extends SetupAction {
+  int applies = 0;
+
+  @override
+  void applyProfileDebounce({bool silence = false, bool force = false}) {
+    applies++;
+  }
+}
+
+class _AppProxies extends CustomProxies {
+  _AppProxies(this.initial);
+
+  final List<CustomProxy> initial;
+
+  @override
+  Stream<List<CustomProxy>> build() => Stream.value(initial);
+}
+
+class _ProfileRules extends ProfileRules {
+  _ProfileRules(this.initial);
+
+  final List<Rule> initial;
+
+  @override
+  Stream<List<Rule>> build(int profileId) => Stream.value(initial);
+}
+
+class _Groups extends ProxyGroups {
+  _Groups(this.initial);
+
+  final List<ProxyGroup> initial;
+
+  @override
+  Stream<List<ProxyGroup>> build(int profileId) => Stream.value(initial);
+}
+
 class _DeletingModule extends MitmModulesAction {
   final deleted = <int>[];
 
@@ -205,6 +246,7 @@ void main() {
     Future<MitmModuleDetails?> Function()? localContent,
     Map<String, MitmModuleStatus> statuses = const {},
     List<MitmModule>? modules,
+    List<Override> overrides = const [],
   }) async {
     tester.view.physicalSize = const Size(1000, 2000);
     tester.view.devicePixelRatio = 1;
@@ -216,15 +258,16 @@ void main() {
     final content = remoteContent ?? moduleDetails(_module, _read());
     container = ProviderContainer(
       overrides: [
+        ...overrides,
         if (core != null) coreHandlerProvider.overrideWithValue(core),
         if (action != null) mitmModulesActionProvider.overrideWith(action),
         mitmModuleStatusProvider.overrideWith((ref) async => statuses),
         mitmModuleContentProvider(
           _remote.id,
-        ).overrideWith((ref) async => content),
+        ).overrideWithBuild((ref, _) async => content),
         mitmModuleContentProvider(
           _local.id,
-        ).overrideWith((ref) => localContent?.call() ?? Future.value()),
+        ).overrideWithBuild((ref, _) => localContent?.call() ?? Future.value()),
       ],
     );
     addTearDown(container.dispose);
@@ -256,6 +299,43 @@ void main() {
     expect(modules.first.enabled, isFalse);
     expect(modules.last.enabled, isFalse);
   });
+
+  for (final (label, content, expected) in [
+    (
+      'why its read failed',
+      () => Future<MitmModuleDetails?>.error(StateError('busy')),
+      () => currentAppLocalizations.mitmModuleReadFailed('Bad state: busy'),
+    ),
+    (
+      'that its file is missing',
+      () => Future<MitmModuleDetails?>.value(),
+      () => currentAppLocalizations.mitmModuleFileMissing,
+    ),
+  ]) {
+    testWidgets('a module that is on says $label', (tester) async {
+      await pump(
+        tester,
+        const MitmModulesView(),
+        modules: [_local.copyWith(enabled: true, accepted: true)],
+        localContent: content,
+      );
+      expect(find.text(expected()), findsNothing);
+      expect(find.text(currentAppLocalizations.local), findsOneWidget);
+
+      container.read(coreStatusProvider.notifier).value = CoreStatus.connected;
+      await tester.pumpAndSettle();
+
+      expect(find.text(expected()), findsOneWidget);
+      expect(find.text(currentAppLocalizations.local), findsNothing);
+
+      await container
+          .read(mitmModulesProvider.notifier)
+          .change(_local.copyWith(enabled: false, accepted: true));
+      await tester.pumpAndSettle();
+
+      expect(find.text(expected()), findsNothing);
+    });
+  }
 
   testWidgets('a module with scripts asks before it turns on', (tester) async {
     await pump(
@@ -507,6 +587,200 @@ void main() {
 
     expect(find.text('hijack-dns = 8.8.8.8:53'), findsOneWidget);
     expect(find.text(currentAppLocalizations.mitmSkipSetting), findsOneWidget);
+  });
+
+  group('the exits a module names', () {
+    MitmModuleDetails naming(List<String> policies) => moduleDetails(
+      '',
+      moduleRead(
+        rules: [
+          for (final (index, policy) in policies.indexed)
+            moduleRule(index + 1, 'DOMAIN,a.example', policy, builtin: false),
+        ],
+      ),
+    );
+
+    Future<void> pumpExits(
+      WidgetTester tester, {
+      Map<String, String> targets = const {},
+      _RecordingSetupAction? setup,
+    }) async {
+      final profile = Profile.normal().copyWith(exitTargets: targets);
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: naming(['Media', 'AI']),
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          clashConfigProvider(profile.id).overrideWithValue(
+            const AsyncData(
+              ClashConfig(
+                proxies: [Proxy(name: 'HK', type: 'ss')],
+                proxyGroups: [
+                  ProxyGroup(id: 1, name: 'Final', type: GroupType.Selector),
+                ],
+              ),
+            ),
+          ),
+          profileMatchTargetProvider(
+            profile.id,
+          ).overrideWithValue(const AsyncData('Final')),
+          if (setup != null) setupActionProvider.overrideWith(() => setup),
+        ],
+      );
+    }
+
+    Finder inRow(String exit, String text) => find.descendant(
+      of: find
+          .ancestor(
+            of: find.text(exit),
+            matching: find.byType(ListItem<dynamic>),
+          )
+          .first,
+      matching: find.text(text),
+    );
+
+    testWidgets('are picked for the current profile, which is applied', (
+      tester,
+    ) async {
+      final l10n = currentAppLocalizations;
+      final setup = _RecordingSetupAction();
+      await pumpExits(tester, setup: setup);
+
+      expect(find.text(l10n.outboundExit), findsOneWidget);
+      final profile = container.read(profilesProvider).single;
+      expect(
+        find.text(l10n.mitmExitProfileNote(profile.realLabel)),
+        findsOneWidget,
+      );
+      expect(inRow('Media', l10n.exitDefault), findsOneWidget);
+      expect(inRow('Media', 'Final'), findsNothing);
+      expect(setup.applies, 0);
+
+      await tester.tap(find.text('Media'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('HK'));
+      await tester.pumpAndSettle();
+
+      expect(container.read(profilesProvider).single.exitTargets, {
+        'Media': 'HK',
+      });
+      expect(inRow('Media', 'HK'), findsOneWidget);
+      expect(inRow('AI', l10n.exitDefault), findsOneWidget);
+      expect(setup.applies, 1);
+    });
+
+    testWidgets('mark only the value red once the picked one is gone', (
+      tester,
+    ) async {
+      final l10n = currentAppLocalizations;
+      await pumpExits(tester, targets: {'Media': 'Gone'});
+
+      Color? colorOf(Finder text) => tester.widget<Text>(text).style?.color;
+      final gone = inRow('Media', 'Gone');
+      final error = tester.element(gone).colorScheme.error;
+      expect(colorOf(gone), error);
+      expect(colorOf(inRow('AI', l10n.exitDefault)), isNot(error));
+      expect(inRow('Media', 'Final'), findsNothing);
+    });
+
+    testWidgets('of a custom profile take only the app proxies its groups '
+        'name', (tester) async {
+      final l10n = currentAppLocalizations;
+      final profile = Profile.custom(
+        label: 'mine',
+      ).copyWith(exitTargets: {'AI': 'Loose'});
+      const groups = [
+        ProxyGroup(
+          id: 1,
+          name: 'Final',
+          type: GroupType.Selector,
+          proxies: ['Used'],
+        ),
+      ];
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: naming(['Loose', 'AI']),
+        overrides: [
+          profilesProvider.overrideWith(() => TestProfiles([profile])),
+          currentProfileIdProvider.overrideWithBuild((_, _) => profile.id),
+          proxyGroupsProvider.overrideWith2((_) => _Groups(groups)),
+          profileRulesProvider.overrideWith2(
+            (_) => _ProfileRules([Rule.parse('MATCH,Final', id: 1)]),
+          ),
+          customProxiesProvider.overrideWith(
+            () => _AppProxies(const [
+              CustomProxy(id: 1, definition: {'name': 'Used', 'type': 'ss'}),
+              CustomProxy(id: 2, definition: {'name': 'Loose', 'type': 'ss'}),
+            ]),
+          ),
+          customProfileDataProvider(profile.id).overrideWithValue(
+            const CustomProfileData(
+              proxyGroups: groups,
+              proxies: {'Used', 'Loose'},
+              ruleTargets: {'DIRECT', 'Final'},
+            ),
+          ),
+        ],
+      );
+
+      final stale = inRow('AI', 'Loose');
+      expect(
+        tester.widget<Text>(stale).style?.color,
+        tester.element(stale).colorScheme.error,
+      );
+
+      await tester.tap(find.text('Loose').first);
+      await tester.pumpAndSettle();
+      final sheet = find.byType(SelectionSheet<OutboundPick>);
+      Finder option(String text) =>
+          find.descendant(of: sheet, matching: find.text(text));
+      expect(option('Used'), findsOneWidget);
+      expect(option('Loose'), findsOneWidget, reason: 'only the sheet title');
+      expect(
+        find.descendant(
+          of: find
+              .ancestor(
+                of: option(l10n.exitDefault),
+                matching: find.byType(ListRow),
+              )
+              .first,
+          matching: find.text('Final'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('wait for a profile to be selected', (tester) async {
+      await pump(
+        tester,
+        MitmModuleView(id: _remote.id),
+        remoteContent: naming(['Media']),
+      );
+
+      expect(
+        find.text(currentAppLocalizations.tailnetProxyNoProfile),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<Opacity>(
+              find
+                  .ancestor(
+                    of: find.text('Media'),
+                    matching: find.byType(Opacity),
+                  )
+                  .first,
+            )
+            .opacity,
+        0.38,
+      );
+      await tester.tap(find.text('Media'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(SelectionSheet<OutboundPick>), findsNothing);
+    });
   });
 
   testWidgets('the details list the network settings it changes', (

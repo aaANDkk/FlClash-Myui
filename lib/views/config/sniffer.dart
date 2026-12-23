@@ -244,11 +244,7 @@ class _SniffView extends ConsumerWidget {
     final ports = ref.watch(_sniffSelector((sniff) => sniff.ports));
     return BaseScaffold(
       title: overrideKey.label(appLocalizations),
-      body: ListView(
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 16 + context.bottomInset,
-        ),
+      body: SectionsView(
         children: [
           generateSection(
             items: [

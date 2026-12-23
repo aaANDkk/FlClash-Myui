@@ -82,7 +82,7 @@ class UpdateAction extends _$UpdateAction {
     _state = const UpdatePrompted();
     bool? accepted;
     try {
-      accepted = await dialogs.showMessage(
+      accepted = await _ask(
         title: currentAppLocalizations.discoverNewVersion,
         message: _releaseSpan(
           globalState.navigatorKey.currentContext!,
@@ -267,16 +267,8 @@ class UpdateAction extends _$UpdateAction {
   Future<void> install() async {
     final download = _state;
     if (download is! UpdateReady) return;
-    if (system.isAndroid) {
-      _state = const UpdateIdle();
-      final status = await app?.installPackage(download.path);
-      await clearUpdateDownloads();
-      if (status != null && packageInstallFailed(status)) {
-        await _showUpdateFailure(
-          download.tag,
-          currentAppLocalizations.updateInstallFailed,
-        );
-      }
+    if (apkInstaller case final android?) {
+      await _installApk(android, download);
       return;
     }
     if (macosAppUpdate case final macos?) {
@@ -299,6 +291,65 @@ class UpdateAction extends _$UpdateAction {
     }
   }
 
+  /// Holds [download] until it is settled. `Prompted` turns away checks,
+  /// downloads, installs and discards in the meantime.
+  Future<void> _installApk(App android, UpdateReady download) async {
+    _state = const UpdatePrompted();
+    if (!await _mayInstallApk(android, download.tag)) {
+      _state = download;
+      return;
+    }
+    var failed = false;
+    try {
+      final status = await android.installPackage(download.path);
+      if (packageInstallAborted(status)) {
+        _state = download;
+        return;
+      }
+      failed = status != null && packageInstallFailed(status);
+    } catch (error) {
+      _logInstallFailure(error);
+      failed = true;
+    }
+    await clearUpdateDownloads();
+    _state = const UpdateIdle();
+    if (failed) {
+      await _showUpdateFailure(
+        download.tag,
+        currentAppLocalizations.updateInstallFailed,
+      );
+    }
+  }
+
+  Future<bool> _mayInstallApk(App android, String tag) async {
+    try {
+      if (await android.canRequestPackageInstalls()) return true;
+      final open = await _ask(
+        title: currentAppLocalizations.updateInstallPermissionRequired,
+        message: TextSpan(
+          text: currentAppLocalizations.updateInstallPermissionDesc,
+        ),
+        confirmText: currentAppLocalizations.openSettings,
+      );
+      if (open != true || await android.openInstallPermissionSettings()) {
+        return false;
+      }
+    } catch (error) {
+      _logInstallFailure(error);
+    }
+    unawaited(
+      _showUpdateFailure(tag, currentAppLocalizations.updateInstallFailed),
+    );
+    return false;
+  }
+
+  void _logInstallFailure(Object error) {
+    commonPrint.log(
+      'Update install failed: ${compactError(error)}',
+      logLevel: LogLevel.warning,
+    );
+  }
+
   Future<void> _installMacosUpdate(
     MacosAppUpdate macos,
     UpdateReady download,
@@ -311,10 +362,7 @@ class UpdateAction extends _$UpdateAction {
       );
       if (!started) return;
     } catch (error) {
-      commonPrint.log(
-        'Update install failed: ${compactError(error)}',
-        logLevel: LogLevel.warning,
-      );
+      _logInstallFailure(error);
       await _showUpdateFailure(
         download.tag,
         currentAppLocalizations.updateInstallFailed,
@@ -343,7 +391,7 @@ class UpdateAction extends _$UpdateAction {
   }
 
   Future<void> _showUpdateFailure(String tag, String message) async {
-    final res = await dialogs.showMessage(
+    final res = await _ask(
       title: currentAppLocalizations.updateFailed,
       message: TextSpan(text: message),
       confirmText: currentAppLocalizations.goDownload,
@@ -351,5 +399,21 @@ class UpdateAction extends _$UpdateAction {
     if (res == true) {
       _openReleasePage(tag);
     }
+  }
+
+  /// On a remote, opens on confirm: cancel on an automatic check stops checks.
+  Future<bool?> _ask({
+    required String title,
+    required InlineSpan message,
+    required String confirmText,
+    String? cancelText,
+  }) {
+    return dialogs.showMessage(
+      title: title,
+      message: message,
+      confirmText: confirmText,
+      cancelText: cancelText,
+      autofocusConfirm: true,
+    );
   }
 }

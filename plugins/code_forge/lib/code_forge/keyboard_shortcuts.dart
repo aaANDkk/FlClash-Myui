@@ -26,8 +26,6 @@ class CodeForgeKeyboardShortcuts {
   final ShortcutActivator moveSelectionUpward;
   final ShortcutActivator moveSelectionDownward;
   final ShortcutActivator moveSelectionToNextWord;
-  final ShortcutActivator showFindBar;
-  final ShortcutActivator showFindAndReplaceBar;
   final ShortcutActivator selectToLineStart;
   final ShortcutActivator selectToLineEnd;
   final ShortcutActivator copy;
@@ -96,14 +94,6 @@ class CodeForgeKeyboardShortcuts {
     this.moveSelectionBackward = const SingleActivator(
       LogicalKeyboardKey.arrowLeft,
       shift: true,
-    ),
-    this.showFindBar = const SingleActivator(
-      LogicalKeyboardKey.keyF,
-      control: true,
-    ),
-    this.showFindAndReplaceBar = const SingleActivator(
-      LogicalKeyboardKey.keyH,
-      control: true,
     ),
     this.jumpToDocumentStart = const SingleActivator(
       LogicalKeyboardKey.home,
@@ -200,16 +190,6 @@ class CodeForgeKeyboardShortcuts {
     this.moveSelectionBackward = const SingleActivator(
       LogicalKeyboardKey.arrowLeft,
       shift: true,
-    ),
-    this.showFindBar = const SingleActivator(
-      LogicalKeyboardKey.keyF,
-      meta: true,
-    ),
-    // `Cmd + H` hides the application on macOS before the editor sees it.
-    this.showFindAndReplaceBar = const SingleActivator(
-      LogicalKeyboardKey.keyF,
-      meta: true,
-      alt: true,
     ),
     this.jumpToDocumentStart = const SingleActivator(
       LogicalKeyboardKey.arrowUp,

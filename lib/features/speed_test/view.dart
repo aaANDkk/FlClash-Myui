@@ -247,8 +247,11 @@ class _SpeedTestViewState extends ConsumerState<SpeedTestView>
     if (_testing || _confirming) return;
     final l = context.appLocalizations;
     final groups = ref.read(groupsProvider);
-    final groupNames = {for (final group in groups) group.name};
-    final names = <String>{};
+    final groupTypes = <String, String>{
+      for (final group in groups) group.name: group.type.name,
+    };
+    final groupNames = groupTypes.keys.toSet();
+    final nodeTypes = <String, String>{};
     for (final group in groups) {
       for (final node in group.all) {
         if (!groupNames.contains(node.name) &&
@@ -264,25 +267,33 @@ class _SpeedTestViewState extends ConsumerState<SpeedTestView>
               'Pass',
               'Compatible',
             }.contains(node.type)) {
-          names.add(node.name);
+          nodeTypes[node.name] = node.type;
         }
       }
     }
-    final selected = _proxy.isEmpty
-        ? ''
-        : _resolveConcreteProxy(_proxy, watch: false);
     final selection = SelectionSheet<String>(
       title: l.speedTestChangeOutbound,
       sections: [
-        SelectionSection(items: const ['', 'DIRECT']),
-        if (names.isNotEmpty) SelectionSection(items: names.toList()),
+        const SelectionSection(items: ['', 'DIRECT']),
+        if (groupTypes.isNotEmpty)
+          SelectionSection(
+            label: l.proxyGroup,
+            items: groupTypes.keys.toList(),
+            subtitleBuilder: (_, name) => groupTypes[name],
+          ),
+        if (nodeTypes.isNotEmpty)
+          SelectionSection(
+            label: l.proxies,
+            items: nodeTypes.keys.toList(),
+            subtitleBuilder: (_, name) => nodeTypes[name],
+          ),
       ],
       labelBuilder: (name) => name.isEmpty
           ? l.speedTestFollowRules
           : name == 'DIRECT'
           ? l.direct
           : name,
-      selectedOf: (_) => selected,
+      selectedOf: (_) => _proxy,
       onSelected: (name) => Navigator.of(context).pop(name),
     );
     final value = isSheetPage(context)
@@ -520,32 +531,13 @@ class _SpeedTestViewState extends ConsumerState<SpeedTestView>
     );
   }
 
-  String _resolveConcreteProxy(String proxyName, {bool watch = true}) {
-    if (proxyName.isEmpty || proxyName == 'DIRECT') return proxyName;
-    final outbound =
-        (_testing ? _state?.outbound : null) ??
-        _state?.outbound ??
-        _probe?.outbound;
-    final chains = outbound?.chains ?? const <String>[];
-    if (chains.isNotEmpty) {
-      return chains.last;
-    }
-    final provider = realSelectedProxyStateProvider(proxyName);
-    final resolved =
-        (watch ? ref.watch(provider) : ref.read(provider)).proxyName;
-    return resolved.isEmpty ? proxyName : resolved;
-  }
-
   Widget _routeCard(BuildContext context, bool running) {
     final l = context.appLocalizations;
-    final resolvedNode = _resolveConcreteProxy(_proxy);
     final selected = _proxy == 'DIRECT' || (_proxy.isEmpty && !running)
         ? l.direct
         : _proxy.isEmpty
         ? l.speedTestFollowRules
-        : resolvedNode == 'DIRECT'
-        ? l.direct
-        : resolvedNode;
+        : _proxy;
     final actual =
         (_testing ? _state?.server : null) ?? _probe?.server ?? _state?.server;
     final serverText =
@@ -620,7 +612,9 @@ class _SpeedTestViewState extends ConsumerState<SpeedTestView>
       ],
       body: Builder(
         builder: (context) => ListView(
-          padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
+          padding: EdgeInsets.symmetric(
+            horizontal: context.listInsets.margin,
+          ).copyWith(
             top: context.contentTopPadding,
             bottom: 20 + context.bottomInset,
           ),

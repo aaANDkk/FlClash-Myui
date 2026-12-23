@@ -669,7 +669,7 @@ class _ProfileBoardingPassState extends ConsumerState<ProfileBoardingPass>
 
     final palette = isTwoOnly
         ? [colorScheme.primary, colors.series2]
-        : [colorScheme.primary, colorScheme.tertiary, colors.complement];
+        : [colorScheme.primary, colors.series2, colors.thumb];
     final othersColor = Color.alphaBlend(
       colorScheme.onSurfaceVariant.withValues(alpha: isDark ? 0.55 : 0.68),
       colors.card,
@@ -1869,8 +1869,8 @@ class _SegmentedTrafficBar extends StatelessWidget {
     required this.trackColor,
   });
 
-  static const _height = 8.0;
-  static const _gap = 2.0;
+  static const _height = 9.0;
+  static const _gap = 3.0;
   static const _scale = 10000;
   static const _minFlex = 180;
 
@@ -1884,27 +1884,33 @@ class _SegmentedTrafficBar extends StatelessWidget {
         if (segment.value > 0) segment,
     ];
     final total = positive.fold<int>(0, (sum, s) => sum + s.value);
-    return ClipRSuperellipse(
-      borderRadius: AppRadius.full,
-      child: SizedBox(
-        height: _height,
-        child: total <= 0
-            ? ColoredBox(color: trackColor)
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final (index, segment) in positive.indexed) ...[
-                    if (index > 0) const SizedBox(width: _gap),
-                    Expanded(
-                      flex: math.max(
-                        _minFlex,
-                        (segment.value * _scale / total).round(),
-                      ),
-                      child: ColoredBox(color: segment.color),
-                    ),
-                  ],
-                ],
+    if (total <= 0) {
+      return ClipRSuperellipse(
+        borderRadius: AppRadius.full,
+        child: SizedBox(
+          height: _height,
+          child: ColoredBox(color: trackColor),
+        ),
+      );
+    }
+    return SizedBox(
+      height: _height,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: _gap,
+        children: [
+          for (final segment in positive)
+            Expanded(
+              flex: math.max(
+                _minFlex,
+                (segment.value * _scale / total).round(),
               ),
+              child: ClipRSuperellipse(
+                borderRadius: AppRadius.full,
+                child: ColoredBox(color: segment.color),
+              ),
+            ),
+        ],
       ),
     );
   }

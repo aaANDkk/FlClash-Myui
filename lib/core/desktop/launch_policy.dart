@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:fl_clash/core/desktop/helper_client.dart';
 import 'package:fl_clash/core/desktop/model.dart';
-import 'package:rust_api/rust_api.dart' as rust_api;
+import 'package:native/native.dart' as native;
 
 /// CreateProcess reports these when a policy, not the file, refused the image:
 /// ERROR_VIRUS_INFECTED, ERROR_INVALID_IMAGE_HASH, ERROR_ACCESS_DISABLED_BY_POLICY.
@@ -20,7 +20,7 @@ SmartAppControlState readSmartAppControlState() {
   if (!Platform.isWindows) {
     return SmartAppControlState.unknown;
   }
-  return switch (rust_api.readLocalMachineDword(
+  return switch (native.readLocalMachineDword(
     key: r'SYSTEM\CurrentControlSet\Control\CI\Policy',
     value: 'VerifiedAndReputablePolicyState',
   )) {

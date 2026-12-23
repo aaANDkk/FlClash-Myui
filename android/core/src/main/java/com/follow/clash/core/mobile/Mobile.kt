@@ -1,11 +1,17 @@
 package com.follow.clash.core.mobile
 
+import android.util.Log
 import com.follow.clash.core.FrameReceiver
 import com.follow.clash.core.PlatformHost
 
 object Mobile {
     init {
-        System.loadLibrary("core_jni")
+        val start = System.nanoTime()
+        try {
+            System.loadLibrary("core_jni")
+        } finally {
+            Log.d("FlClash", "Core startup Core.load ${(System.nanoTime() - start) / 1000} us")
+        }
     }
 
     fun touch() {}

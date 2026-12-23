@@ -35,7 +35,6 @@ private class FakeCore(
     var openFailure: Exception? = null
     var refuseSend = false
     var hello: String? = helloAnswer()
-    var loseAfterAnswering: String? = null
 
     /** Runs on each message the client hands over; false fails its send. */
     var onSend: ((method: String) -> Boolean)? = null
@@ -44,7 +43,10 @@ private class FakeCore(
 
     override fun open(receiver: FrameReceiver): Long {
         openFailure?.let { throw it }
-        if (refuseOpen) return 0
+        if (refuseOpen) {
+            receiver.onClosed()
+            return 0
+        }
         opened++
         receivers[opened.toLong()] = receiver
         return opened.toLong()
@@ -66,11 +68,15 @@ private class FakeCore(
                 else -> hello
             }
         if (tail != null) push("""{"jsonrpc":"2.0","id":${id.asLong},$tail}""")
-        return method != loseAfterAnswering
+        return true
     }
 
     override fun close(session: Long) {
         closed.add(session)
+    }
+
+    fun release(session: Long = opened.toLong()) {
+        checkNotNull(receivers.remove(session)).onClosed()
     }
 
     fun push(
@@ -96,6 +102,26 @@ private class FakeCore(
 }
 
 class CoreClientTest {
+    @Test
+    fun `only unsent frames can be retried after a later refusal`() {
+        val core = FakeCore { _, _ -> null }
+        val client = CoreClient(core)
+        core.refuseOpen = true
+        assertFalse(client.send("noSession"))
+        core.refuseOpen = false
+        assertTrue(client.send("unanswered"))
+        assertTrue(client.send("network.update"))
+        val accepted = core.idOf("network.update")
+        core.push("""{"jsonrpc":"2.0","id":$accepted,$RESULT}""")
+
+        core.refuseSend = true
+        assertFalse(client.send("refused"))
+        core.refuseSend = false
+        assertTrue(client.send("refused"))
+        assertEquals(listOf("core.hello", "unanswered", "network.update", "core.hello", "refused"), core.methods())
+        client.close()
+    }
+
     @Test
     fun `a session greets before the first request and keeps the answer`() {
         val core = FakeCore { _, _ -> """"result":{"x":1}""" }
@@ -156,6 +182,23 @@ class CoreClientTest {
 
         assertEquals(CoreCallException.NOT_RUNNING, error.kind)
         assertTrue(core.sent.isEmpty())
+        assertTrue(core.closed.isEmpty())
+    }
+
+    @Test
+    fun `a native release while waiting for hello fails it without closing the handle again`() {
+        val core = FakeCore().apply { hello = null }
+        core.onSend = { method ->
+            if (method == "core.hello") core.release()
+            true
+        }
+        val client = CoreClient(core, timeoutMillis = 1_000)
+
+        val error = assertThrows(CoreCallException::class.java) { client.call("a") }
+
+        assertTrue(error.cause is ExecutionException)
+        assertTrue(core.closed.isEmpty())
+        assertEquals(listOf("core.hello"), core.methods())
     }
 
     @Test
@@ -216,7 +259,7 @@ class CoreClientTest {
         var checkedWhileDelivering: Boolean? = null
 
         val setup =
-            CoreClient(core).quickSetup(JsonObject(), JsonParser.parseString("""{"options":{}}""")) { pem ->
+            CoreClient(core).quickSetup(JsonObject(), JsonParser.parseString("""{"platform":{}}""")) { pem ->
                 checkedWhileDelivering = core.delivering.get()
                 pem == "P"
             }
@@ -226,7 +269,8 @@ class CoreClientTest {
 
         assertEquals(false, checkedWhileDelivering)
         val apply = core.sent.single { it.get("method").asString == "config.apply" }
-        assertEquals("F", apply.getAsJsonObject("params").getAsJsonObject("options").get("mitmTrustedCa").asString)
+        val replay = apply.getAsJsonObject("params").getAsJsonObject("source").getAsJsonObject("replay")
+        assertEquals("F", replay.getAsJsonObject("platform").get("mitmTrustedCa").asString)
         assertEquals("config.apply", core.methods().last())
         assertFalse("engine.start" in core.methods())
     }
@@ -267,6 +311,7 @@ class CoreClientTest {
         }
 
         val late = client.callAsync("late")
+        core.release(session = 1)
         core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":[{}]}}""")
 
         assertTrue(late.isCompletedExceptionally)
@@ -428,6 +473,52 @@ class CoreClientTest {
     }
 
     @Test
+    fun `a silent native release ends the VPN watch and pending calls without another send`() {
+        val core = FakeCore { method, _ -> if (method == "engine.state") OPENED else null }
+        val client = CoreClient(core)
+        val messages = mutableListOf<String>()
+        var lost = 0
+        val watch = client.watchTunFault({ lost++ }) { messages.add(it) }
+        val pending = client.callAsync("pending")
+        val sent = core.methods()
+
+        core.release()
+
+        assertEquals(1, lost)
+        assertTrue(pending.isCompletedExceptionally)
+        assertEquals(sent, core.methods())
+        assertTrue(core.closed.isEmpty())
+        watch.close()
+        client.watchTunFault({ lost++ }) { messages.add(it) }.use {
+            val fault = """[{"faults":[{"service":"tun","message":"read"}]}]"""
+            core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":$fault}}""")
+        }
+        core.release()
+        assertEquals(2, core.opened)
+        assertEquals(listOf("read"), messages)
+        assertEquals(1, lost)
+    }
+
+    @Test
+    fun `the VPN watch reads TUN faults from both the snapshot and events`() {
+        val core = FakeCore { method, _ ->
+            if (method == "engine.state") {
+                """"result":{"sub":7,"snapshot":{"state":"running","faults":[{"service":"tun","message":"read"}]}}"""
+            } else RESULT
+        }
+        val messages = mutableListOf<String>()
+        var lost = 0
+        val watch = CoreClient(core).watchTunFault({ lost++ }) { messages.add(it) }
+        assertEquals(listOf("read"), messages)
+        val updates = """[{"state":"running"},{"faults":[{"service":"dns","message":"dns"},{"service":"tun","message":"wait"}]}]"""
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":1,"data":$updates}}""")
+        assertEquals(listOf("read", "wait"), messages)
+        core.push("""{"jsonrpc":"2.0","method":"${'$'}/event","params":{"sub":7,"seq":2,"resync":true}}""")
+        assertEquals(1, lost)
+        watch.close()
+    }
+
+    @Test
     fun `a watch hands out each event of a batch and gives credit back`() {
         val core = FakeCore { method, _ -> if (method == "traffic.watch") OPENED else RESULT }
         val client = CoreClient(core)
@@ -512,14 +603,14 @@ class CoreClientTest {
     }
 
     @Test
-    fun `a watch reports a session lost right after its answer`() {
+    fun `a watch sees its snapshot before a later refusal ends its session`() {
         val core = FakeCore { _, _ -> OPENED }
-        core.loseAfterAnswering = "traffic.watch"
-        var lost = 0
-
-        CoreClient(core).watch("traffic.watch", emptyMap(), { lost++ }) {}
-
-        assertEquals(1, lost)
+        val client = CoreClient(core)
+        val seen = mutableListOf<String>()
+        client.watch("traffic.watch", emptyMap(), { seen.add("lost") }, { seen.add("snapshot") }) {}
+        core.refuseSend = true
+        assertFalse(client.send("next"))
+        assertEquals(listOf("snapshot", "lost"), seen)
     }
 
     @Test

@@ -13,7 +13,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_ui/prism_ui.dart';
-import 'package:rust_api/window.dart'
+import 'package:native/window.dart'
     show WindowEvent, WindowListener, desktopWindow;
 
 import '../helpers/fake_desktop_window.dart';

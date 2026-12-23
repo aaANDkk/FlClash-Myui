@@ -277,7 +277,7 @@ class _IpLookupViewState extends ConsumerState<IpLookupView>
           loadingStatus: const Center(child: ActivityIndicator.page()),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              const sidePadding = 16.0;
+              final sidePadding = context.listInsets.margin;
               final isWide = constraints.maxWidth >= 760;
               final showSubsequentLoading = !_retrying && isLoading;
               return Stack(
@@ -623,6 +623,13 @@ class _IpRiskHeroCard extends StatelessWidget {
     final purityScore = risk.purityScore;
     final purityLevel = risk.purityLevel;
     final scoreColor = purityScoreColor(purityScore);
+    final resolvedType = risk.typeLabel(context);
+    final typeText = resolvedType ?? l.unknown;
+    final typeColor = risk.isHomeBroadband
+        ? riskGradient.first
+        : resolvedType == null
+        ? cs.onSurfaceVariant
+        : cs.onSurface;
 
     final header = Row(
       children: [
@@ -683,46 +690,80 @@ class _IpRiskHeroCard extends StatelessWidget {
       ],
     );
 
-    final ipColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
+    final scoreRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        scoreBlock,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                l.ipType,
+                maxLines: 1,
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  typeText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyle.footnote
+                      .of(context, emphasized: resolvedType != null)
+                      .copyWith(color: typeColor),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final ipRow = Row(
       children: [
         Text(
-          isOutbound ? l.outboundIpAddress : l.ipAddress,
-          style: AppTextStyle.footnote
+          isOutbound ? l.outboundIp : l.ipAddress,
+          maxLines: 1,
+          style: AppTextStyle.caption1
               .of(context)
               .copyWith(color: cs.onSurfaceVariant),
         ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Expanded(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  hidden ? IpQualityText.mask : ip,
-                  maxLines: 1,
-                  style: AppTextStyle.title2
-                      .of(context, emphasized: true)
-                      .toTabular,
-                ),
-              ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              hidden ? IpQualityText.mask : ip,
+              maxLines: 1,
+              style: hidden
+                  ? AppTextStyle.subheadline
+                        .of(context, emphasized: true)
+                        .toJetBrainsMono
+                        .copyWith(color: cs.success)
+                  : AppTextStyle.subheadline
+                        .of(context, emphasized: true)
+                        .toTabular,
             ),
-            const SizedBox(width: 4),
-            MinIconButtonTheme(
-              child: IconButton(
-                tooltip: l.copy,
-                onPressed: ip.isEmpty
-                    ? null
-                    : () => dialogs.copyToClipboard(context, ip),
-                icon: const GlyphIcon(AppGlyphs.copy, size: 16),
-              ),
-            ),
-          ],
+          ),
         ),
-        const SizedBox(height: 8),
-        PurityInlineMetrics(risk: risk),
+        const SizedBox(width: 4),
+        MinIconButtonTheme(
+          child: IconButton(
+            tooltip: l.copy,
+            onPressed: ip.isEmpty
+                ? null
+                : () => dialogs.copyToClipboard(context, ip),
+            icon: const GlyphIcon(AppGlyphs.copy, size: 16),
+          ),
+        ),
       ],
     );
 
@@ -744,16 +785,11 @@ class _IpRiskHeroCard extends StatelessWidget {
         mainAxisSize: fillHeight ? MainAxisSize.max : MainAxisSize.min,
         children: [
           header,
-          const SizedBox(height: 8),
-          scoreBlock,
           const SizedBox(height: 9),
-          if (fillHeight) const Spacer(flex: 1),
-          Divider(height: 1, thickness: Divider.separatorThicknessOf(context)),
+          scoreRow,
           const SizedBox(height: 9),
-          if (fillHeight) const Spacer(flex: 1),
-          ipColumn,
-          const SizedBox(height: 11),
-          if (fillHeight) const Spacer(flex: 2),
+          ipRow,
+          const SizedBox(height: 9),
           bottomSection,
         ],
       ),

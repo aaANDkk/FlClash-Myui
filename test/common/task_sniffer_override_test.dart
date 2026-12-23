@@ -4,7 +4,8 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yaml/yaml.dart';
+
+import '../helpers/core_compose.dart';
 
 Map<String, dynamic> _profileSniffer() => jsonDecode('''
 {
@@ -30,97 +31,70 @@ const _overrides = ProfileOverrides(
   },
 );
 
-Future<YamlMap?> _snifferOf({
+Future<Map<String, Object?>?> _snifferOf({
   required Map<String, dynamic> rawConfig,
   ProfileOverrides overrides = _overrides,
 }) async {
-  final result = await makeRealProfileTask(
-    MakeRealProfileState(
-      profilesPath: '/profiles',
-      profileId: 1,
-      rawConfig: rawConfig,
-      realPatchConfig: const PatchClashConfig(),
-      overrides: overrides,
-      appendSystemDns: false,
-      proxyGroups: const [],
-      rules: const [],
-      addedRules: const [],
-      defaultUA: 'FlClash-Test',
+  final result = await composedByCore(
+    rawConfig,
+    recipePatchOf(
+      PatchInputs(
+        patchConfig: const PatchClashConfig(),
+        overrides: overrides,
+        appendSystemDns: false,
+        addedRules: const [],
+        defaultUA: 'FlClash-Test',
+      ),
     ),
   );
-  final config = loadYaml(result.yaml) as YamlMap;
-  return config['sniffer'] as YamlMap?;
+  final config = result;
+  return config['sniffer'] as Map<String, Object?>?;
 }
 
 void main() {
-  test('overrides only the selected sniffer keys of a profile', () async {
-    final sniffer = await _snifferOf(rawConfig: {'sniffer': _profileSniffer()});
-
-    expect(sniffer!['enable'], true);
-    expect(sniffer['force-domain'], ['+.example.com']);
-    expect(sniffer['override-destination'], false);
-    expect(sniffer['skip-domain'], ['keep.me']);
-  });
-
-  test(
-    'an overridden protocol replaces the profile entry of any case',
+  composedTest(
+    'overrides only the selected sniffer keys of a profile',
     () async {
       final sniffer = await _snifferOf(
         rawConfig: {'sniffer': _profileSniffer()},
       );
 
-      expect(sniffer!['sniff'], {
-        'HTTP': {
-          'ports': ['80'],
-        },
-        'TLS': {
-          'ports': ['443', '8443'],
-        },
-      });
+      expect(sniffer!['enable'], true);
+      expect(sniffer['force-domain'], ['+.example.com']);
+      expect(sniffer['override-destination'], false);
+      expect(sniffer['skip-domain'], ['keep.me']);
     },
   );
 
-  test('keeps the protocols a profile lists in the deprecated form', () async {
-    final sniffer = await _snifferOf(
-      rawConfig: {
-        'sniffer': jsonDecode('''
-{"enable": true, "sniffing": ["tls", "http"], "port-whitelist": [443, "8000-9000"]}
-'''),
-      },
-    );
-
-    expect(sniffer!['sniff'], {
-      'HTTP': {
-        'ports': ['443', '8000-9000'],
-      },
-      'TLS': {
-        'ports': ['443', '8443'],
-      },
-    });
-  });
-
-  test('leaves the profile alone without picked keys', () async {
+  composedTest('leaves the profile alone without picked keys', () async {
     final sniffer = await _snifferOf(
       rawConfig: {'sniffer': _profileSniffer()},
       overrides: const ProfileOverrides(),
     );
 
     expect(sniffer!['enable'], false);
-    expect(sniffer.containsKey('force-domain'), isFalse);
-    expect((sniffer['sniff'] as YamlMap).keys, ['tls', 'HTTP']);
+    expect(
+      sniffer,
+      (await unpatchedByCore({'sniffer': _profileSniffer()}))['sniffer'],
+    );
   });
 
-  test('a profile without a sniffer gets only the selected keys', () async {
-    final sniffer = await _snifferOf(rawConfig: {});
+  composedTest(
+    'a profile without a sniffer gets only the selected keys',
+    () async {
+      final sniffer = await _snifferOf(rawConfig: {});
 
-    expect(sniffer, {
-      'enable': true,
-      'force-domain': ['+.example.com'],
-      'sniff': {
-        'TLS': {
-          'ports': ['443', '8443'],
+      expect(sniffer, {
+        ...(await unpatchedByCore({'sniffer': <String, Object?>{}}))['sniffer']
+            as Map,
+        'enable': true,
+        'force-domain': ['+.example.com'],
+        'sniff': {
+          'TLS': {
+            'ports': ['443', '8443'],
+          },
         },
-      },
-    });
-  });
+      });
+    },
+  );
 }

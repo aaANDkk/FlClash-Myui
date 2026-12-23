@@ -3061,6 +3061,11 @@ int get hashCode {
   return Object.hash(runtimeType,_this.uri,_this.user,_this.password,_this.fileName);
 }
 
+@override
+String toString() {
+  final _this = this as DAVProps;
+  return 'DAVProps(uri: ${_this.uri}, user: ${_this.user}, password: ${_this.password}, fileName: ${_this.fileName})';
+}
 
 
 }
@@ -3233,8 +3238,8 @@ return $default(_that.uri,_that.user,_that.password,_that.fileName);case _:
 /// @nodoc
 @JsonSerializable()
 
-class _DAVProps extends DAVProps {
-  const _DAVProps({required this.uri, required this.user, @JsonKey(fromJson: _decodeDavPassword, toJson: _encodeDavPassword) this.password = '', this.fileName = defaultDavFileName}): super._();
+class _DAVProps implements DAVProps {
+  const _DAVProps({required this.uri, required this.user, @JsonKey(fromJson: _decodeDavPassword, toJson: _encodeDavPassword) this.password = '', this.fileName = defaultDavFileName});
   factory _DAVProps.fromJson(Map<String, dynamic> json) => _$DAVPropsFromJson(json);
 
 @override final  String uri;
@@ -3264,6 +3269,10 @@ int get hashCode {
     return Object.hash(runtimeType,uri,user,password,fileName);
 }
 
+@override
+String toString() {
+    return 'DAVProps(uri: $uri, user: $user, password: $password, fileName: $fileName)';
+}
 
 
 }

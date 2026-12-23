@@ -421,7 +421,7 @@ class _HsvSliders extends StatelessWidget {
             ),
             _LabeledSlider(
               label: appLocalizations.saturation,
-              value: '${(hsv.saturation * 100).round()}%',
+              value: hsv.saturation.percentText,
               slider: _GradientSlider(
                 value: hsv.saturation,
                 max: 1,
@@ -435,7 +435,7 @@ class _HsvSliders extends StatelessWidget {
             ),
             _LabeledSlider(
               label: appLocalizations.brightness,
-              value: '${(hsv.value * 100).round()}%',
+              value: hsv.value.percentText,
               slider: _GradientSlider(
                 value: hsv.value,
                 max: 1,

@@ -519,9 +519,7 @@ void main() {
       'a quality page settles the sheet once at the short sheet height '
       '${loaded ? 'when loaded' : 'while loading'}',
       (tester) async {
-        tester.view.physicalSize = const Size(400, 800);
-        tester.view.devicePixelRatio = 1;
-        addTearDown(tester.view.reset);
+        setTestView(tester, const Size(400, 800));
         answer(
           (params) => [
             for (final name in params.names)
@@ -563,9 +561,7 @@ void main() {
   }
 
   testWidgets('the address sheet is as tall loading as loaded', (tester) async {
-    tester.view.physicalSize = const Size(600, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+    setTestView(tester, const Size(600, 2400));
     Future<double> heightOf(IpQuality? ipQuality) async {
       answer(
         (_) => [
@@ -732,6 +728,7 @@ void main() {
   testWidgets('the sheet is only as tall as the services it lists', (
     tester,
   ) async {
+    setTestView(tester, const Size(400, 800));
     answer((params) => const []);
     await tester.pumpWidget(
       app(

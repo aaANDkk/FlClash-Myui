@@ -50,6 +50,20 @@ void main() {
 
   tearDown(() => container.dispose());
 
+  test('stored addresses reach the next VPN snapshot', () async {
+    final settings = VpnProps.fromJson({
+      'ipv6': true,
+      'inet4Address': '10.1.2.1/24',
+      'inet6Address': 'fd12::1/64',
+    });
+    container.read(vpnSettingProvider.notifier).update((_) => settings);
+    final options = await container.read(vpnOptionsProvider.future);
+    expect(options.inet4Address, '10.1.2.1/24');
+    expect(options.inet6Address, 'fd12::1/64');
+    expect(settings.toJson()['inet4Address'], options.inet4Address);
+    expect(settings.toJson()['inet6Address'], options.inet6Address);
+  });
+
   Future<void> pumpVpnManager(WidgetTester tester) async {
     container.listen(vpnOptionsProvider, (_, _) {});
     await tester.pumpWidget(

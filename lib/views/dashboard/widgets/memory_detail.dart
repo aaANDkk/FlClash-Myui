@@ -284,7 +284,7 @@ class _MemoryRows {
       );
     }
     final applied = switch (globalState.appliedConfig) {
-      AppliedRunning(:final built?) => built.inputs.$2,
+      AppliedRunning(:final built) => built.inputs.$2,
       _ => null,
     };
     final mitm =

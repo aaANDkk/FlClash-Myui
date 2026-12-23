@@ -70,7 +70,7 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
         _showIgnoredInbounds(next);
       }
     });
-    if (system.isMacOS && !safeModeBuild) {
+    if (system.isMacOS && !developerBuild) {
       unawaited(restoreLegacySystemDns());
     }
   }
@@ -156,16 +156,18 @@ class AppEnvManager extends ConsumerWidget {
 
   const AppEnvManager({super.key, required this.child});
 
-  String? _bannerMessage({required bool safeMode}) {
-    if (safeMode) {
-      return 'SAFE MODE';
+  String? _bannerMessage({required bool developerBuild}) {
+    if (developerBuild) {
+      return 'DEVELOPER';
     }
     return null;
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final message = _bannerMessage(safeMode: ref.watch(safeModeProvider));
+    final message = _bannerMessage(
+      developerBuild: ref.watch(isDeveloperBuildProvider),
+    );
     if (message == null) {
       return child;
     }

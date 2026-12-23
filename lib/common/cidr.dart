@@ -78,6 +78,36 @@ bool isCidr(String value) {
   return int.parse(prefix) <= bits;
 }
 
+BigInt _number(Uint8List bytes) => bytes.fold<BigInt>(
+  BigInt.zero,
+  (value, byte) => (value << 8) | BigInt.from(byte),
+);
+
+enum VpnAddressError { invalid, noRoom }
+
+VpnAddressError? vpnAddressError(String value, {required bool ipv6}) {
+  if (value.isEmpty) return null;
+  if (!isCidr(value)) return VpnAddressError.invalid;
+  final ip = InternetAddress(value.split('/').first);
+  final number = _number(ip.rawAddress);
+  if ((ip.type == InternetAddressType.IPv6) != ipv6 ||
+      ip.isLoopback ||
+      ip.isMulticast ||
+      number == BigInt.zero ||
+      (ipv6 && number >> 32 == BigInt.from(0xffff))) {
+    return VpnAddressError.invalid;
+  }
+  final subnet = _parse(value)!;
+  final next = number + BigInt.one;
+  if (next > subnet.range.end ||
+      (!ipv6 && (number == subnet.range.start || next == subnet.range.end))) {
+    return VpnAddressError.noRoom;
+  }
+  final dns = InternetAddress(_format(subnet.bits, next));
+  if (dns.isLoopback || dns.isMulticast) return VpnAddressError.invalid;
+  return null;
+}
+
 Map<int, List<_Range>> _parseAll(Iterable<String> cidrs) {
   final ranges = <int, List<_Range>>{};
   for (final cidr in cidrs) {
@@ -104,10 +134,7 @@ Map<int, List<_Range>> _parseAll(Iterable<String> cidrs) {
   if (prefix < 0 || prefix > bits) {
     return null;
   }
-  var value = BigInt.zero;
-  for (final byte in raw) {
-    value = (value << 8) | BigInt.from(byte);
-  }
+  final value = _number(raw);
   final size = BigInt.one << (bits - prefix);
   final start = value ~/ size * size;
   return (bits: bits, range: (start: start, end: start + size - BigInt.one));

@@ -150,6 +150,7 @@ const _keptAsText = {
   'ErrorData',
   'Output',
   'TunSource',
+  'ApplySource',
 };
 
 /// Compares what Dart read, in the answer's own keys, with the answers it was

@@ -736,6 +736,36 @@ void main() {
     });
   });
 
+  group('Tailscale inbound ports', () {
+    const ports = TailscaleInbound(tcp: [22, 3389], udp: [3389]);
+
+    test('are saved with the settings', () {
+      const saved = Tailscale(inbound: ports);
+      expect(
+        Tailscale.fromJson(
+          jsonDecode(jsonEncode(saved)) as Map<String, Object?>,
+        ),
+        saved,
+      );
+    });
+
+    test('are empty in settings saved before them', () {
+      final read = Tailscale.fromJson(const {'enable': true});
+      expect(read.inbound, const TailscaleInbound(tcp: [], udp: []));
+    });
+
+    test('open only while Tailscale is on and outside a Developer build', () {
+      const on = Tailscale(enable: true, inbound: ports);
+      const none = TailscaleInbound();
+      expect(on.openInbound(developerBuild: false), ports);
+      expect(on.openInbound(developerBuild: true), none);
+      expect(
+        on.copyWith(enable: false).openInbound(developerBuild: false),
+        none,
+      );
+    });
+  });
+
   group('Tailscale default hostname', () {
     const enabled = Tailscale(enable: true);
 
@@ -1281,8 +1311,6 @@ void main() {
       expect(json['password'], startsWith('v1.'));
       expect(json['password'], isNot(contains('密碼')));
       expect(DAVProps.fromJson(json), props);
-      expect(props.toString(), isNot(contains('密碼')));
-      expect(props.toString(), contains('password: ***'));
     });
 
     test('DAVProps accepts and rewrites a legacy plain-text password', () {

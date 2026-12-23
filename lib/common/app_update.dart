@@ -88,6 +88,11 @@ SelfUpdateAsset? get selfUpdateAsset => resolveSelfUpdateAsset();
 @visibleForTesting
 Future<bool> Function(Uri uri) launchReleasePage = launchUrl;
 
+@visibleForTesting
+App? Function() resolveApkInstaller = () => app;
+
+App? get apkInstaller => resolveApkInstaller();
+
 const _builtReleaseTag = String.fromEnvironment('RELEASE_TAG');
 
 /// A prerelease build carries only `X.Y.Z` as its version name, so the tag

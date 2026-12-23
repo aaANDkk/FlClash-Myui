@@ -23,6 +23,7 @@ mod java {
         pub FrameReceiver => com.follow.clash.core.FrameReceiver,
         methods {
             fn on_frame(frame: jbyte[]) -> jboolean,
+            fn on_closed(),
         },
     }
 
@@ -81,7 +82,8 @@ unsafe extern "C" fn deliver(context: *mut c_void, data: *const u8, len: usize) 
 }
 
 unsafe extern "C" fn release_receiver(context: *mut c_void) {
-    drop(unsafe { Box::from_raw(context.cast::<ReceiverRef>()) });
+    let receiver = unsafe { Box::from_raw(context.cast::<ReceiverRef>()) };
+    attached("onClosed", |env| receiver.on_closed(env));
 }
 
 unsafe extern "C" fn protect(context: *mut c_void, fd: i32) -> bool {

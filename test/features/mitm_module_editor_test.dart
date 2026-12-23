@@ -87,7 +87,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           mitmModulesActionProvider.overrideWith(() => action),
-          mitmModuleContentProvider(21).overrideWith((_) async {
+          mitmModuleContentProvider(21).overrideWithBuild((_, _) async {
             activeAtConsent = route.isActive;
             return moduleDetails(
               '',
@@ -144,8 +144,8 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         mitmModulesActionProvider.overrideWith(() => action),
-        mitmModuleContentProvider(21).overrideWith(
-          (_) async => moduleDetails(
+        mitmModuleContentProvider(21).overrideWithBuild(
+          (_, _) async => moduleDetails(
             '',
             moduleRead(asksConsent: true, declaredScripts: const [1]),
           ),

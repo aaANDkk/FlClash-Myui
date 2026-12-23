@@ -12,7 +12,7 @@ import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rust_api/rust_api.dart';
+import 'package:native/native.dart';
 
 extension KeyboardModifierExt on KeyboardModifier {
   HotKeyModifier toHotKeyModifier() {
@@ -73,7 +73,7 @@ class _HotKeyManagerState extends ConsumerState<HotKeyManager> {
   @override
   void initState() {
     super.initState();
-    if (ref.read(safeModeProvider)) {
+    if (ref.read(isDeveloperBuildProvider)) {
       return;
     }
     _subscribeHotKeyEvents();

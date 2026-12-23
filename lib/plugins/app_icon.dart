@@ -6,7 +6,7 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart';
-import 'package:rust_api/rust_api.dart' show appIconFile;
+import 'package:native/native.dart' show appIconFile;
 
 String appIconIdOf(Metadata metadata) =>
     metadata.processPath.isNotEmpty ? metadata.processPath : metadata.process;

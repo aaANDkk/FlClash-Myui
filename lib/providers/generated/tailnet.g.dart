@@ -93,7 +93,7 @@ final class MeshOutboundsProvider
   }
 }
 
-String _$meshOutboundsHash() => r'43b023bb0644c33fdfb02ad099ee7060b007c311';
+String _$meshOutboundsHash() => r'7ae4e74db20df21346d051caa0a97d397444b15d';
 
 @ProviderFor(ruleBaseTargets)
 final ruleBaseTargetsProvider = RuleBaseTargetsProvider._();
@@ -208,7 +208,7 @@ final class TailnetAppliedProvider extends $FunctionalProvider<bool, bool, bool>
   }
 }
 
-String _$tailnetAppliedHash() => r'dc52e747996d1d9e747b7407829d2f097e782e7a';
+String _$tailnetAppliedHash() => r'e223c106b3a01b7e2bb84a996a399672b6df79ca';
 
 @ProviderFor(tailnetStatus)
 final tailnetStatusProvider = TailnetStatusProvider._();
@@ -247,7 +247,7 @@ final class TailnetStatusProvider
   }
 }
 
-String _$tailnetStatusHash() => r'b99841b7a113e37bb853bbba3844a4095474e5aa';
+String _$tailnetStatusHash() => r'ff304d55742184f977e6d3f830bd55baf26dbf76';
 
 @ProviderFor(TailnetSignIn)
 final tailnetSignInProvider = TailnetSignInProvider._();
@@ -333,7 +333,7 @@ final class TailnetExitProvider
   }
 }
 
-String _$tailnetExitHash() => r'38dee425049892b3d1389abe40ee4bd9e80db582';
+String _$tailnetExitHash() => r'9004c639b698316061b199f6e9e89199cfefd7bf';
 
 abstract class _$TailnetExit extends $Notifier<String?> {
   String? build();
@@ -392,7 +392,7 @@ final class TailnetPhaseProvider
   }
 }
 
-String _$tailnetPhaseHash() => r'8f4550513f7d190a91296a272277637ad4c29df3';
+String _$tailnetPhaseHash() => r'c06bf62f71d692eca4bfb9de15dceca98228d53c';
 
 @ProviderFor(tailnetLive)
 final tailnetLiveProvider = TailnetLiveProvider._();

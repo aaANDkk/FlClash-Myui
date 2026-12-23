@@ -20,7 +20,8 @@ void main() {
 
   tearDown(() => container.dispose());
 
-  void setViewWidth(double width) {
+  void setViewWidth(WidgetTester tester, double width) {
+    setTestView(tester, Size(width, 900));
     container.read(viewSizeProvider.notifier).value = Size(width, 900);
   }
 
@@ -40,7 +41,7 @@ void main() {
 
   group('BaseNavigator.push', () {
     testWidgets('uses the fading desktop route on a wide view', (tester) async {
-      setViewWidth(1400);
+      setViewWidth(tester, 1400);
       await pumpHost(tester);
 
       await tester.tap(find.text('open'));
@@ -54,7 +55,7 @@ void main() {
 
     testWidgets('slides the mobile route in from its trailing edge on '
         "iOS's spring", (tester) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       await pumpHost(tester);
 
       await tester.tap(find.text('open'));
@@ -86,7 +87,7 @@ void main() {
             ? 'draws pages leaving view from snapshots under glass'
             : 'draws pages leaving view from snapshots and the rest live',
         (tester) async {
-          setViewWidth(400);
+          setViewWidth(tester, 400);
           await tester.pumpWidget(
             UncontrolledProviderScope(
               container: container,
@@ -136,7 +137,7 @@ void main() {
     }
 
     testWidgets('uses the card route on a mobile view', (tester) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       await pumpHost(tester);
 
       await tester.tap(find.text('open'));
@@ -149,7 +150,7 @@ void main() {
         'snapshot or live', (tester) async {
       const below = Color(0xFFFF0000);
       const pushed = Color(0xFF0000FF);
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -209,7 +210,7 @@ void main() {
     testWidgets('slides the page below back by three tenths and dims it', (
       tester,
     ) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       await pumpHost(tester);
       final origin = tester.getTopLeft(find.text('open')).dx;
 
@@ -241,7 +242,7 @@ void main() {
     testWidgets('rounds a moving page with the display corners', (
       tester,
     ) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       const corners = BorderRadius.all(Radius.circular(40));
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -279,7 +280,7 @@ void main() {
     testWidgets('keeps the first page built while pages slide over it', (
       tester,
     ) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       var builds = 0;
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -325,7 +326,7 @@ void main() {
     testWidgets('stays on screen when a pop only drops a local history entry', (
       tester,
     ) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -351,7 +352,7 @@ void main() {
     });
 
     testWidgets('pops back to the origin', (tester) async {
-      setViewWidth(1400);
+      setViewWidth(tester, 1400);
       await pumpHost(tester);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
@@ -367,7 +368,7 @@ void main() {
 
   group('whenRouteSettled', () {
     testWidgets('waits for the page above to finish leaving', (tester) async {
-      setViewWidth(400);
+      setViewWidth(tester, 400);
       await pumpHost(tester);
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
@@ -397,7 +398,7 @@ void main() {
       double width,
       Widget page,
     ) async {
-      setViewWidth(width);
+      setViewWidth(tester, width);
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,

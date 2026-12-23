@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/common/launch.dart';
-import 'package:fl_clash/common/system.dart';
+import 'package:fl_clash/core/desktop/privilege.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 

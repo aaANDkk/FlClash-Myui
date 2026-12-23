@@ -668,6 +668,7 @@ void main() {
     WidgetTester tester, {
     required String contentType,
     required MitmBody body,
+    VoidCallback? onBodyRead,
   }) async {
     final exchange = _exchange.copyWith(
       responseHeader: {
@@ -683,10 +684,9 @@ void main() {
       ),
       exchange: exchange,
       responseBody: body,
+      onBodyRead: onBodyRead,
     );
-    await _openTab(tester, currentAppLocalizations.httpRequests);
-    await tester.tap(find.text('/new?x=1'));
-    await tester.pumpAndSettle();
+    await _openRequest(tester);
     await _openTab(tester, currentAppLocalizations.response);
     return find.byType(MitmExchangeView);
   }
@@ -695,24 +695,12 @@ void main() {
     tester,
   ) async {
     var reads = 0;
-    final exchange = _exchange.copyWith(
-      responseHeader: {
-        'Content-Type': ['text/plain'],
-      },
-    );
-    await _pumpDetail(
+    await openResponse(
       tester,
-      list: MitmExchangeList(
-        capturing: true,
-        since: _start,
-        exchanges: [_summary(exchange)],
-      ),
-      exchange: exchange,
-      responseBody: MitmBody(data: base64Encode(utf8.encode('hi'))),
+      contentType: 'text/plain',
+      body: MitmBody(data: base64Encode(utf8.encode('hi'))),
       onBodyRead: () => reads++,
     );
-    await _openRequest(tester);
-    await _openTab(tester, currentAppLocalizations.response);
     expect(find.text('hi'), findsOneWidget);
     await _openTab(tester, currentAppLocalizations.overview);
     await _openTab(tester, currentAppLocalizations.response);
@@ -756,6 +744,7 @@ void main() {
   testWidgets('a body that is not text opens its bytes on a page of its own', (
     tester,
   ) async {
+    setTestView(tester, const Size(400, 800));
     final detail = await openResponse(
       tester,
       contentType: 'application/octet-stream',
@@ -819,11 +808,9 @@ void main() {
     await _openRequest(tester);
     await _openTab(tester, currentAppLocalizations.response);
 
-    final header = find.ancestor(
-      of: find.text(currentAppLocalizations.responseBody),
-      matching: find.byType(ListHeader),
-    );
-    expect(tester.widget<ListHeader>(header).atTop, isTrue);
+    final title = find.text(currentAppLocalizations.responseBody);
+    final header = find.ancestor(of: title, matching: find.byType(ListHeader));
+    expect(tester.getTopLeft(title).dy, tester.getTopLeft(header).dy);
 
     await tester.pumpWidget(const SizedBox.shrink());
   });

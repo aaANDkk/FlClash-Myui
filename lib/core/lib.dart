@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:ffi' show Abi;
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/plugins/service.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
@@ -44,6 +46,10 @@ class CoreLib extends CoreBackend {
   void _watchSession() {
     _sessionEvents = _service.frames.events.listen((event) {
       if (event is ChannelDisconnected && _connected && !_closed) {
+        commonPrint.log(
+          'Core session lost (${Abi.current()}, generation ${event.generation}): ${event.error}',
+          logLevel: LogLevel.warning,
+        );
         _crashController.add(
           coreSessionLostMessage(event.error, currentAppLocalizations),
         );
@@ -83,21 +89,46 @@ class CoreLib extends CoreBackend {
     if (_closed) {
       return _superseded(revision);
     }
-    final initializationError = await _service.init();
+    final timer = Stopwatch()..start();
+    void elapsed(String stage) {
+      commonPrint.log(
+        'Core startup (${Abi.current()}) $stage ${timer.elapsedMicroseconds} us',
+      );
+      timer.reset();
+    }
+
+    final String initializationError;
+    try {
+      initializationError = await _service.init();
+    } finally {
+      elapsed('service.init');
+    }
     if (initializationError.isNotEmpty) {
       throw StateError(initializationError);
     }
     if (_closed) {
       return _superseded(revision);
     }
-    _service.frames.connect();
+    try {
+      _service.frames.connect();
+    } finally {
+      elapsed('frames.connect');
+    }
     _connected = true;
     final String syncError;
     try {
-      await globalState.container.read(vpnOptionsProvider.future);
-      syncError = await _service.syncState(
-        globalState.container.read(sharedStateProvider),
-      );
+      try {
+        await globalState.container.read(vpnOptionsProvider.future);
+      } finally {
+        elapsed('vpnOptions');
+      }
+      try {
+        syncError = await _service.syncState(
+          globalState.container.read(sharedStateProvider),
+        );
+      } finally {
+        elapsed('syncState');
+      }
     } catch (_) {
       _disconnect();
       rethrow;

@@ -311,9 +311,8 @@ void main() {
       );
       addTearDown(container.dispose);
       globalState.container = container;
-      container
-          .read(viewSizeProvider.notifier)
-          .update((_) => const Size(500, 1000));
+      setTestView(tester, const Size(500, 1000));
+      container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
       await tester.pumpWidget(
         UncontrolledProviderScope(

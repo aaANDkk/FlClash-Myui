@@ -383,11 +383,11 @@ class ListItem<T> extends StatelessWidget {
         return _buildRow(
           context,
           position: position,
-          // As an iOS pop-up row does, a tap anywhere on the row opens the
-          // menu out of its value.
+          // As on an iOS pop-up row, a tap anywhere opens the value's menu.
           onTap: () => openMenu?.call(),
           trailingInset: _OptionsValueButton.endInset,
           trailing: PopupAnchor(
+            bare: true,
             targetBuilder: (open) {
               openMenu = open;
               return _OptionsValueButton(

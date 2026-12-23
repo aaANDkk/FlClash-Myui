@@ -534,7 +534,7 @@ class _IconRuleFormState extends ConsumerState<_IconRuleForm> {
       ),
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
-          top: context.sectionsTopPadding,
+          top: context.contentTopPadding,
           bottom: 20 + context.bottomInset,
         ),
         children: [

@@ -7,7 +7,7 @@
   const wide = matchMedia('(min-width: 960px)');
   const { start: START_MORPH, enter: ENTER_MORPH, cycle: CYCLE_MORPHS } = globalThis.FlClashShapes;
   // The app's theme colours the page steps through; graphite is left out, as a grey start button reads as disabled.
-  const ACCENTS = ['blue', 'purple', 'pink', 'red', 'orange', 'yellow', 'green'];
+  const ACCENTS = ['vermilion', 'blue', 'purple', 'pink', 'orange', 'yellow', 'green'];
   // AppGlyphs.playPause in lib/ui/icons/app_glyphs.dart, on its 24-unit grid: the play corners, and each half of
   // play beside the pause bar it folds into.
   const PLAY = [

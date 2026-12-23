@@ -64,7 +64,7 @@ class _SpeedTestSettingsViewState extends State<SpeedTestSettingsView> {
       body: Builder(
         builder: (context) => ListView(
           padding: const EdgeInsets.symmetric(horizontal: 16).copyWith(
-            top: context.sectionsTopPadding,
+            top: context.contentTopPadding,
             bottom: 20 + context.bottomInset,
           ),
           children: [

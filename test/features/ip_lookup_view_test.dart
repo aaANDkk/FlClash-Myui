@@ -6,7 +6,6 @@ import 'package:fl_clash/features/ip_quality/ip_locate.dart';
 import 'package:fl_clash/features/ip_quality/ip_lookup_view.dart';
 import 'package:fl_clash/features/ip_quality/risk_model.dart';
 import 'package:fl_clash/features/ip_quality/risk_provider.dart';
-import 'package:fl_clash/features/ip_quality/risk_view.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/outbound_ip.dart';
 import 'package:fl_clash/providers/routed_probe.dart';
@@ -195,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final l = tester.element(find.byType(IpLookupView)).appLocalizations;
-    expect(find.text(l.outboundIpAddress), findsOneWidget);
+    expect(find.text(l.outboundIp), findsOneWidget);
     expect(find.text(_outboundIp), findsOneWidget);
     expect(find.text('28'), findsOneWidget);
     expect(find.text('KR'), findsOneWidget);
@@ -318,7 +317,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('IP 查询'), findsOneWidget);
-      expect(find.text('出站 IP 地址'), findsOneWidget);
+      expect(find.text('出站 IP'), findsOneWidget);
       expect(find.text(_outboundIp), findsOneWidget);
       expect(find.text('28'), findsOneWidget);
       expect(find.text('数据中心'), findsWidgets);
@@ -683,13 +682,7 @@ void main() {
       await tester.enterText(find.byType(app_ui.SearchField), vpnIp);
       await tester.tap(find.text(l.search));
       await tester.pumpAndSettle();
-      expect(
-        find.descendant(
-          of: find.byType(RiskInlineMetrics),
-          matching: find.text(l.ipRiskAnonymousVpn),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text(l.ipRiskAnonymousVpn), findsWidgets);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

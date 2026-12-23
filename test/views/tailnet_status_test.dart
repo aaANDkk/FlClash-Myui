@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:fl_clash/core/core.dart';
-import 'package:fl_clash/enum/enum.dart' show CoreStatus;
+import 'package:fl_clash/common/common.dart' show TailnetPhaseL10n;
+import 'package:fl_clash/enum/enum.dart' show CoreStatus, TailnetPhase;
 import 'package:fl_clash/models/models.dart' show Tailscale;
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/config/tailscale.dart';
 import 'package:fl_clash/views/dashboard/widgets/tailnet_hero.dart';
+import 'package:fl_clash/views/dashboard/widgets/tailnet_status.dart';
 import 'package:fl_clash/widgets/widgets.dart'
     show Card, FigureCard, pushNestedPage;
 import 'package:flutter/widgets.dart';
@@ -46,6 +48,7 @@ void main() {
     Size size,
     MeshStatus status, {
     Widget view = const TailnetView(),
+    bool paused = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -59,6 +62,7 @@ void main() {
         coreHandlerProvider.overrideWithValue(core.controller),
         tailnetDefaultHostnameProvider.overrideWith((_) async => 'desk'),
         isStartProvider.overrideWithValue(true),
+        servicePausedProvider.overrideWithValue(paused),
         coreStatusProvider.overrideWithBuild((_, _) => CoreStatus.connected),
         tailscaleSettingProvider.overrideWithBuild(
           (_, _) => const Tailscale(enable: true),
@@ -127,6 +131,66 @@ void main() {
     );
   }
 
+  for (final state in [MeshState.starting, MeshState.stopped]) {
+    testWidgets('a suspended service is not shown as ${state.name}', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(390, 844),
+        MeshStatus(state: state),
+        paused: true,
+      );
+      expect(find.text('Suspended…'), findsOneWidget);
+      expect(
+        find.text(
+          'Tailscale will connect automatically when FlClash is no longer suspended.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Connecting…'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      snapshots.add(_connected);
+      await tester.pumpAndSettle();
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.text('Suspended…'), findsNothing);
+    });
+  }
+
+  testWidgets('the settings status row shows a suspended service', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const Size(390, 844),
+      const MeshStatus(state: MeshState.starting),
+      paused: true,
+      view: const TailscaleView(isAndroid: true),
+    );
+    expect(find.text('Suspended…'), findsOneWidget);
+    expect(find.text('Connecting…'), findsNothing);
+  });
+
+  for (final paused in [false, true]) {
+    testWidgets(
+      'the dashboard ${paused ? 'drops' : 'keeps'} a connecting Tailscale '
+      '${paused ? 'while suspended' : 'while running'}',
+      (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          const MeshStatus(state: MeshState.starting),
+          paused: paused,
+          view: Consumer(
+            builder: (_, ref, _) =>
+                Text('live ${watchTailnetStatuses(ref, separateCore: true).length}'),
+          ),
+        );
+        expect(find.text('live ${paused ? 0 : 1}'), findsOneWidget);
+      },
+    );
+  }
+
   testWidgets('the settings entry opens the settings page', (tester) async {
     await pump(
       tester,
@@ -137,6 +201,9 @@ void main() {
         child: TailscaleEntry(),
       ),
     );
+    for (final phase in TailnetPhase.values) {
+      expect(find.text(phase.label), findsNothing);
+    }
     await tester.tap(find.text('Tailscale'));
     await tester.pumpAndSettle();
     expect(find.byType(TailscaleView), findsOneWidget);
@@ -255,6 +322,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Ping'), findsNothing);
     expect(find.text('This device is no longer available.'), findsOneWidget);
+  });
+
+  testWidgets('devices go by their MagicDNS name, not the OS hostname', (
+    tester,
+  ) async {
+    const status = MeshStatus(
+      state: MeshState.running,
+      name: 'example.net',
+      exitNode: 'r',
+      own: MeshPeer(
+        id: 'me',
+        name: 'DESKTOP-OWN',
+        dnsName: 'study.tail.example',
+        addrs: ['100.64.0.1'],
+      ),
+      peers: [
+        MeshPeer(
+          id: 'r',
+          name: 'OpenWrt',
+          dnsName: 'attic.tail.example.',
+          online: true,
+          exitOption: true,
+          addrs: ['100.64.0.2'],
+        ),
+        MeshPeer(
+          id: 's',
+          name: 'box',
+          dnsName: 'box.other.example',
+          online: true,
+        ),
+        MeshPeer(id: 'n', name: 'unnamed', online: true),
+      ],
+    );
+    await pump(tester, const Size(390, 2000), status);
+    expect(find.text('study'), findsOneWidget);
+    expect(find.text('DESKTOP-OWN'), findsNothing);
+    expect(find.text('box.other.example'), findsOneWidget);
+    expect(find.text('unnamed'), findsOneWidget);
+    expect(find.text('OpenWrt'), findsNothing);
+    expect(find.text('attic'), findsNWidgets(2), reason: 'exit node and row');
+    expect(
+      tester.getTopLeft(find.text('attic').last).dy,
+      lessThan(tester.getTopLeft(find.text('box.other.example')).dy),
+    );
+    await tester.tap(find.text('attic').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Device name'), findsWidgets);
+    expect(find.text('OpenWrt'), findsNothing);
+  });
+
+  group('a device name', () {
+    String named(String dnsName, {String? own = 'study.tail.example'}) =>
+        MeshStatus(
+          state: MeshState.running,
+          own: own == null
+              ? null
+              : MeshPeer(id: 'me', name: 'DESKTOP-OWN', dnsName: own),
+        ).nameOf(MeshPeer(id: 'r', name: 'OpenWrt.local', dnsName: dnsName));
+
+    test('drops the suffix of this tailnet', () {
+      expect(named('attic.tail.example.'), 'attic');
+      expect(named('attic.tail.example', own: 'study.tail.example.'), 'attic');
+    });
+
+    test('keeps the suffix of another tailnet', () {
+      expect(named('box.other.example.'), 'box.other.example');
+    });
+
+    test('stays whole when the suffix differs in case', () {
+      expect(named('attic.Tail.Example.'), 'attic.Tail.Example');
+    });
+
+    test('stays whole without this device in the status', () {
+      expect(named('box.other.example.', own: null), 'box.other.example');
+    });
+
+    test('stays whole when this device has no DNS name', () {
+      expect(named('box.other.example.', own: ''), 'box.other.example');
+    });
+
+    test('takes a single-label DNS name of this device as the suffix', () {
+      expect(named('box.study.', own: 'study'), 'box');
+      expect(named('box.other.example.', own: 'study'), 'box.other.example');
+    });
+
+    test('drops a suffix only on a label boundary', () {
+      expect(named('box.notstudy.', own: 'study'), 'box.notstudy');
+    });
+
+    test('is the hostname only without a DNS name', () {
+      expect(named(''), 'OpenWrt.local');
+      expect(named('.'), 'OpenWrt.local');
+    });
   });
 
   testWidgets(

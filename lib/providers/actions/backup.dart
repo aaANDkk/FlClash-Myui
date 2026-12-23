@@ -154,9 +154,11 @@ class BackupAction extends _$BackupAction {
       ref,
       config.copyWith(
         davProps: config.davProps ?? ref.read(davSettingProvider),
-        // A backup carries no auth key; the one entered here stays.
+        // A backup carries no auth key, and another device's inbound ports
+        // grant nothing on this one.
         tailscale: config.tailscale.copyWith(
           authKey: ref.read(tailscaleSettingProvider).authKey,
+          inbound: ref.read(tailscaleSettingProvider).inbound,
         ),
         vpnProps: config.vpnProps.copyWith(
           accessControlProps: accessControlProps,

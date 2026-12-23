@@ -185,6 +185,7 @@ class _AboutViewState extends ConsumerState<AboutView>
     final isLoading = ref.watch(appUpdateStateProvider) is UpdateChecking;
     final badgeRowHeight = _LinkBadge.rowHeightOf(context);
     final colorScheme = context.colorScheme;
+    final pageInset = context.listInsets.margin;
     final isDark = colorScheme.brightness == Brightness.dark;
     final isWide = !context.isMobileView;
     final preset = MiuixBgConfig.of(isWide: isWide, isDark: isDark);
@@ -264,9 +265,9 @@ class _AboutViewState extends ConsumerState<AboutView>
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                      16,
+                      pageInset,
                       12,
-                      16,
+                      pageInset,
                       32 + context.bottomInset,
                     ),
                     child: Column(

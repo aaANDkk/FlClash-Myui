@@ -38,16 +38,11 @@ class FormPage extends StatelessWidget {
         isLoading: saving,
         onPressed: saving ? null : onSave,
       ),
-      body: ListView(
+      body: SectionsView(
         shrinkWrap: true,
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 20 + context.bottomInset,
-        ),
-        children: [
-          ErrorBanner(message: error),
-          ...children,
-        ],
+        bottom: 20,
+        banner: ErrorBanner(message: error),
+        children: children,
       ),
     );
   }

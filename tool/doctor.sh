@@ -25,7 +25,7 @@ echo 'Required'
 required git 'submodules and versioning'
 required flutter 'every build and test'
 required dart 'tool/ scripts'
-required cargo 'the build hook compiles Concord, the Helper and rust_api, even for flutter test'
+required cargo 'the build hook compiles Concord, the Helper and native, even for flutter test'
 required rustup 'the toolchain pinned in concord/rust-toolchain.toml'
 
 for module in concord plugins/prism_ui; do

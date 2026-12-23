@@ -216,6 +216,7 @@ class _AddedRulesViewState extends ConsumerState<AddedRulesView> {
           return RuleItem(
             isEditing: editing,
             rule: rule,
+            meshOutbounds: ref.watch(meshOutboundsProvider),
             isSelected: checked,
             onSelected: () => _handleSelected(rule.id),
             onEdit: _handleAddOrUpdate,

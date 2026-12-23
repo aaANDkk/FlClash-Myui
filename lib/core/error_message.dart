@@ -22,7 +22,20 @@ String? coreLaunchBlockedMessage(
   };
 }
 
-String userFacingErrorMessage(Object error, AppLocalizations appLocalizations) {
+Object _displayError(Object error) => switch (error) {
+  DesktopCoreFailure(
+    cause: final cause? && (CoreMethodException() || TimeoutException()),
+  ) =>
+    cause,
+  _ => error,
+};
+
+String userFacingErrorMessage(
+  Object error,
+  AppLocalizations appLocalizations,
+) => _message(_displayError(error), appLocalizations);
+
+String _message(Object error, AppLocalizations appLocalizations) {
   return networkErrorMessage(error, appLocalizations) ??
       coreLaunchBlockedMessage(error, appLocalizations) ??
       switch (error) {
@@ -37,23 +50,39 @@ String userFacingErrorMessage(Object error, AppLocalizations appLocalizations) {
         CoreMethodException(isCoreUnavailable: true) =>
           appLocalizations.coreUnavailableTip,
         CoreMethodException(:final message) => message,
-        DesktopCoreFailure(
-          cause: final cause? && (CoreMethodException() || TimeoutException()),
-        ) =>
-          userFacingErrorMessage(cause, appLocalizations),
         TimeoutException() => appLocalizations.coreUnavailableTip,
         _ => error.toString(),
       };
 }
 
+String coreStopReason(Object error, AppLocalizations appLocalizations) {
+  final cause = _displayError(error);
+  final reason = _message(cause, appLocalizations);
+  final code = switch (cause) {
+    CoreMethodException(:final code) => code,
+    TimeoutException() => 'timeout',
+    _ => null,
+  };
+  return code == null ? reason : '$reason [$code]';
+}
+
 String coreSessionLostMessage(
   Object? cause,
-  AppLocalizations appLocalizations,
-) {
-  final reason = cause == null
-      ? ''
-      : userFacingErrorMessage(cause, appLocalizations);
-  return reason.isEmpty
+  AppLocalizations appLocalizations, {
+  String? code,
+}) {
+  final reason = switch (cause) {
+    null => '',
+    _ when code != null => userFacingErrorMessage(cause, appLocalizations),
+    CoreMethodException(
+      details: final StateError original,
+      code: final category,
+    ) =>
+      '$original [$category]',
+    _ => coreStopReason(cause, appLocalizations),
+  };
+  final message = reason.isEmpty
       ? appLocalizations.coreStoppedDesc
       : appLocalizations.coreStoppedWithReason(reason);
+  return code == null ? message : '$message [$code]';
 }

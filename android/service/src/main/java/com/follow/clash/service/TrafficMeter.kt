@@ -2,6 +2,7 @@ package com.follow.clash.service
 
 import com.follow.clash.common.GlobalState
 import com.follow.clash.core.Core
+import com.follow.clash.core.SESSION_REOPEN_DELAY_MILLIS
 import com.follow.clash.service.models.Traffic
 import com.follow.clash.service.models.speedText
 import kotlinx.coroutines.channels.awaitClose
@@ -11,8 +12,6 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import java.util.concurrent.atomic.AtomicReference
-
-private const val REOPEN_DELAY_MILLIS = 1_000L
 
 internal val idleSpeedText = Traffic(up = 0, down = 0).speedText
 
@@ -32,7 +31,7 @@ internal fun speedTexts(
         awaitClose { watch.close() }
     }.retryWhen { error, _ ->
         if (error !is WatchLost) GlobalState.log("Unable to read traffic: $error")
-        delay(REOPEN_DELAY_MILLIS)
+        delay(SESSION_REOPEN_DELAY_MILLIS)
         true
     }.onStart {
         emit(idleSpeedText)

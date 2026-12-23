@@ -15,7 +15,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
-import 'package:rust_api/tray.dart';
+import 'package:native/tray.dart';
 
 import '../helpers/fake_desktop_window.dart';
 import '../helpers/fake_tray_host.dart';

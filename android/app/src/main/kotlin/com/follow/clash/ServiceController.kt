@@ -22,6 +22,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 object ServiceController {
     internal val runner = ServiceRunner(
@@ -32,12 +33,12 @@ object ServiceController {
 
     suspend fun quickSetup(
         initParams: String,
-        setupParams: String,
-    ): Result<String> = runCatching {
+        replay: String,
+    ): Result<Unit> = runCatching {
         NetworkObserver.start()
         suspendCancellableCoroutine { continuation ->
-            Core.quickSetup(initParams, setupParams, SystemCaStore::trusts) { result ->
-                continuation.resume(result)
+            Core.quickSetup(initParams, replay, SystemCaStore::trusts) { error ->
+                if (error == null) continuation.resume(Unit) else continuation.resumeWithException(error)
             }
         }
     }}

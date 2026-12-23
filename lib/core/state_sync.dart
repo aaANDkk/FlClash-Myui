@@ -81,17 +81,13 @@ class CoreStateSync {
 
   /// A pick the app has and the Core lacks is kept: it may name a node of a
   /// provider that has not loaded yet.
-  List<StateWrite> settle(
-    int generation,
-    GeneralStateDto state, {
-    bool fellBack = false,
-  }) {
+  List<StateWrite> settle(int generation, GeneralStateDto state) {
     if (generation != _generation) {
       return const [];
     }
     _seen = state.seq;
     final writes = <StateWrite>[];
-    if (state.fellBack || fellBack) {
+    if (state.fellBack) {
       _rejected = true;
       _profileId = null;
     } else {

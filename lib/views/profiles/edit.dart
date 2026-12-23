@@ -421,15 +421,9 @@ class _EditProfileViewState extends ConsumerState<EditProfileView> {
               tooltip: appLocalizations.save,
             ),
             body: Builder(
-              builder: (context) => ListView(
-                padding: context.listInsets.page().copyWith(
-                  top: context.sectionsTopPadding,
-                  bottom: context.bottomInset + 16,
-                ),
-                children: [
-                  ErrorBanner(message: issue?.message),
-                  ...sections,
-                ],
+              builder: (context) => SectionsView(
+                banner: ErrorBanner(message: issue?.message),
+                children: sections,
               ),
             ),
           ),

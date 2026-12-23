@@ -1,39 +1,10 @@
 import 'dart:convert';
 
-import 'package:fl_clash/common/constant.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('SetupParams', () {
-    test('fromJson reads the selection and camel-case options', () {
-      final json = {
-        'selection': {'G1': 'P1'},
-        'options': {'testUrl': 'http://test.com', 'skipCertVerify': true},
-      };
-      final params = SetupParams.fromJson(json);
-      expect(params.selectedMap, {'G1': 'P1'});
-      expect(params.options.testUrl, 'http://test.com');
-      expect(params.options.skipCertVerify, isTrue);
-    });
-
-    test('toJson writes the selection and camel-case options', () {
-      const params = SetupParams(
-        selectedMap: {'G1': 'P1'},
-        options: CoreOptions(testUrl: 'http://t.com'),
-      );
-      final json = jsonDecode(jsonEncode(params)) as Map<String, Object?>;
-      expect(json['selection'], {'G1': 'P1'});
-      expect(json['options'], {
-        'testUrl': 'http://t.com',
-        'skipCertVerify': false,
-        'delayTestTimeout': defaultDelayTestTimeout,
-        'mitmCapture': false,
-      });
-    });
-  });
-
   group('VpnOptions.effective', () {
     const options = VpnOptions(
       enable: true,
@@ -53,8 +24,21 @@ void main() {
       mtu: 9000,
     );
 
+    test('old VPN settings and snapshots retain defaults', () {
+      expect(VpnProps.fromJson({}).inet4Address, '');
+      expect(VpnProps.fromJson(null).inet6Address, '');
+      final old = options.toJson()
+        ..remove('inet4Address')
+        ..remove('inet6Address');
+      expect(VpnOptions.fromJson(jsonDecode(jsonEncode(old))), options);
+      final custom = options.copyWith(inet6Address: 'fd11::1/126');
+      expect(custom.effective, options.effective);
+      expect(custom.copyWith(ipv6: true).effective.inet6Address, 'fd11::1/126');
+    });
+
     test('tells apart every option the tunnel is built from', () {
       final changes = [
+        options.copyWith(inet4Address: '10.1.0.1/24'),
         options.copyWith(port: 7891),
         options.copyWith(ipv6: true),
         options.copyWith(dnsHijacking: true),

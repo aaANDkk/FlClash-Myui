@@ -267,9 +267,38 @@ void main() {
           const CoreMethodException(code: 'io', message: 'pipe reset'),
           appLocalizations,
         ),
-        'The app lost its connection to the core: pipe reset',
+        'The app lost its connection to the core: pipe reset [io]',
       );
     });
+  });
+
+  test('classifies wrapped desktop handshake failures', () {
+    String reason(Object cause) => coreStopReason(
+      DesktopCoreFailure(
+        code: 'start_failed',
+        phase: DesktopCorePhase.starting,
+        revision: 1,
+        cause: cause,
+      ),
+      appLocalizations,
+    );
+
+    final tip = appLocalizations.coreUnavailableTip;
+    final unsupported = CoreMethodException.fromError({
+      'message': 'this core speaks protocol 1, the client 2..2',
+      'data': {'kind': 'unsupported', 'capability': 'protocol'},
+    });
+    for (final (error, expected) in [
+      (unsupported, '${unsupported.message} [unsupported]'),
+      (TimeoutException('hello'), '$tip [timeout]'),
+      (
+        const CoreMethodException(code: 'transport_error', message: 'closed'),
+        '$tip [transport_error]',
+      ),
+    ]) {
+      expect(reason(error), expected);
+      expect(coreStopReason(error, appLocalizations), expected);
+    }
   });
 
   group('policy-blocked Core launch', () {
@@ -292,7 +321,7 @@ void main() {
       smartAppControlStateReader = () => SmartAppControlState.on;
 
       expect(
-        userFacingErrorMessage(blocked, appLocalizations),
+        coreStopReason(blocked, appLocalizations),
         appLocalizations.coreBlockedBySmartAppControlTip,
       );
     });

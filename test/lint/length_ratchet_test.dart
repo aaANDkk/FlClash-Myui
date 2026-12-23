@@ -11,8 +11,15 @@ import 'package:test/test.dart';
 import 'sources.dart';
 
 const _maxFileLines = 800;
+const _maxTestFileLines = 600;
 const _maxFunctionLines = 120;
 const _ratchetPath = 'test/lint/length_ratchets.txt';
+const _testRoots = ['test', 'plugins/prism_ui/test'];
+
+int _defaultFileCeiling(String path) =>
+    _testRoots.any((root) => p.isWithin(root, path))
+    ? _maxTestFileLines
+    : _maxFileLines;
 
 bool _isGeneratedDart(String path) {
   return path.startsWith('lib/l10n/') ||
@@ -28,6 +35,15 @@ List<File> _dartSourceFiles() {
           entity.path.endsWith('.dart') &&
           !_isGeneratedDart(p.relative(entity.path)))
         entity,
+  ];
+  files.sort((a, b) => p.relative(a.path).compareTo(p.relative(b.path)));
+  return files;
+}
+
+List<File> _testFiles() {
+  final files = <File>[
+    for (final entity in sourceEntities(_testRoots))
+      if (entity is File && entity.path.endsWith('_test.dart')) entity,
   ];
   files.sort((a, b) => p.relative(a.path).compareTo(p.relative(b.path)));
   return files;
@@ -207,7 +223,11 @@ _Ratchets _loadRatchets() {
 
 Map<String, int> _measureFiles() {
   final counts = <String, int>{};
-  for (final file in [..._dartSourceFiles(), ..._kotlinSourceFiles()]) {
+  for (final file in [
+    ..._dartSourceFiles(),
+    ..._kotlinSourceFiles(),
+    ..._testFiles(),
+  ]) {
     counts[p.relative(file.path)] = _countLines(file.readAsStringSync());
   }
   return counts;
@@ -233,7 +253,38 @@ Map<String, int> _measureFunctions() {
   return counts;
 }
 
+List<String> _fileOffenders(Map<String, int> fileLines, _Ratchets ratchets) => [
+  for (final MapEntry(key: path, value: lines) in fileLines.entries)
+    if (!ratchets.exemptFiles.contains(path))
+      if (ratchets.files[path] ?? _defaultFileCeiling(path) case final limit
+          when lines > limit)
+        '$path: $lines lines (ceiling $limit)',
+];
+
 void main() {
+  test(
+    'a test file is held to the test ceiling unless the ratchet lists it',
+    () {
+      final ratchets = (
+        files: {'test/listed_test.dart': 700},
+        functions: <String, int>{},
+        exemptFiles: <String>{},
+      );
+      expect(
+        _fileOffenders({
+          'test/a_test.dart': _maxTestFileLines + 1,
+          'plugins/prism_ui/test/b_test.dart': _maxTestFileLines + 1,
+          'test/listed_test.dart': 700,
+          'lib/a.dart': _maxTestFileLines + 1,
+        }, ratchets),
+        [
+          'test/a_test.dart: 601 lines (ceiling 600)',
+          'plugins/prism_ui/test/b_test.dart: 601 lines (ceiling 600)',
+        ],
+      );
+    },
+  );
+
   late _Ratchets ratchets;
   late Map<String, int> fileLines;
   late Map<String, int> fnLines;
@@ -245,22 +296,14 @@ void main() {
   });
 
   test('no source file exceeds its line ceiling', () {
-    final offenders = <String>[];
-    for (final MapEntry(key: path, value: lines) in fileLines.entries) {
-      if (ratchets.exemptFiles.contains(path)) {
-        continue;
-      }
-      final limit = ratchets.files[path] ?? _maxFileLines;
-      if (lines > limit) {
-        offenders.add('$path: $lines lines (ceiling $limit)');
-      }
-    }
+    final offenders = _fileOffenders(fileLines, ratchets);
     expect(
       offenders,
       isEmpty,
       reason:
-          'Files exceeded their line ceiling (default $_maxFileLines, or '
-          '$_ratchetPath). Split the file instead of raising the ratchet:\n'
+          'Files exceeded their line ceiling (default $_maxFileLines, '
+          '$_maxTestFileLines for a test, or $_ratchetPath). Split the file '
+          'instead of raising the ratchet:\n'
           '${offenders.join('\n')}',
     );
   });
@@ -289,10 +332,10 @@ void main() {
       final actual = fileLines[path];
       if (actual == null) {
         stale.add('file-lines $path $ceiling — file no longer exists');
-      } else if (actual <= _maxFileLines) {
+      } else if (actual <= _defaultFileCeiling(path)) {
         stale.add(
-          'file-lines $path $ceiling — now $actual lines (<= $_maxFileLines); '
-          'remove this entry',
+          'file-lines $path $ceiling — now $actual lines '
+          '(<= ${_defaultFileCeiling(path)}); remove this entry',
         );
       } else if (actual < ceiling) {
         stale.add(
@@ -304,10 +347,10 @@ void main() {
       final actual = fileLines[path];
       if (actual == null) {
         stale.add('file-exempt $path — file no longer exists');
-      } else if (actual <= _maxFileLines) {
+      } else if (actual <= _defaultFileCeiling(path)) {
         stale.add(
-          'file-exempt $path — now $actual lines (<= $_maxFileLines); '
-          'remove this entry',
+          'file-exempt $path — now $actual lines '
+          '(<= ${_defaultFileCeiling(path)}); remove this entry',
         );
       } else if (ratchets.files.containsKey(path)) {
         stale.add('file-exempt $path — also has a file-lines ceiling');

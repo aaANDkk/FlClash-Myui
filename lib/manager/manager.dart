@@ -4,6 +4,7 @@ export 'connectivity_manager.dart';
 export 'core_manager.dart';
 export 'emoji_manager.dart';
 export 'font_manager.dart';
+export 'held_escape_guard.dart';
 export 'locale_manager.dart';
 export 'proxy_manager.dart';
 export 'theme_manager.dart';

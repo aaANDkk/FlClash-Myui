@@ -37,37 +37,40 @@ int _lineOf(String source, int offset) =>
     '\n'.allMatches(source.substring(0, offset)).length + 1;
 
 void main() {
-  test('lib rounds corners with superellipses, not circular arcs', () {
-    final offenders = <String>[];
+  test(
+    'lib and prism_ui round corners with superellipses, not circular arcs',
+    () {
+      final offenders = <String>[];
 
-    for (final entity in sourceEntities()) {
-      if (entity is! File ||
-          !entity.path.endsWith('.dart') ||
-          entity.path.contains('/generated/')) {
-        continue;
-      }
-      final source = entity.readAsStringSync();
-      final reported = <int>{};
-      for (final match in _circularApi.allMatches(source)) {
-        if (!reported.add(_lineOf(source, match.start))) {
+      for (final entity in sourceEntities(uiSourceRoots)) {
+        if (entity is! File ||
+            !entity.path.endsWith('.dart') ||
+            entity.path.contains('/generated/')) {
           continue;
         }
-        offenders.add(
-          '${entity.path}:${_lineOf(source, match.start)} — ${match[0]} '
-          'draws circular corners; use the superellipse API or AppShape.',
-        );
-      }
-      for (final match in _radiusCall.allMatches(source)) {
-        if (_hasTopLevelBorderRadius(source, match.end - 1)) {
+        final source = entity.readAsStringSync();
+        final reported = <int>{};
+        for (final match in _circularApi.allMatches(source)) {
+          if (!reported.add(_lineOf(source, match.start))) {
+            continue;
+          }
           offenders.add(
-            '${entity.path}:${_lineOf(source, match.start)} — ${match[1]} '
-            'with borderRadius rounds with circular arcs; use a '
-            'ShapeDecoration or customBorder with an AppShape.',
+            '${entity.path}:${_lineOf(source, match.start)} — ${match[0]} '
+            'draws circular corners; use the superellipse API or AppShape.',
           );
         }
+        for (final match in _radiusCall.allMatches(source)) {
+          if (_hasTopLevelBorderRadius(source, match.end - 1)) {
+            offenders.add(
+              '${entity.path}:${_lineOf(source, match.start)} — ${match[1]} '
+              'with borderRadius rounds with circular arcs; use a '
+              'ShapeDecoration or customBorder with an AppShape.',
+            );
+          }
+        }
       }
-    }
 
-    expect(offenders, isEmpty, reason: offenders.join('\n'));
-  });
+      expect(offenders, isEmpty, reason: offenders.join('\n'));
+    },
+  );
 }

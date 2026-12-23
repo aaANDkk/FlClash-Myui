@@ -128,6 +128,7 @@ class MitmModuleLinesView extends StatelessWidget {
       return RuleItem(
         rule: _shownRule(rule),
         invalidMessageOf: (_) => issue,
+        meshOutbounds: const [],
         onEdit: (_) => _showLine(context, line, issue),
       );
     }

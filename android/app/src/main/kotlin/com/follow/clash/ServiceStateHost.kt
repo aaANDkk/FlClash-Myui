@@ -2,7 +2,7 @@ package com.follow.clash
 
 import android.net.VpnService
 import com.follow.clash.common.GlobalState
-import com.follow.clash.models.SharedState
+import com.follow.clash.models.StoredState
 import com.follow.clash.plugins.AppPlugin
 import com.follow.clash.plugins.ServicePlugin
 import com.follow.clash.plugins.ServiceChannel
@@ -21,6 +21,7 @@ internal interface ServiceStateHost {
     val runner: ServiceRunner
     val homeDirPath: String
     val sdkInt: Int
+    val spool: UsageSpool
 
     fun log(message: String)
 
@@ -30,7 +31,7 @@ internal interface ServiceStateHost {
 
     fun updateMitm(enabled: Boolean)
 
-    fun loadSharedState(): SharedState
+    fun loadStoredState(): StoredState
 
     fun isVpnPermissionGranted(): Boolean
 
@@ -40,7 +41,9 @@ internal interface ServiceStateHost {
 
     fun notifyStopped(stillCurrent: () -> Boolean)
 
-    suspend fun quickSetup(initParams: String, setupParams: String): Result<String>
+    fun platformSecrets(): PlatformSecrets
+
+    suspend fun quickSetup(initParams: String, replay: String): Result<Unit>
 }
 
 internal interface AppGateway {
@@ -55,16 +58,30 @@ internal interface AppGateway {
 internal class VpnConsentRequest(private val answer: (Boolean) -> Unit) {
     private val settled = AtomicBoolean()
 
+    @Volatile
+    private var onOver: () -> Unit = {}
+
     val isLive: Boolean
         get() = !settled.get()
 
+    /** [action] runs when the request ends, on the ending thread, and may run twice. */
+    fun whenOver(action: () -> Unit) {
+        onOver = action
+        if (!isLive) action()
+    }
+
     fun settle(granted: Boolean) {
-        if (withdraw()) answer(granted)
+        if (withdraw()) conclude(granted)
     }
 
     fun withdraw(): Boolean = settled.compareAndSet(false, true)
 
-    fun refuse() = answer(false)
+    fun refuse() = conclude(false)
+
+    private fun conclude(granted: Boolean) {
+        onOver()
+        answer(granted)
+    }
 }
 
 internal object AndroidServiceStateHost : ServiceStateHost {
@@ -78,6 +95,9 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     override val scope: CoroutineScope
         get() = GlobalState
+
+    override val spool: UsageSpool
+        get() = UsageCollector.spool
 
     override val runner: ServiceRunner
         get() = ServiceController.runner
@@ -110,7 +130,7 @@ internal object AndroidServiceStateHost : ServiceStateHost {
 
     override fun updateMitm(enabled: Boolean) = ServiceConfig.updateMitm(enabled)
 
-    override fun loadSharedState(): SharedState = GlobalState.application.sharedState
+    override fun loadStoredState(): StoredState = GlobalState.application.storedState
 
     override fun isVpnPermissionGranted(): Boolean =
         VpnService.prepare(GlobalState.application) == null
@@ -133,6 +153,8 @@ internal object AndroidServiceStateHost : ServiceStateHost {
         channel()?.notifyStopped(stillCurrent)
     }
 
-    override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> =
-        ServiceController.quickSetup(initParams, setupParams)
+    override fun platformSecrets(): PlatformSecrets = GlobalState.application.platformSecrets
+
+    override suspend fun quickSetup(initParams: String, replay: String): Result<Unit> =
+        ServiceController.quickSetup(initParams, replay)
 }

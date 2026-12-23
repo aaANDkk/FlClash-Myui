@@ -52,6 +52,9 @@ class PressSurface extends StatefulWidget {
 
   /// Drawn round [shape] whenever the focus ring is not.
   final BorderSide side;
+
+  /// Unset, a primary [fill] is ringed in `onSurface`, since a primary ring
+  /// reads as more of the fill, and any other in primary.
   final Color? ringColor;
   final bool ringStandsOff;
 
@@ -359,11 +362,11 @@ class _PressSurfaceState extends State<PressSurface>
     if (!ringed) {
       return widget.side;
     }
-    final side = focusRingSide(colorScheme, standsOff: widget.ringStandsOff);
-    return switch (widget.ringColor) {
-      final color? => side.copyWith(color: color),
-      null => side,
-    };
+    return focusRingSide(
+      colorScheme,
+      fill: widget.fill,
+      standsOff: widget.ringStandsOff,
+    ).copyWith(color: widget.ringColor);
   }
 
   void _moveLook(_Look look) {

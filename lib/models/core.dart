@@ -7,21 +7,6 @@ part 'generated/core.freezed.dart';
 part 'generated/core.g.dart';
 
 @freezed
-abstract class SetupParams with _$SetupParams {
-  const factory SetupParams({
-    @JsonKey(includeToJson: false, includeFromJson: false) SetupBase? base,
-    @JsonKey(name: 'selection') required Map<String, String> selectedMap,
-    required CoreOptions options,
-
-    /// As `config.apply` takes it, since Android hands these params on as they are.
-    @JsonKey(includeIfNull: false) Map<String, Object?>? host,
-  }) = _SetupParams;
-
-  factory SetupParams.fromJson(Map<String, dynamic> json) =>
-      _$SetupParamsFromJson(json);
-}
-
-@freezed
 abstract class CoreOptions with _$CoreOptions {
   const factory CoreOptions({
     required String testUrl,
@@ -32,29 +17,6 @@ abstract class CoreOptions with _$CoreOptions {
 
   factory CoreOptions.fromJson(Map<String, Object?> json) =>
       _$CoreOptionsFromJson(json);
-}
-
-@freezed
-abstract class SetupBase with _$SetupBase {
-  const factory SetupBase({
-    required String path,
-    required Map<String, dynamic> overlay,
-  }) = _SetupBase;
-}
-
-@freezed
-abstract class ProfileBase with _$ProfileBase {
-  const factory ProfileBase({
-    required Map<String, dynamic> config,
-    required String digest,
-    @Default([]) List<String> matchRules,
-    @Default(0) int proxies,
-    @Default(0) int proxyGroups,
-    @Default(0) int rules,
-  }) = _ProfileBase;
-
-  factory ProfileBase.fromJson(Map<String, dynamic> json) =>
-      _$ProfileBaseFromJson(json);
 }
 
 /// The CA the Core signs decrypted hosts' certificates with.
@@ -353,6 +315,8 @@ abstract class VpnOptions with _$VpnOptions {
     required int port,
     required bool ipv6,
     required bool dnsHijacking,
+    @Default('') String inet4Address,
+    @Default('') String inet6Address,
     required AccessControlProps accessControlProps,
     required bool allowBypass,
     required bool systemProxy,
@@ -384,6 +348,7 @@ extension VpnOptionsExt on VpnOptions {
     final accessControl = accessControlProps;
     final accepts = accessControl.mode == AccessControlMode.acceptSelected;
     return copyWith(
+      inet6Address: ipv6 ? inet6Address : '',
       port: systemProxy ? port : 0,
       bypassDomain: systemProxy ? bypassDomain : const [],
       accessControlProps: accessControl.enable
@@ -418,6 +383,7 @@ abstract class Delay with _$Delay {
 @freezed
 abstract class OutboundIpParams with _$OutboundIpParams {
   const factory OutboundIpParams({
+    String? reuse,
     @JsonKey(name: 'proxy-name') @Default('') String proxyName,
     @Default([]) List<String> urls,
     required int timeout,
@@ -435,6 +401,8 @@ abstract class OutboundIpResult with _$OutboundIpResult {
     @Default(0) int delay,
     @Default([]) List<String> chains,
     String? error,
+    String? route,
+    @Default(false) bool reused,
     @JsonKey(name: 'core-epoch') @Default(0) int coreEpoch,
     @JsonKey(name: 'route-version') @Default(0) int routeVersion,
   }) = _OutboundIpResult;

@@ -20,9 +20,15 @@ class TailnetDevices extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.appLocalizations;
     final status = ref.watch(tailnetStatusProvider).current;
+    final names = {
+      if (status != null)
+        for (final peer in status.peers) peer.id: status.nameOf(peer),
+    };
     final peers = [...?status?.peers]
       ..sort((a, b) {
-        final order = a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        final order = names[a.id]!.toLowerCase().compareTo(
+          names[b.id]!.toLowerCase(),
+        );
         return order != 0 ? order : a.id.compareTo(b.id);
       });
     if (peers.isEmpty) {
@@ -37,6 +43,7 @@ class TailnetDevices extends ConsumerWidget {
     final offline = peers.where((p) => !p.online).toList();
     Widget row(MeshPeer peer) => _PeerItem(
       peer: peer,
+      name: names[peer.id]!,
       isExit: peer.id == status?.exitNode,
       key: ValueKey(peer.id),
     );
@@ -59,9 +66,15 @@ class TailnetDevices extends ConsumerWidget {
 }
 
 class _PeerItem extends StatelessWidget {
-  const _PeerItem({required this.peer, required this.isExit, super.key});
+  const _PeerItem({
+    required this.peer,
+    required this.name,
+    required this.isExit,
+    super.key,
+  });
 
   final MeshPeer peer;
+  final String name;
   final bool isExit;
 
   @override
@@ -77,7 +90,7 @@ class _PeerItem extends StatelessWidget {
         : l.tailnetRouteCount(peer.routes.length);
     return ListItem(
       leading: const GlyphIcon(AppGlyphs.computer),
-      title: Text(peer.name),
+      title: Text(name),
       subtitle: address == null ? null : Text(address),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -110,7 +123,7 @@ class _PeerSheet extends ConsumerWidget {
     final appLocalizations = context.appLocalizations;
     final status = ref.watch(tailnetStatusProvider).current;
     final peer = status?.peers.where((item) => item.id == id).firstOrNull;
-    if (peer == null) {
+    if (status == null || peer == null) {
       return DetailSheet(
         title: appLocalizations.meshDevices,
         child: Center(child: Text(appLocalizations.tailnetPeerGone)),
@@ -120,28 +133,24 @@ class _PeerSheet extends ConsumerWidget {
         ? peer.dnsName.substring(0, peer.dnsName.length - 1)
         : peer.dnsName;
     final address = peer.addrs.firstOrNull;
+    final name = status.nameOf(peer);
     return DetailSheet(
-      title: peer.name,
+      title: name,
       child: Builder(
-        builder: (context) => ListView(
-          padding: context.listInsets.page().copyWith(
-            top: context.contentTopPadding,
-            bottom: 16 + context.bottomInset,
-          ),
+        builder: (context) => SectionsView(
           children: [
             generateSection(
-              atTop: true,
               last: !peer.online || address == null,
               items: [
                 DetailRow.text(
                   title: appLocalizations.deviceName,
-                  value: peer.name,
+                  value: name,
                   copyable: true,
                 ),
-                if (peer.exitOption || status?.exitNode == id)
+                if (peer.exitOption || status.exitNode == id)
                   DetailRow.text(
                     title: appLocalizations.exitNode,
-                    value: status?.exitNode == id
+                    value: status.exitNode == id
                         ? appLocalizations.tailnetCurrentExit
                         : appLocalizations.tailnetExitOption,
                   ),

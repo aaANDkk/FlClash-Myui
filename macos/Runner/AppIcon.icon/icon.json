@@ -4,7 +4,15 @@
       "layers": [
         {
           "glass": false,
-          "image-name": "art.png",
+          "image-name-specializations": [
+            {
+              "value": "art.png"
+            },
+            {
+              "appearance": "dark",
+              "value": "art_dark.png"
+            }
+          ],
           "name": "art"
         }
       ],
@@ -22,7 +30,15 @@
       "layers": [
         {
           "glass": false,
-          "image-name": "plate.png",
+          "image-name-specializations": [
+            {
+              "value": "plate.png"
+            },
+            {
+              "appearance": "dark",
+              "value": "plate_dark.png"
+            }
+          ],
           "name": "plate"
         }
       ],

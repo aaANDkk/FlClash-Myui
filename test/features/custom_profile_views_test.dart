@@ -536,7 +536,6 @@ void main() {
     testWidgets('a row only drags by its handle in sort mode', (tester) async {
       final notifier = await _pumpProxyGroups(tester);
       final rowHeight = tester.getSize(find.byType(DecorationListItem).first);
-
       final pressed = await tester.startGesture(
         tester.getCenter(find.text('Group 0')),
         kind: PointerDeviceKind.mouse,
@@ -551,7 +550,6 @@ void main() {
       await tester.tap(find.byGlyph(AppGlyphs.sort));
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox).hitTestable(), findsNothing);
-
       final gesture = await tester.startGesture(
         tester.getCenter(find.byType(SortHandle).first),
       );
@@ -565,7 +563,9 @@ void main() {
 
       expect(menu, findsNothing);
       expect(notifier.orders.single.$1, 0);
-
+      await tester.tap(find.byGlyph(AppGlyphs.sortDone));
+      await tester.pumpAndSettle();
+      expect(find.byGlyph(AppGlyphs.sort), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -1284,9 +1284,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -1341,9 +1340,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -1391,9 +1389,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     final rejected = find.descendant(
       of: find.byType(ErrorBanner),
       matching: find.textContaining('missing server'),
@@ -1449,9 +1446,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     final rejected = find.descendant(
       of: find.byType(ErrorBanner),
       matching: find.textContaining('core down'),
@@ -1509,9 +1505,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     Finder row(String title) => find.widgetWithText(FormRow, title);
     Finder fieldIn(String title) =>
         find.descendant(of: row(title), matching: find.byType(TextFormField));
@@ -1530,7 +1525,7 @@ void main() {
     expect(row(l10n.server), findsNothing);
     expect(row(l10n.port), findsNothing);
     expect(
-      find.descendant(of: row(l10n.peers), matching: find.text(l10n.none)),
+      find.descendant(of: row(l10n.peers), matching: find.text(l10n.required)),
       findsOneWidget,
     );
 
@@ -1683,9 +1678,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
     Finder row(String title) => find.widgetWithText(FormRow, title);
     Finder fieldIn(String title) =>
         find.descendant(of: row(title), matching: find.byType(TextFormField));
@@ -1872,9 +1866,8 @@ void main() {
     );
     addTearDown(container.dispose);
     globalState.container = container;
-    container
-        .read(viewSizeProvider.notifier)
-        .update((_) => const Size(500, 1000));
+    setTestView(tester, const Size(500, 1000));
+    container.read(viewSizeProvider.notifier).value = const Size(500, 1000);
 
     await tester.pumpWidget(
       UncontrolledProviderScope(

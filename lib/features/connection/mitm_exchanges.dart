@@ -8,7 +8,6 @@ import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'detail_tabs.dart';
 import 'mitm_exchange_detail.dart';
 import 'mitm_exchange_menu.dart';
 import 'mitm_texts.dart';
@@ -72,18 +71,19 @@ class MitmExchangesView extends ConsumerWidget {
       ),
       child: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: detailTabPaddingOf(context),
-            sliver: generateSliverSection(
-              atTop: true,
-              items: exchanges,
-              itemBuilder: (exchange) => _MitmExchangeItem(
-                exchange: exchange,
-                host: trackerInfo.title,
+          SliverSections(
+            bottom: context.listInsets.margin,
+            slivers: [
+              generateSliverSection(
+                items: exchanges,
+                itemBuilder: (exchange) => _MitmExchangeItem(
+                  exchange: exchange,
+                  host: trackerInfo.title,
+                ),
+                footer: missing ? appLocalizations.httpRequestsMissing : null,
+                last: true,
               ),
-              footer: missing ? appLocalizations.httpRequestsMissing : null,
-              last: true,
-            ),
+            ],
           ),
         ],
       ),

@@ -37,6 +37,7 @@ Map<String, ({Set<String> top, Set<String> nested})> _parserFunctions() {
   final functions = <String, ({Set<String> top, Set<String> nested})>{};
   for (final file in const [
     'parse',
+    'parse/easytier',
     'parse/gost_relay',
     'parse/masque',
     'parse/naive',
@@ -1145,6 +1146,7 @@ void main() {
       'gost-relay': ['gost_relay_opts'],
       'ssh': ['parse_ssh'],
       'mieru': ['parse_mieru'],
+      'easytier': ['easytier'],
       'masque': ['masque'],
       'openvpn': ['openvpn'],
       'rematch': ['rematch'],
@@ -1180,6 +1182,18 @@ void main() {
       'shadow-tls': ['parse_snell', 'shadow_tls_opts'],
       'jls': ['parse_snell', 'jls_plugin'],
     };
+    expect(
+      topKeys(['easytier']),
+      containsAll([
+        'network-name',
+        'network-secret',
+        'peers',
+        'ipv4',
+        'hostname',
+        'exit-nodes',
+      ]),
+      reason: 'the editor lays these out in a section outside ProxyField',
+    );
     // Choices the core sets the whole node aside for.
     const unsupported = {'mkcp', 'mekya', 'restls', 'kcptun'};
 
@@ -1314,8 +1328,9 @@ void main() {
   });
 
   test('the form always shows every key a type requires', () {
-    const notInForm = {
+    const notInProtocolFields = {
       'zerotier': {'network'},
+      'easytier': {'network-name', 'peers'},
     };
     for (final type in customProxyTypes) {
       final proxy = CustomProxy(id: 0, definition: {'type': type});
@@ -1325,12 +1340,27 @@ void main() {
           proxy.requiredKeys.difference({
             'server',
             'port',
-            ...?notInForm[type],
+            ...?notInProtocolFields[type],
           }),
         ),
         reason: type,
       );
     }
+  });
+
+  test('an easytier proxy marks peers required only without listeners', () {
+    Set<String> requiredWith(Map<String, dynamic> keys) => CustomProxy(
+      id: 0,
+      definition: {'type': 'easytier', ...keys},
+    ).requiredKeys;
+
+    expect(requiredWith({}), {'network-name', 'peers'});
+    expect(
+      requiredWith({
+        'listeners': ['tcp://0.0.0.0:11010'],
+      }),
+      {'network-name'},
+    );
   });
 
   test('a nested field adds and drops the maps that hold it, in any case the '

@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/core/api/channels/ffi_channel.dart';
+import 'package:fl_clash/core/api/errors.dart';
 import 'package:fl_clash/core/api/frame_channel.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeLibrary implements ConcordLibrary {
@@ -13,6 +17,9 @@ class _FakeLibrary implements ConcordLibrary {
   bool ready = true;
   bool refuseOpen = false;
   bool refuseSend = false;
+  bool portReachable = true;
+  bool probeFails = false;
+  final probed = <({SendPort port, bool coreClosed, bool portOpen})>[];
   int initializations = 0;
   int _next = 0;
 
@@ -40,6 +47,22 @@ class _FakeLibrary implements ConcordLibrary {
   @override
   void close(int session) => closed.add(session);
 
+  @override
+  int get vmPostCObjectAddress => 0x7f00c0de;
+
+  @override
+  bool vmAcceptsNativePost(SendPort port) {
+    if (probeFails) {
+      throw StateError('The probe failed');
+    }
+    probed.add((
+      port: port,
+      coreClosed: closed.isNotEmpty,
+      portOpen: postNullFromNative(port),
+    ));
+    return portReachable;
+  }
+
   void post(int session, List<int> frame) =>
       ports[session]!.send(Uint8List.fromList(frame));
 }
@@ -48,11 +71,16 @@ void main() {
   late _FakeLibrary library;
   late List<int> reported;
   late FfiFrameChannel channel;
+  late List<String> logs;
 
   setUp(() {
     library = _FakeLibrary();
     reported = [];
     channel = FfiFrameChannel(library: () => library, onSession: reported.add);
+    logs = [];
+    final previous = logPort;
+    addTearDown(() => logPort = previous);
+    logPort = (log) => logs.add(log.payload);
   });
 
   tearDown(() => channel.close());
@@ -147,7 +175,101 @@ void main() {
     expect(channel.generation, isNull);
     expect(library.closed, [1]);
     final ended = events.whereType<ChannelDisconnected>().single;
-    expect(ended.error, isA<StateError>());
+    expect(
+      ended.error,
+      isA<CoreMethodException>()
+          .having((e) => e.code, 'code', 'transport_disconnected')
+          .having(
+            (e) => e.details.toString(),
+            'cause',
+            'Bad state: The Core ended the session',
+          ),
+    );
+  });
+
+  test('linking and opening log the post function and the port', () {
+    channel.connect();
+
+    expect(logs, [
+      '[APP] Dart API linked: the VM has Dart_PostCObject at 0x7f00c0de',
+      '[APP] Core session 1 posts to Dart port ${library.ports[1]!.nativePort}',
+    ]);
+  });
+
+  for (final reachable in [true, false]) {
+    test('a refused send asks the VM to post to the still open port '
+        '(reachable: $reachable)', () {
+      channel.connect();
+      library.refuseSend = true;
+      library.portReachable = reachable;
+
+      channel.send([1]);
+
+      final port = library.ports[1]!;
+      expect(library.probed, [(port: port, coreClosed: false, portOpen: true)]);
+      expect(
+        logs.last,
+        '[APP] Core session 1 is gone; the VM '
+        '${reachable ? 'accepts' : 'refuses'} a native post to Dart port '
+        '${port.nativePort}',
+      );
+    });
+  }
+
+  test(
+    'a diagnostic that throws changes neither connect nor disconnect',
+    () async {
+      final events = <ChannelEvent>[];
+      channel.events.listen(events.add);
+      logPort = (_) => throw StateError('The log failed');
+      library.probeFails = true;
+
+      channel.connect();
+      library.refuseSend = true;
+      channel.send([1]);
+      await pumpEventQueue();
+
+      expect(reported, [1, 0]);
+      expect(library.closed, [1]);
+      expect(channel.generation, isNull);
+      expect(events.last, isA<ChannelDisconnected>());
+    },
+  );
+
+  test(
+    'a refused send disconnects when only its warning fails to log',
+    () async {
+      final events = <ChannelEvent>[];
+      channel.events.listen(events.add);
+      channel.connect();
+      var warnings = 0;
+      logPort = (log) {
+        if (log.logLevel == LogLevel.warning) {
+          warnings++;
+          throw StateError('The log failed');
+        }
+      };
+      library.refuseSend = true;
+
+      channel.send([1]);
+      await pumpEventQueue();
+
+      expect(library.probed, hasLength(1));
+      expect(warnings, 1);
+      expect(reported, [1, 0]);
+      expect(library.closed, [1]);
+      expect(channel.generation, isNull);
+      expect(events.last, isA<ChannelDisconnected>());
+    },
+  );
+
+  test('a null posted from native reaches an open port only', () async {
+    final port = ReceivePort();
+    final received = port.first;
+
+    expect(postNullFromNative(port.sendPort), isTrue);
+    expect(await received, isNull);
+    expect(postNullFromNative(port.sendPort), isFalse);
   });
 
   test('a Core that refuses a session leaves the channel closed', () {

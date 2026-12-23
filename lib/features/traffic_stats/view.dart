@@ -187,8 +187,8 @@ class _TrafficStatsViewState extends ConsumerState<TrafficStatsView>
           loadingStatus: const Center(child: ActivityIndicator.page()),
           child: LayoutBuilder(
             builder: (context, constraints) {
-              const sidePadding = 16.0;
-              const horizontalInsets = EdgeInsets.symmetric(
+              final sidePadding = context.listInsets.margin;
+              final horizontalInsets = EdgeInsets.symmetric(
                 horizontal: sidePadding,
               );
               final isWide = constraints.maxWidth >= 760;

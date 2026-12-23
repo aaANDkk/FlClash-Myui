@@ -29,7 +29,7 @@ import 'package:re_highlight/languages/xml.dart';
 import 'package:re_highlight/languages/yaml.dart';
 import 'package:re_highlight/styles/atom-one-dark.dart';
 import 'package:re_highlight/styles/atom-one-light.dart';
-import 'package:rust_api/rust_api.dart' show isRustLibInitialized;
+import 'package:native/native.dart' show isRustLibInitialized;
 
 import 'editor_find_panel.dart';
 
@@ -137,9 +137,13 @@ class EditorViewState extends ConsumerState<EditorView> {
     ..load(document)
     ..selection = const TextSelection.collapsed(offset: 0);
 
-  void search({bool replace = false}) {
-    _findController?.show(replace: replace && !widget.readOnly);
+  bool get isSearching => _findController?.isActive ?? false;
+
+  void search({bool replace = false, String? query}) {
+    _findController?.show(replace: replace && !widget.readOnly, query: query);
   }
+
+  void closeSearch() => _findController?.hide();
 
   @override
   Widget build(BuildContext context) {

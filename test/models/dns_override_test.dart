@@ -16,9 +16,7 @@ void main() {
   test('DnsOverrideKey names every key of the core DNS section', () {
     expect(DnsOverrideKey.values.map((key) => key.path).toSet(), {
       for (final key in concordKeys('dns'))
-        if (key != DnsOverrideKey.fallbackFilterSection &&
-            key != 'append-system')
-          key,
+        if (key != DnsOverrideKey.fallbackFilterSection) key,
       for (final key in concordKeys('dns.fallback-filter'))
         '${DnsOverrideKey.fallbackFilterSection}.$key',
     });
@@ -95,55 +93,6 @@ void main() {
     });
   });
 
-  group('mergeDnsOverride', () {
-    test('keeps the fallback filter keys the override does not name', () {
-      final merged = mergeDnsOverride(
-        {
-          'enable': true,
-          'fallback-filter': {
-            'geoip': false,
-            'domain': ['keep.me'],
-          },
-        },
-        {
-          'fallback-filter': {'geoip': true},
-        },
-      );
-
-      expect(merged['enable'], true);
-      expect(merged['fallback-filter'], {
-        'geoip': true,
-        'domain': ['keep.me'],
-      });
-    });
-
-    test('replaces policy maps whole', () {
-      final merged = mergeDnsOverride(
-        {
-          'nameserver-policy': {'a.com': '9.9.9.9', 'b.com': '8.8.8.8'},
-        },
-        {
-          'nameserver-policy': {'a.com': '1.1.1.1'},
-        },
-      );
-
-      expect(merged['nameserver-policy'], {'a.com': '1.1.1.1'});
-    });
-
-    test('replaces lists whole', () {
-      final merged = mergeDnsOverride(
-        {
-          'nameserver': ['9.9.9.9', '8.8.8.8'],
-        },
-        {
-          'nameserver': ['1.1.1.1'],
-        },
-      );
-
-      expect(merged['nameserver'], ['1.1.1.1']);
-    });
-  });
-
   group('PatchClashConfig.dnsOverrideKeys', () {
     test('round-trips as key paths', () {
       const config = PatchClashConfig(
@@ -163,14 +112,6 @@ void main() {
 
     test('a fresh config overrides nothing', () {
       expect(const PatchClashConfig().dnsOverrideKeys, isEmpty);
-    });
-
-    test('the baseline a profile without DNS is given stays minimal', () {
-      expect(baselineDns.overrideJson(baselineDnsOverrideKeys), {
-        'enable': true,
-        'enhanced-mode': 'fake-ip',
-        'nameserver': baselineDns.nameserver,
-      });
     });
 
     test('a config saved before the key set keeps the keys it overrode', () {

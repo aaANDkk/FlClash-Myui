@@ -1,4 +1,4 @@
 [submodule "concord"]
 	path = concord
-	url = https://github.com/concord-net/concord.git
+	url = git@github.com:concord-net/concord.git
 	branch = main

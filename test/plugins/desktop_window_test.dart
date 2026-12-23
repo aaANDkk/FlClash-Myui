@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/window.dart';
+import 'package:native/window.dart';
 
 import '../helpers/fake_desktop_window.dart';
 

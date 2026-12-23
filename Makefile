@@ -26,7 +26,7 @@ COMMENT_FILES = $(or $(FILES),$(shell git diff HEAD --name-only --diff-filter=d;
 .PHONY: help setup submodules pub-get doctor hooks worktrees \
 	gen gen-watch l10n icons status-icons frb site \
 	fmt fmt-check analyze test coverage lint hooks-test comment-density plugins-check setup-hooks-test \
-	rust-check changelog-verify check \
+	rust-check changelog-verify check precommit \
 	core-customizations core-build core-fmt core-check core-test core-sent-config core-gate core-schema \
 	package package-android package-windows package-macos package-linux package-dry manifest \
 	run release-plan clean clean-core
@@ -74,8 +74,8 @@ icons: ## Regenerate the app icons, the running gradient and every tray icon
 status-icons: ## Regenerate the tray icons only
 	dart run tool/generate_status_icons.dart
 
-frb: ## Regenerate the flutter_rust_bridge bindings of plugins/rust_api
-	cd plugins/rust_api && flutter_rust_bridge_codegen generate
+frb: ## Regenerate the flutter_rust_bridge bindings of plugins/native
+	cd plugins/native && flutter_rust_bridge_codegen generate
 
 site: ## Build the website into build/site
 	bash tool/build_site.sh
@@ -115,18 +115,21 @@ plugins-check: ## Analyze and test every plugin package, as CI does
 setup-hooks-test: ## Test the setup_hooks package with dart test
 	cd plugins/setup/setup_hooks && dart test
 
-rust-check: ## Format check and test the Helper, rust_api and Android JNI glue crates, as CI does
+rust-check: ## Format check and test the Helper, `native` and Android JNI glue crates, as CI does
 	$(CARGO) fmt --manifest-path services/helper/Cargo.toml -- --check
-	$(CARGO) fmt --manifest-path plugins/rust_api/rust/Cargo.toml -- --check
+	$(CARGO) fmt --manifest-path plugins/native/rust/Cargo.toml -- --check
 	$(CARGO) fmt --manifest-path android/core/jni/Cargo.toml -- --check
 	$(CARGO) test --manifest-path services/helper/Cargo.toml
-	$(CARGO) test --manifest-path plugins/rust_api/rust/Cargo.toml
+	$(CARGO) test --manifest-path plugins/native/rust/Cargo.toml
 	$(CARGO) test --manifest-path android/core/jni/Cargo.toml --lib
 
 changelog-verify: ## Check changelog.json and CHANGELOG.md against the commits
 	dart run tool/changelog.dart verify
 
 check: hooks-test pub-get fmt-check analyze coverage ## Run CI's dart job: hooks, format, analyze, tests with coverage
+
+precommit: ## Run the host checks the staged, unstaged and untracked changes need
+	bash tool/check_changed.sh
 
 ##@ Concord
 
@@ -190,8 +193,8 @@ manifest: ## Print dist/manifest.json
 
 ##@ Run
 
-run: ## Run a safe mode debug build, the only kind allowed on a shared host; DEVICE=, ARGS=
-	flutter run $(if $(wildcard env.json),--dart-define-from-file=env.json) --dart-define=SAFE_MODE=true \
+run: ## Run a Developer debug build, the only kind allowed on a shared host; DEVICE=, ARGS=
+	flutter run $(if $(wildcard env.json),--dart-define-from-file=env.json) --dart-define=DEVELOPER=true \
 		$(if $(DEVICE),-d $(DEVICE)) $(ARGS)
 
 ##@ Release

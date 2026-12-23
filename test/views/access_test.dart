@@ -392,9 +392,7 @@ void main() {
       await teardownView(tester);
     });
 
-    testWidgets('select all stands beside search, then folds for save', (
-      tester,
-    ) async {
+    testWidgets('a wide bar keeps deselect all beside save', (tester) async {
       seedAccessControl(const AccessControlProps(enable: true));
       await pumpAccessView(tester);
 
@@ -416,9 +414,8 @@ void main() {
       );
 
       expect(find.byTooltip('Save'), findsOneWidget);
-      expect(find.byTooltip('Deselect all'), findsNothing);
-      await openBarMenu(tester);
-      await tester.tap(find.text('Deselect all'));
+      expect(find.byTooltip('Deselect all'), findsOneWidget);
+      await tester.tap(find.byTooltip('Deselect all'));
       await tester.pumpAndSettle();
       expect(container.read(accessControlStateProvider).currentList, isEmpty);
 

@@ -171,7 +171,7 @@ void main() {
           .update((s) => s.copyWith(memoryTrend: false));
       await tester.pump(const Duration(seconds: 28));
       expect(reads, 2);
-      await tester.tap(find.byType(MemoryInfo));
+      await tester.tap(find.byTooltip('Memory info details'));
       await tester.pumpAndSettle();
       final detail = find.byType(MemoryDetailSheet);
       expect(
@@ -659,7 +659,11 @@ void main() {
             ..path()
             ..circle(),
         );
-        await tester.tap(find.byType(MemoryInfo));
+        await tester.tap(
+          desktop
+              ? find.byTooltip('Memory info details')
+              : find.byType(MemoryInfo),
+        );
         await tester.pumpAndSettle();
         final sheet = find.byType(MemoryDetailSheet);
         final plot = find.descendant(of: sheet, matching: _memoryGraph);
@@ -2068,7 +2072,7 @@ void main() {
         status,
       );
       addTearDown(container.dispose);
-      tester.view.physicalSize = Size(800, height);
+      tester.view.physicalSize = Size(600, height);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -2514,7 +2518,7 @@ void main() {
         container
             .read(patchClashConfigProvider.notifier)
             .update((s) => s.copyWith(mitm: s.mitm.copyWith(enable: true)));
-        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.physicalSize = const Size(600, 3000);
         tester.view.devicePixelRatio = 1;
         addTearDown(tester.view.reset);
         await tester.pumpWidget(
@@ -3264,7 +3268,7 @@ void main() {
         verify(() => mocks.api.stats(view: StatsView.summary)).called(1);
         verifyNever(() => mocks.api.stats(view: StatsView.detail));
         verifyNever(() => mocks.api.stats());
-        await tester.tap(find.byType(MemoryInfo));
+        await tester.tap(find.byTooltip('Memory info details'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(find.byType(MemoryDetailSheet), findsOneWidget);

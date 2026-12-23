@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:rust_api/window.dart';
+import 'package:native/window.dart';
 
 /// Records every window call as a [MethodCall] and answers queries through
 /// [responder]; a query it leaves unanswered reads as false.

@@ -48,7 +48,7 @@ class _RemoteKeyboardState extends State<_RemoteKeyboard> {
   void _handleFocusChange() {
     final focus = FocusManager.instance.primaryFocus;
     _watchOutgoing(focus);
-    if (_editableOf(focus) == null) {
+    if (editableTextOf(focus) == null) {
       _openedKeyboard = false;
     }
   }
@@ -65,7 +65,7 @@ class _RemoteKeyboardState extends State<_RemoteKeyboard> {
     if (focus == _outgoing || !_usingRemote || _keyboardShown) {
       return;
     }
-    final editable = _editableOf(focus);
+    final editable = editableTextOf(focus);
     if (focus == null || editable == null) {
       return;
     }
@@ -95,7 +95,7 @@ class _RemoteKeyboardState extends State<_RemoteKeyboard> {
   // Containers ease into a new inset, so reveal the field until they settle.
   void _revealFocusedField([int frame = 0]) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final editable = _editableOf(FocusManager.instance.primaryFocus);
+      final editable = editableTextOf(FocusManager.instance.primaryFocus);
       if (!mounted || !_keyboardFloating || editable == null) {
         return;
       }
@@ -121,17 +121,6 @@ class _RemoteKeyboardState extends State<_RemoteKeyboard> {
     );
   }
 
-  static EditableTextState? _editableOf(FocusNode? focus) {
-    final editable = focus?.context
-        ?.findAncestorStateOfType<EditableTextState>();
-    if (editable == null ||
-        editable.widget.focusNode != focus ||
-        editable.widget.readOnly) {
-      return null;
-    }
-    return editable;
-  }
-
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyUpEvent) {
       return KeyEventResult.ignored;
@@ -143,7 +132,7 @@ class _RemoteKeyboardState extends State<_RemoteKeyboard> {
     if (!remoteSelectKeys.contains(event.logicalKey) || _keyboardShown) {
       return KeyEventResult.ignored;
     }
-    final editable = _editableOf(FocusManager.instance.primaryFocus);
+    final editable = editableTextOf(FocusManager.instance.primaryFocus);
     if (editable == null) {
       return KeyEventResult.ignored;
     }
@@ -168,4 +157,15 @@ class _RemoteKeyboardState extends State<_RemoteKeyboard> {
       ),
     );
   }
+}
+
+/// The text field [focus] types into, which opens the keyboard.
+EditableTextState? editableTextOf(FocusNode? focus) {
+  final editable = focus?.context?.findAncestorStateOfType<EditableTextState>();
+  if (editable == null ||
+      editable.widget.focusNode != focus ||
+      editable.widget.readOnly) {
+    return null;
+  }
+  return editable;
 }

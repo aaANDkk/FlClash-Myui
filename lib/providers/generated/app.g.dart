@@ -9,24 +9,25 @@ part of '../app.dart';
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
 
-@ProviderFor(safeMode)
-final safeModeProvider = SafeModeProvider._();
+@ProviderFor(isDeveloperBuild)
+final isDeveloperBuildProvider = IsDeveloperBuildProvider._();
 
-final class SafeModeProvider extends $FunctionalProvider<bool, bool, bool>
+final class IsDeveloperBuildProvider
+    extends $FunctionalProvider<bool, bool, bool>
     with $Provider<bool> {
-  SafeModeProvider._()
+  IsDeveloperBuildProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'safeModeProvider',
+        name: r'isDeveloperBuildProvider',
         isAutoDispose: false,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$safeModeHash();
+  String debugGetCreateSourceHash() => _$isDeveloperBuildHash();
 
   @$internal
   @override
@@ -35,7 +36,7 @@ final class SafeModeProvider extends $FunctionalProvider<bool, bool, bool>
 
   @override
   bool create(Ref ref) {
-    return safeMode(ref);
+    return isDeveloperBuild(ref);
   }
 
   /// {@macro riverpod.override_with_value}
@@ -47,7 +48,7 @@ final class SafeModeProvider extends $FunctionalProvider<bool, bool, bool>
   }
 }
 
-String _$safeModeHash() => r'3ef07344f5a8dbf775ccf0a4861c0317ec8b2266';
+String _$isDeveloperBuildHash() => r'7f364dcb3a9f35d389984767cd9a6b9a4bc4d327';
 
 @ProviderFor(packageIconSource)
 final packageIconSourceProvider = PackageIconSourceProvider._();

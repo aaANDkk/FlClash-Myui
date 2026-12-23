@@ -63,56 +63,49 @@ class StatusSettingsSheet extends ConsumerWidget {
     return Scaffold(
       backgroundColor: DashboardColors.of(context).page,
       title: appLocalizations.statusCardSettings,
-      body: SingleChildScrollView(
-        padding: context.listInsets.page().copyWith(
-          top: context.contentTopPadding,
-          bottom: _sheetInset + context.bottomInset,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            generateSection(
-              atTop: true,
-              footer: appLocalizations.statusExitAddressDesc,
-              items: [
-                ConfigToggleItem(
-                  selector: appSettingProvider.select(
-                    (state) => state.statusCardExitAddress,
-                  ),
-                  title: (l10n) => l10n.statusExitAddress,
-                  onChanged: (ref, value) => ref
+      body: SectionsView(
+        shrinkWrap: true,
+        bottom: _sheetInset,
+        children: [
+          generateSection(
+            footer: appLocalizations.statusExitAddressDesc,
+            items: [
+              ConfigToggleItem(
+                selector: appSettingProvider.select(
+                  (state) => state.statusCardExitAddress,
+                ),
+                title: (l10n) => l10n.statusExitAddress,
+                onChanged: (ref, value) => ref
+                    .read(appSettingProvider.notifier)
+                    .update(
+                      (state) => state.copyWith(statusCardExitAddress: value),
+                    ),
+              ),
+            ],
+          ),
+          ListHeader(title: appLocalizations.style),
+          Column(
+            spacing: _sheetInset,
+            children: [
+              for (final style in StatusCardStyle.values)
+                _StyleOption(
+                  height: height,
+                  selected: style == selected,
+                  label: switch (style) {
+                    StatusCardStyle.classic =>
+                      appLocalizations.statusStyleClassic,
+                    StatusCardStyle.bloom => appLocalizations.statusStyleBloom,
+                  },
+                  onPressed: () => ref
                       .read(appSettingProvider.notifier)
                       .update(
-                        (state) => state.copyWith(statusCardExitAddress: value),
+                        (state) => state.copyWith(statusCardStyle: style),
                       ),
+                  child: StatusCard(style: style, preview: true),
                 ),
-              ],
-            ),
-            ListHeader(title: appLocalizations.style),
-            Column(
-              spacing: _sheetInset,
-              children: [
-                for (final style in StatusCardStyle.values)
-                  _StyleOption(
-                    height: height,
-                    selected: style == selected,
-                    label: switch (style) {
-                      StatusCardStyle.classic =>
-                        appLocalizations.statusStyleClassic,
-                      StatusCardStyle.bloom =>
-                        appLocalizations.statusStyleBloom,
-                    },
-                    onPressed: () => ref
-                        .read(appSettingProvider.notifier)
-                        .update(
-                          (state) => state.copyWith(statusCardStyle: style),
-                        ),
-                    child: StatusCard(style: style, preview: true),
-                  ),
-              ],
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

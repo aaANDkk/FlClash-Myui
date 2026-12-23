@@ -1,8 +1,5 @@
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
-import 'package:fl_clash/features/ip_quality/ip_lookup_view.dart';
-import 'package:fl_clash/features/speed_test/view.dart';
-import 'package:fl_clash/features/traffic_stats/view.dart';
 import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
@@ -11,13 +8,15 @@ import 'package:fl_clash/views/about.dart';
 import 'package:fl_clash/views/access.dart';
 import 'package:fl_clash/views/backup_and_restore.dart';
 import 'package:fl_clash/views/config/general.dart';
-import 'package:fl_clash/views/connection/requests.dart';
 import 'package:fl_clash/views/hotkey.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'config/advanced.dart';
+import 'config/dns.dart';
+import 'config/mitm.dart';
+import 'config/network.dart';
+import 'config/tailscale.dart';
 import 'developer.dart';
 import 'disclaimer.dart';
 import 'theme.dart';
@@ -72,6 +71,18 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     );
   }
 
+  Widget _getCoreList() {
+    return generateSection(
+      title: context.appLocalizations.coreGroup,
+      items: [
+        const _NetworkItem(),
+        const _DnsItem(),
+        if (system.isAndroid) const _AccessItem(),
+        const TailscaleEntry(),
+      ],
+    );
+  }
+
   Widget _getSettingList() {
     return generateSection(
       title: context.appLocalizations.settings,
@@ -79,9 +90,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         const _LocaleItem(),
         const _ThemeItem(),
         if (system.isDesktop) const _HotkeyItem(),
-        if (system.isAndroid) const _AccessItem(),
         const _BackupItem(),
-        const _AdvancedConfigItem(),
         const _GeneralItem(),
       ],
     );
@@ -92,81 +101,27 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     final developerMode = ref.watch(
       appSettingProvider.select((state) => state.developerMode),
     );
+    final navigation = ref
+        .watch(moreToolsSelectorStateProvider)
+        .navigationItems;
     final items = [
-      Consumer(
-        builder: (_, ref, _) {
-          final state = ref.watch(moreToolsSelectorStateProvider);
-          final navigation = state.navigationItems;
-          final dns = navigation.indexWhere(
-            (item) => item.label == PageLabel.dns,
-          );
-          final resources = navigation.indexWhere(
-            (item) => item.label == PageLabel.resources,
-          );
-          final logs = navigation.indexWhere(
-            (item) => item.label == PageLabel.logs,
-          );
-          final customToolsIndex = dns >= 0
-              ? dns
-              : resources >= 0
-              ? resources
-              : logs >= 0
-              ? logs
-              : 0;
-          return generateSection(
-            items: [
-              for (var index = 0; index <= navigation.length; index++) ...[
-                if (index == customToolsIndex) ...[
-                  ListItem.open(
-                    leading: const GlyphIcon(AppGlyphs.dns),
-                    title: Text(context.appLocalizations.dnsQueries),
-                    widget: const RequestsView(entry: RequestsEntry.dns),
-                    forceFull: true,
-                  ),
-                  ListItem.open(
-                    leading: const GlyphIcon(AppGlyphs.location),
-                    title: Text(context.appLocalizations.ipQuery),
-                    widget: const IpLookupView(),
-                    forceFull: true,
-                  ),
-                  ListItem.open(
-                    leading: const GlyphIcon(AppGlyphs.dataUsage),
-                    title: Text(context.appLocalizations.trafficStats),
-                    widget: const TrafficStatsView(),
-                    forceFull: true,
-                  ),
-                  ListItem.open(
-                    leading: const GlyphIcon(AppGlyphs.speed),
-                    title: Text(context.appLocalizations.speedTest),
-                    widget: const SpeedTestView(),
-                    forceFull: true,
-                  ),
-                ],
-                if (index < navigation.length && index != dns)
-                  _buildNavigationMenuItem(navigation[index]),
-              ],
-            ],
-          );
-        },
-      ),
+      if (navigation.isNotEmpty)
+        generateSection(items: navigation.map(_buildNavigationMenuItem)),
+      _getCoreList(),
+      const MitmSection(),
       _getSettingList(),
       _getOtherList(developerMode),
     ];
     return Scaffold(
       title: context.appLocalizations.tools,
+      isLoading: ref.watch(loadingProvider(LoadingTag.mitm)),
       body: Builder(
-        builder: (context) => CustomScrollView(
+        builder: (context) => SectionsView.builder(
           key: toolsStoreKey,
           controller: _controller,
-          slivers: [
-            SliverPadding(
-              padding: context.listInsets.page(
-                top: context.sectionsTopPadding,
-                bottom: 20 + context.bottomInset,
-              ),
-              sliver: SliverToBoxAdapter(child: Column(children: items)),
-            ),
-          ],
+          itemCount: items.length,
+          itemBuilder: (_, index) => items[index],
+          bottom: 20,
         ),
       ),
     );
@@ -271,15 +226,29 @@ class _GeneralItem extends StatelessWidget {
   }
 }
 
-class _AdvancedConfigItem extends StatelessWidget {
-  const _AdvancedConfigItem();
+class _NetworkItem extends StatelessWidget {
+  const _NetworkItem();
+
+  @override
+  Widget build(BuildContext context) {
+    final title = context.appLocalizations.network;
+    return ListItem.open(
+      leading: const GlyphIcon(AppGlyphs.key),
+      title: Text(title),
+      widget: BaseScaffold(title: title, body: const NetworkListView()),
+    );
+  }
+}
+
+class _DnsItem extends StatelessWidget {
+  const _DnsItem();
 
   @override
   Widget build(BuildContext context) {
     return ListItem.open(
-      leading: const GlyphIcon(AppGlyphs.wrench),
-      title: Text(context.appLocalizations.config),
-      widget: const AdvancedConfigView(),
+      leading: const GlyphIcon(AppGlyphs.dns),
+      title: const Text('DNS'),
+      widget: const DnsView(),
     );
   }
 }

@@ -1,10 +1,9 @@
 import 'dart:io';
 
 import 'package:fl_clash/common/common.dart';
-import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
-import 'package:yaml/yaml.dart';
 
 import '../helpers/app_paths.dart';
 
@@ -24,123 +23,77 @@ void main() {
     }
   });
 
-  test('provider directories match the paths handed to the core', () async {
-    const proxiesUrl = 'https://example.com/a.yaml';
-    const rulesUrl = 'https://example.com/b.yaml';
-    final proxiesDir = await appPath.getProviderDirPath(
-      7,
+  // The Core keeps a profile's provider files under `proxies` and `rules` of
+  // the directory the recipe names, where ensureProviderDirs makes them.
+  test('a recipe names the directory its provider files go under', () async {
+    final recipe = await sourceRecipeOf(
+      profileId: 7,
+      type: ProfileType.url,
+      trustInbounds: false,
+      scriptId: null,
+    );
+
+    expect(recipe.source, await appPath.getProfilePath('7'));
+    for (final type in const [
       proxiesProviderDirectoryName,
-    );
-    final rulesDir = await appPath.getProviderDirPath(
-      7,
       rulesProviderDirectoryName,
-    );
-
-    final result = await makeRealProfileTask(
-      MakeRealProfileState(
-        profilesPath: await appPath.profilesPath,
-        profileId: 7,
-        rawConfig: {
-          'proxy-providers': {
-            'a': {'type': 'http', 'url': proxiesUrl},
-          },
-          'rule-providers': {
-            'b': {'type': 'http', 'url': rulesUrl},
-          },
-        },
-        realPatchConfig: const PatchClashConfig(),
-        appendSystemDns: false,
-        proxyGroups: const [],
-        rules: const [],
-        addedRules: const [],
-        defaultUA: 'FlClash',
-      ),
-    );
-    final config = loadYaml(result.yaml) as YamlMap;
-
-    expect(
-      config['proxy-providers']['a']['path'],
-      join(proxiesDir, 'a@$proxiesUrl'.toMd5()),
-    );
-    expect(
-      config['rule-providers']['b']['path'],
-      join(rulesDir, 'b@$rulesUrl'.toMd5()),
-    );
+    ]) {
+      expect(
+        join(recipe.providers!, type),
+        await appPath.getProviderDirPath(7, type),
+      );
+    }
   });
 
-  test('confines a provider path the profile tried to choose', () async {
-    final proxiesDir = await appPath.getProviderDirPath(
-      7,
-      proxiesProviderDirectoryName,
-    );
-    final rulesDir = await appPath.getProviderDirPath(
-      7,
-      rulesProviderDirectoryName,
-    );
-
-    final result = await makeRealProfileTask(
-      MakeRealProfileState(
-        profilesPath: await appPath.profilesPath,
-        profileId: 7,
-        rawConfig: {
-          'proxy-providers': {
-            'escape': {'type': 'file', 'path': '../../../../config.yaml'},
-            'urlless': {'type': 'http', 'path': 'cache.db'},
-            'literal': {
-              'type': 'inline',
-              'payload': ['DIRECT'],
-            },
-          },
-          'rule-providers': {
-            'sneak': {'type': 'file', 'path': '/etc/hosts'},
-          },
-        },
-        realPatchConfig: const PatchClashConfig(),
-        appendSystemDns: false,
-        proxyGroups: const [],
-        rules: const [],
-        addedRules: const [],
-        defaultUA: 'FlClash',
-      ),
-    );
-    final config = loadYaml(result.yaml) as YamlMap;
-
-    expect(
-      config['proxy-providers']['escape']['path'],
-      join(proxiesDir, 'proxy-providers/escape'.toMd5()),
-    );
-    expect(
-      config['proxy-providers']['urlless']['path'],
-      join(proxiesDir, 'proxy-providers/urlless'.toMd5()),
-    );
-    expect(config['proxy-providers']['literal']['path'], isNull);
-    expect(
-      config['rule-providers']['sneak']['path'],
-      join(rulesDir, 'rule-providers/sneak'.toMd5()),
-    );
-  });
-
-  test('survives a provider section that is not a map', () async {
-    final result = await makeRealProfileTask(
-      MakeRealProfileState(
-        profilesPath: await appPath.profilesPath,
-        profileId: 7,
-        rawConfig: {
-          'proxy-providers': ['not-a-map'],
-          'rule-providers': {
-            'broken': ['also-not-a-map'],
-          },
-        },
-        realPatchConfig: const PatchClashConfig(),
-        appendSystemDns: false,
-        proxyGroups: const [],
-        rules: const [],
-        addedRules: const [],
-        defaultUA: 'FlClash',
-      ),
+  group('a source recipe', () {
+    Future<Recipe> recipeOf(
+      ProfileType type, {
+      bool trustInbounds = false,
+      int? scriptId,
+    }) => sourceRecipeOf(
+      profileId: 7,
+      type: type,
+      trustInbounds: trustInbounds,
+      scriptId: scriptId,
     );
 
-    expect(result.yaml, isNotEmpty);
+    test('holds a subscription to what an untrusted source may set', () async {
+      final untrusted = await recipeOf(ProfileType.url);
+      expect([untrusted.inbounds, untrusted.system], [false, false]);
+      expect(untrusted.toJson()['source'], {
+        'path': untrusted.source,
+        'inbounds': false,
+        'system': false,
+      });
+
+      final trusted = await recipeOf(ProfileType.url, trustInbounds: true);
+      expect([trusted.inbounds, trusted.system], [true, false]);
+    });
+
+    test('trusts a file the user brought', () async {
+      final file = await recipeOf(ProfileType.file);
+
+      expect([file.inbounds, file.system], [true, true]);
+      expect(file.toJson()['source'], {'path': file.source});
+    });
+
+    test('runs a bound script, and sends one whose file is gone', () async {
+      final scripts = Directory(await appPath.scriptsDirPath)
+        ..createSync(recursive: true);
+      File(join(scripts.path, '3.js')).writeAsStringSync('const main = c => c');
+      File(join(scripts.path, '4.js')).writeAsStringSync('');
+
+      expect(
+        (await recipeOf(ProfileType.url, scriptId: 3)).script,
+        await appPath.getScriptPath('3'),
+      );
+      expect(
+        (await recipeOf(ProfileType.url, scriptId: 5)).script,
+        await appPath.getScriptPath('5'),
+      );
+      expect((await recipeOf(ProfileType.url, scriptId: 4)).script, isNull);
+      expect((await recipeOf(ProfileType.url)).script, isNull);
+    });
   });
 
   test('ensureProviderDirs creates both provider directories', () async {

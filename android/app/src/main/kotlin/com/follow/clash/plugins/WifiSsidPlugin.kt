@@ -84,7 +84,7 @@ class WifiSsidPlugin : FlutterPlugin, MethodCallHandler, ActivityAware {
         private const val DENIED_PERMISSIONS_PREFERENCES = "wifi_ssid_denied_permissions"
         private const val SSID_TIMEOUT_MILLIS = 3_000L
 
-        // Values must match the WifiSsidPermission index in rust_api
+        // Values must match the WifiSsidPermission index in `native`
         private const val PERMISSION_GRANTED = 0
         private const val PERMISSION_DENIED = 1
         private const val PERMISSION_PERMANENTLY_DENIED = 2

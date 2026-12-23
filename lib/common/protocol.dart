@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:rust_api/rust_api.dart' as rust_api;
+import 'package:native/native.dart' as native;
 
 import 'constant.dart';
 import 'print.dart';
@@ -64,7 +64,7 @@ class Protocol {
 
   Future<void> registerWindows(List<String> schemes) async {
     for (final scheme in schemes) {
-      final registered = await rust_api.registerUrlScheme(
+      final registered = await native.registerUrlScheme(
         scheme: scheme,
         executable: Platform.resolvedExecutable,
       );

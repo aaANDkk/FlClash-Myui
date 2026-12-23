@@ -376,11 +376,8 @@ class _OnDemandViewState extends ConsumerState<OnDemandView>
     return Scaffold(
       body: CustomScrollView(
         slivers: [
-          SliverPadding(
-            padding: context.listInsets.page().copyWith(
-              top: context.sectionsTopPadding,
-            ),
-            sliver: SliverToBoxAdapter(child: _buildPrerequisites()),
+          SliverSections(
+            slivers: [SliverToBoxAdapter(child: _buildPrerequisites())],
           ),
           SliverPadding(
             padding: context.listInsets.page(),

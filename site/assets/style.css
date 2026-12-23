@@ -134,6 +134,24 @@
    flutter test --update-goldens test/tool/site_palette_test.dart */
 
 :root {
+  --page: #f6ebea;
+  --card: #fff8f7;
+  --block: #f6ebea;
+  --inset: #ebe0df;
+  --on-surface: #271816;
+  --on-surface-variant: #5b403e;
+  --primary: #f44847;
+  --on-primary: #ffffff;
+  --primary-container: #ffdad7;
+  --on-primary-container: #7e2a28;
+  --success: #006e1c;
+  --warning: #8b5000;
+  --error: #ba1a1a;
+  --error-container: #ffdad6;
+  --on-error-container: #93000a;
+}
+
+:root[data-accent="blue"] {
   --page: #efedf0;
   --card: #fcf8f9;
   --block: #efedf0;
@@ -144,11 +162,6 @@
   --on-primary: #ffffff;
   --primary-container: #d8e2ff;
   --on-primary-container: #0e448e;
-  --success: #006e1c;
-  --warning: #8b5000;
-  --error: #ba1a1a;
-  --error-container: #ffdad6;
-  --on-error-container: #93000a;
 }
 
 :root[data-accent="purple"] {
@@ -175,19 +188,6 @@
   --on-primary: #ffffff;
   --primary-container: #ffdada;
   --on-primary-container: #7d2933;
-}
-
-:root[data-accent="red"] {
-  --page: #f6ebea;
-  --card: #fff8f7;
-  --block: #f6ebea;
-  --inset: #ebe0df;
-  --on-surface: #291715;
-  --on-surface-variant: #5d3f3d;
-  --primary: #ff383c;
-  --on-primary: #ffffff;
-  --primary-container: #ffdad7;
-  --on-primary-container: #7e2a27;
 }
 
 :root[data-accent="orange"] {
@@ -231,6 +231,24 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --page: #171212;
+    --card: #2a2524;
+    --block: #373131;
+    --inset: #453e3e;
+    --on-surface: #fff4f3;
+    --on-surface-variant: #e4beba;
+    --primary: #ff504e;
+    --on-primary: #ffffff;
+    --primary-container: #7e2a28;
+    --on-primary-container: #ffdad7;
+    --success: #78dc77;
+    --warning: #ffb870;
+    --error: #ffb4ab;
+    --error-container: #93000a;
+    --on-error-container: #ffdad6;
+  }
+
+  :root[data-accent="blue"] {
     --page: #131315;
     --card: #252628;
     --block: #323235;
@@ -241,11 +259,6 @@
     --on-primary: #ffffff;
     --primary-container: #0e448e;
     --on-primary-container: #d8e2ff;
-    --success: #78dc77;
-    --warning: #ffb870;
-    --error: #ffb4ab;
-    --error-container: #93000a;
-    --on-error-container: #ffdad6;
   }
 
   :root[data-accent="purple"] {
@@ -272,19 +285,6 @@
     --on-primary: #ffffff;
     --primary-container: #7d2933;
     --on-primary-container: #ffdada;
-  }
-
-  :root[data-accent="red"] {
-    --page: #171212;
-    --card: #2a2524;
-    --block: #373131;
-    --inset: #453e3e;
-    --on-surface: #fff4f3;
-    --on-surface-variant: #e6bdb9;
-    --primary: #ff504d;
-    --on-primary: #ffffff;
-    --primary-container: #7e2a27;
-    --on-primary-container: #ffdad7;
   }
 
   :root[data-accent="orange"] {

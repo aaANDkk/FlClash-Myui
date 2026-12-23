@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:rust_api/tray.dart';
+import 'package:native/tray.dart';
 
 class FakeTrayHost implements TrayHost {
   final List<TrayContent> shown = [];

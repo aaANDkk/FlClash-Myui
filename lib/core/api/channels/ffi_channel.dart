@@ -4,7 +4,10 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
+import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/api/errors.dart';
 import 'package:fl_clash/core/api/frame_channel.dart';
+import 'package:fl_clash/enum/enum.dart';
 
 /// The C ABI of `libconcord.so` that sessions go through.
 abstract interface class ConcordLibrary {
@@ -17,7 +20,14 @@ abstract interface class ConcordLibrary {
   bool send(int session, Uint8List frame);
 
   void close(int session);
+
+  int get vmPostCObjectAddress;
+
+  bool vmAcceptsNativePost(SendPort port);
 }
+
+/// Zeroed, it reads as `Dart_CObject_kNull`; it covers the 48-byte 64-bit `Dart_CObject`.
+const _nullObjectSize = 64;
 
 final class NativeConcordLibrary implements ConcordLibrary {
   final int Function(Pointer<Void>) _initialize;
@@ -69,6 +79,30 @@ final class NativeConcordLibrary implements ConcordLibrary {
 
   @override
   void close(int session) => _close(session);
+
+  @override
+  int get vmPostCObjectAddress => NativeApi.postCObject.address;
+
+  @override
+  bool vmAcceptsNativePost(SendPort port) => postNullFromNative(port);
+}
+
+final _vmPost = NativeApi.postCObject
+    .asFunction<int Function(int, Pointer<Dart_CObject>)>();
+
+void _diagnose(void Function() note) {
+  try {
+    note();
+  } catch (_) {}
+}
+
+bool postNullFromNative(SendPort port) {
+  final object = calloc<Uint8>(_nullObjectSize);
+  try {
+    return _vmPost(port.nativePort, object.cast()) != 0;
+  } finally {
+    calloc.free(object);
+  }
 }
 
 /// Frames travel as C calls into the Core and as messages to a [ReceivePort] out of it.
@@ -116,6 +150,11 @@ final class FfiFrameChannel implements SessionFrameChannel {
     port.listen(_onMessage);
     _port = port;
     _session = session;
+    _diagnose(
+      () => commonPrint.log(
+        'Core session $session posts to Dart port ${port.sendPort.nativePort}',
+      ),
+    );
     _events.add(ChannelConnected(++_generation));
     _onSession?.call(session);
   }
@@ -125,6 +164,11 @@ final class FfiFrameChannel implements SessionFrameChannel {
     if (!library.initialize()) {
       throw StateError('The Dart API could not be linked to the Core');
     }
+    _diagnose(
+      () => commonPrint.log(
+        'Dart API linked: the VM has Dart_PostCObject at 0x${library.vmPostCObjectAddress.toRadixString(16)}',
+      ),
+    );
     return _library = library;
   }
 
@@ -168,7 +212,21 @@ final class FfiFrameChannel implements SessionFrameChannel {
     }
     final data = frame is Uint8List ? frame : Uint8List.fromList(frame);
     if (!_library!.send(session, data)) {
-      disconnect(StateError('The Core ended the session'));
+      _diagnose(() {
+        final port = _port!.sendPort;
+        final reached = _library!.vmAcceptsNativePost(port);
+        commonPrint.log(
+          'Core session $session is gone; the VM ${reached ? 'accepts' : 'refuses'} a native post to Dart port ${port.nativePort}',
+          logLevel: LogLevel.warning,
+        );
+      });
+      disconnect(
+        CoreMethodException(
+          code: 'transport_disconnected',
+          message: 'Core transport disconnected',
+          details: StateError('The Core ended the session'),
+        ),
+      );
     }
   }
 

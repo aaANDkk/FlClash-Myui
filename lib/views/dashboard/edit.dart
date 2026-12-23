@@ -250,7 +250,7 @@ Future<void> showDashboardEditorSheet(BuildContext context, Widget sheet) {
     context: context,
     props: SheetProps(
       backgroundColor: DashboardColors.of(context).page,
-      sideMaxWidth: system.isDesktop ? 400 : null,
+      sideMaxWidth: 400,
     ),
     builder: (_) =>
         DashboardDensityScope(density: density, scale: scale, child: sheet),

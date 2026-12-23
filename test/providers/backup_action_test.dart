@@ -839,6 +839,30 @@ void main() {
       expect(target.read(davSettingProvider), dav);
     });
 
+    test('keeps this device\'s Tailscale inbound ports', () async {
+      const theirs = TailscaleInbound(tcp: [22], udp: [53]);
+      const own = TailscaleInbound(tcp: [8080]);
+      final source = buildContainer();
+      source
+          .read(tailscaleSettingProvider.notifier)
+          .update((state) => state.copyWith(enable: true, inbound: theirs));
+      final configMap = configMapOf(source);
+
+      for (final kept in [own, const TailscaleInbound()]) {
+        final target = buildContainer();
+        target
+            .read(tailscaleSettingProvider.notifier)
+            .update((state) => state.copyWith(inbound: kept));
+
+        await actionOf(
+          target,
+        ).applyRestore(MigrationData(configMap: configMap), RestoreOption.all);
+
+        expect(target.read(tailscaleSettingProvider).enable, isTrue);
+        expect(target.read(tailscaleSettingProvider).inbound, kept);
+      }
+    });
+
     test('keeps the picked apps when the backup lists none', () async {
       final configMap = configMapOf(buildContainer());
       const picked = AccessControlProps(

@@ -16,7 +16,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:rust_api/rust_api.dart' show NetworkState;
+import 'package:native/native.dart' show NetworkState;
 
 import 'pages/pages.dart';
 
@@ -77,7 +77,7 @@ class ApplicationState extends ConsumerState<Application> {
       }
       _autoUpdateProfilesTask();
       _initLink();
-      if (!safeModeBuild) {
+      if (!developerBuild) {
         unawaited(app?.initShortcuts());
       }
     });
@@ -86,19 +86,15 @@ class ApplicationState extends ConsumerState<Application> {
   void _initLink() {
     linkManager.initAppLinksListen((url) async {
       unawaited(window?.show());
-      final parsed = Uri.tryParse(url);
-      final shownUrl = parsed != null && parsed.userInfo.isNotEmpty
-          ? parsed.replace(userInfo: '***').toString()
-          : url;
-      final message = currentAppLocalizations.createProfileFromUrlTip(shownUrl);
-      final parts = message.split(shownUrl);
+      final message = currentAppLocalizations.createProfileFromUrlTip(url);
+      final parts = message.split(url);
       final res = await dialogs.showMessage(
         title: currentAppLocalizations.addProfile,
         message: TextSpan(
           children: [
             TextSpan(text: parts.first),
             TextSpan(
-              text: shownUrl,
+              text: url,
               style: TextStyle(
                 color: context.colorScheme.primary,
                 decoration: TextDecoration.underline,
@@ -131,19 +127,19 @@ class ApplicationState extends ConsumerState<Application> {
       'connectivityChanged wifi: ${state.wifi} vpn: ${state.vpn}',
     );
     unawaited(ref.read(systemActionProvider.notifier).updateLocalIp());
-    final hasVpn = state.vpn;
-    if (_preHasVpn == hasVpn) {
+    if (_preHasVpn == state.vpn) {
       ref.read(routeTrackerProvider.notifier).bumpHostEpoch();
-      // Android's NetworkObserver tells the Core about a new network itself.
-      if (system.isDesktop) {
-        debouncer.call(
-          FunctionTag.networkChange,
-          ref.read(coreActionProvider.notifier).reportNetworkChange,
-          duration: const Duration(milliseconds: 200),
-        );
-      }
     }
-    _preHasVpn = hasVpn;
+    _preHasVpn = state.vpn;
+    // Android's NetworkObserver tells the Core about a new network itself.
+    if (system.isDesktop) {
+      debouncer.call(
+        FunctionTag.networkChange,
+        ref.read(coreActionProvider.notifier).reportNetworkChange,
+        args: [state.uplink],
+        duration: const Duration(milliseconds: 200),
+      );
+    }
   }
 
   @override
@@ -178,7 +174,9 @@ class ApplicationState extends ConsumerState<Application> {
                       child: child!,
                     );
                   },
-                  title: appName,
+                  title: appTitle(
+                    developerBuild: ref.watch(isDeveloperBuildProvider),
+                  ),
                   locale: getLocaleForString(locale),
                   supportedLocales: AppLocalizations.supportedLocales,
                   themeMode: themeProps.themeMode,

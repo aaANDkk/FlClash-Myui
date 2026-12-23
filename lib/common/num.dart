@@ -8,6 +8,9 @@ final _compactFormat = NumberFormat.compact(locale: 'en');
 extension NumExt on num {
   String get compact => _compactFormat.format(this);
 
+  /// Rounded to the nearest whole percent, not truncated.
+  String get percentText => '${(this * 100).round()}%';
+
   String fixed({int decimals = 2}) {
     String formatted = toStringAsFixed(decimals);
     if (formatted.contains('.')) {

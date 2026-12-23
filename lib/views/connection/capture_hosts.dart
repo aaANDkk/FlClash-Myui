@@ -241,9 +241,10 @@ class _CaptureHostsState extends State<CaptureHosts> {
             TableColumn('time', l.handshake, width: 82 * scale, end: true),
         ];
         final widths = tableColumnWidths(columns, width);
+        const bottomMargin = 12.0;
         final short =
             box.maxHeight <
-            widget.top.height! + 42 + 60 * scale + 3 * rowHeight;
+            widget.top.height! + 42 + bottomMargin + 60 * scale + 3 * rowHeight;
         final heading = _heading(
           context,
           columns,
@@ -254,60 +255,70 @@ class _CaptureHostsState extends State<CaptureHosts> {
         final body = _body(context, columns, widths, rowHeight);
         if (short) {
           final shape = AppShape.all(DashboardCorner.desktopCard);
-          return CustomScrollView(
-            controller: _scroll,
-            clipBehavior: Clip.hardEdge,
-            slivers: [
-              SliverToBoxAdapter(child: widget.top),
-              DecoratedSliver(
-                decoration: ShapeDecoration(
-                  shape: shape,
-                  color: colors.card,
-                  shadows: DashboardShadows.e1(context),
-                ),
-                sliver: SliverMainAxisGroup(
-                  slivers: [
-                    PinnedHeaderSliver(
-                      child: DecoratedBox(
-                        decoration: ShapeDecoration(
-                          color: colors.card,
-                          shape: AppShape.top(DashboardCorner.desktopCard),
+          return ClipPath(
+            clipper: const _ShortOverviewClipper(
+              bleed: 64,
+              topRadius: DashboardCorner.desktopCard,
+            ),
+            child: CustomScrollView(
+              controller: _scroll,
+              clipBehavior: Clip.none,
+              slivers: [
+                SliverToBoxAdapter(child: widget.top),
+                DecoratedSliver(
+                  decoration: ShapeDecoration(
+                    shape: shape,
+                    color: colors.card,
+                    shadows: DashboardShadows.e1(context),
+                  ),
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      PinnedHeaderSliver(
+                        child: DecoratedBox(
+                          decoration: ShapeDecoration(
+                            color: colors.card,
+                            shape: AppShape.top(DashboardCorner.desktopCard),
+                          ),
+                          child: heading,
                         ),
-                        child: heading,
                       ),
-                    ),
-                    SliverPadding(
-                      padding: EdgeInsets.only(
-                        bottom:
-                            12 +
-                            (_hosts.isEmpty
-                                ? 0
-                                : (3 - _hosts.length).clamp(0, 3) * rowHeight),
+                      SliverPadding(
+                        padding: EdgeInsets.only(
+                          bottom:
+                              12 +
+                              (_hosts.isEmpty
+                                  ? 0
+                                  : (3 - _hosts.length).clamp(0, 3) * rowHeight),
+                        ),
+                        sliver: body,
                       ),
-                      sliver: body,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const SliverToBoxAdapter(child: SizedBox(height: bottomMargin)),
+              ],
+            ),
           );
         }
         return Column(
           children: [
             widget.top,
             Expanded(
-              child: DashboardCard(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Column(
-                  children: [
-                    heading,
-                    Expanded(
-                      child: CustomScrollView(
-                        controller: _scroll,
-                        slivers: [body],
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: bottomMargin),
+                child: DashboardCard(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Column(
+                    children: [
+                      heading,
+                      Expanded(
+                        child: CustomScrollView(
+                          controller: _scroll,
+                          slivers: [body],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -427,4 +438,28 @@ class _HostRow extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ShortOverviewClipper extends CustomClipper<Path> {
+  const _ShortOverviewClipper({required this.bleed, required this.topRadius});
+
+  final double bleed;
+  final double topRadius;
+
+  @override
+  Path getClip(Size size) {
+    final topPath = AppShape.top(
+      topRadius,
+    ).getOuterPath(Rect.fromLTWH(0, 0, size.width, size.height));
+    if (size.height <= topRadius) {
+      return topPath;
+    }
+    final body = Path()
+      ..addRect(Rect.fromLTRB(-bleed, topRadius, size.width + bleed, size.height));
+    return Path.combine(PathOperation.union, topPath, body);
+  }
+
+  @override
+  bool shouldReclip(_ShortOverviewClipper oldDelegate) =>
+      oldDelegate.bleed != bleed || oldDelegate.topRadius != topRadius;
 }

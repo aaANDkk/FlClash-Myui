@@ -32,12 +32,7 @@ class ListEditorPage<T, K> extends ConsumerStatefulWidget {
 
   /// Read-only sliver sections after the items, built for the search on; null
   /// while they are still being read.
-  final List<Widget>? Function(
-    WidgetRef ref,
-    SearchQuery query, {
-    required bool atTop,
-  })?
-  sectionsOf;
+  final List<Widget>? Function(WidgetRef ref, SearchQuery query)? sectionsOf;
 
   /// Heads the items on a page with [sectionsOf] from its first frame, unless the
   /// sections come back empty, so sections arriving only add to the list.
@@ -201,7 +196,7 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
     final sectionsOf = widget.sectionsOf;
     final builtSections = sectionsOf == null
         ? const <Widget>[]
-        : sectionsOf(ref, _query, atTop: items.isEmpty);
+        : sectionsOf(ref, _query);
     final selected = _liveSelection(loadedItems);
     final visibleSelected = isSearching ? _liveSelection(items) : selected;
     final isSelecting = selected.isNotEmpty;
@@ -361,30 +356,31 @@ class _ListEditorPageState<T, K> extends ConsumerState<ListEditorPage<T, K>> {
       scrollCacheExtent: cacheExtent,
       slivers: [
         SliverPadding(
-          padding: _listPadding(context),
-          sliver: SliverMainAxisGroup(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverSections(
+            padded: false,
+            bottom: 24,
             slivers: [
               if (itemsTitle != null &&
                   items.isNotEmpty &&
                   sections?.isEmpty != true)
-                SliverToBoxAdapter(
-                  child: ListHeader(title: itemsTitle, atTop: true),
-                ),
-              if (reorderable)
-                SliverPrismReorderableList(
-                  itemBuilder: (_, index) => rowAt(index),
-                  itemExtent: widget.itemExtent,
-                  itemCount: items.length,
-                  proxyDecorator: (child, index, animation) =>
-                      commonProxyDecorator(rowAt(index), index, animation),
-                  onReorderItem: widget.onReorder,
-                )
-              else
-                SliverPrismList(
-                  itemBuilder: (_, index) => rowAt(index),
-                  itemExtent: widget.itemExtent,
-                  itemCount: items.length,
-                ),
+                SliverToBoxAdapter(child: ListHeader(title: itemsTitle)),
+              if (items.isNotEmpty)
+                if (reorderable)
+                  SliverPrismReorderableList(
+                    itemBuilder: (_, index) => rowAt(index),
+                    itemExtent: widget.itemExtent,
+                    itemCount: items.length,
+                    proxyDecorator: (child, index, animation) =>
+                        commonProxyDecorator(rowAt(index), index, animation),
+                    onReorderItem: widget.onReorder,
+                  )
+                else
+                  SliverPrismList(
+                    itemBuilder: (_, index) => rowAt(index),
+                    itemExtent: widget.itemExtent,
+                    itemCount: items.length,
+                  ),
               ...?sections,
             ],
           ),

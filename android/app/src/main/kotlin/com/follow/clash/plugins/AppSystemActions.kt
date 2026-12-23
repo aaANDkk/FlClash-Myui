@@ -117,6 +117,24 @@ internal class AppSystemActions(
         }
     }
 
+    fun canRequestPackageInstalls(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            application.packageManager.canRequestPackageInstalls()
+
+    fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val activity = currentActivity() ?: return false
+        return try {
+            val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = "package:${application.packageName}".toUri()
+            }
+            activity.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun extractAsset(flutterAssets: FlutterPlugin.FlutterAssets, asset: String, path: String) {
         val partial = File("$path.part")
         val key = flutterAssets.getAssetFilePathByName(asset)

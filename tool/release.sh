@@ -213,7 +213,7 @@ if [[ "$mode" == "stable" ]]; then
     echo
     echo "changelog.json now holds the $tag notes. Edit their wording, merge"
     echo "entries with \"merges\" or leave commits out with \"omit\" (see"
-    echo ".agents/commands.md), then press Enter; Ctrl-C undoes the release."
+    echo ".agents/skills/release/SKILL.md), then press Enter; Ctrl-C undoes the release."
     while true; do
       read -r <"/dev/tty" || die "no answer read; pass --yes to run unattended"
       dart run tool/changelog.dart markdown &&

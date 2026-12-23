@@ -151,6 +151,7 @@ void main() {
   });
 
   testWidgets('search cancel closes only its own layer', (tester) async {
+    setTestView(tester, _phoneSize);
     await tester.pumpWidget(
       TestApp(
         wrapInProviderScope: true,

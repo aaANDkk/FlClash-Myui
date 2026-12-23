@@ -202,9 +202,11 @@ void main() {
           .listen(enabledMitmModulesProvider.future, (_, _) {})
           .read();
       final source = mitmModuleSourcesOf(installed, enabled).single;
-      expect(source.enabled, text == bodyU);
+      expect(source.text != null, text == bodyU);
       expect(await body.exists() ? await body.readAsString() : null, text);
-      if (source.enabled) expect(enabled.single.details.read.meta.name, 'U');
+      if (source.text != null) {
+        expect(enabled.single.details.read.meta.name, 'U');
+      }
     } finally {
       reader.dispose();
     }

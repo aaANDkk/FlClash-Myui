@@ -119,11 +119,6 @@ class AppPath {
     return join(homeDirPath, 'FlClash.lock');
   }
 
-  Future<String> get configFilePath async {
-    final mHomeDirPath = await homeDirPath;
-    return join(mHomeDirPath, 'config.yaml');
-  }
-
   Future<String> get sharedPreferencesPath async {
     final directory = await _dataDir.value;
     return join(directory.path, 'shared_preferences.json');
@@ -136,6 +131,14 @@ class AppPath {
 
   Future<String> getProfilePath(String fileName) async {
     return join(await profilesPath, '$fileName.yaml');
+  }
+
+  Future<String> get profileSourcesDirPath async {
+    return join(await profilesPath, profileSourcesDirectoryName);
+  }
+
+  Future<String> getProfileSourcePath(String name) async {
+    return join(await profileSourcesDirPath, '$name.yaml');
   }
 
   Future<String> get scriptsDirPath async {
@@ -181,9 +184,14 @@ class AppPath {
     return join(directory, providersDirectoryName);
   }
 
+  /// Where the Core keeps the files of a profile's providers, one directory
+  /// per [proxiesProviderDirectoryName] and [rulesProviderDirectoryName].
+  Future<String> getProfileProvidersPath(int profileId) async {
+    return join(await getProvidersRootPath(), profileId.toString());
+  }
+
   Future<String> getProviderDirPath(int profileId, String type) async {
-    final directory = await getProvidersRootPath();
-    return join(directory, profileId.toString(), type);
+    return join(await getProfileProvidersPath(profileId), type);
   }
 
   Future<void> ensureProviderDirs(int profileId) async {

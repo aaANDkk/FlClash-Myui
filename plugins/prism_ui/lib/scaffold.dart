@@ -432,7 +432,7 @@ class AppBarActionButton extends StatelessWidget {
       onPressed: data.isLoading ? null : onPressed,
       icon: data.isLoading
           ? ActivityIndicator(size: TonalButtonSize.bar.icon)
-          : BarItemGlyph(child: icon ?? GlyphIcon(data.glyph)),
+          : BarItemGlyph(child: icon ?? GlyphIcon(data.resolveGlyph())),
     );
   }
 

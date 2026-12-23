@@ -132,6 +132,7 @@ class _Cells extends ConsumerWidget {
         else
           PopupAnchor(
             placement: PopupPlacement.overAnchorStart,
+            bare: true,
             targetBuilder: (open) => _Cell(
               label: appLocalizations.outboundMode,
               value: mode.label,

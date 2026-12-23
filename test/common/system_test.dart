@@ -97,9 +97,7 @@ void main() {
 
   setUp(() {
     processes = _FakeProcesses();
-    system.runProcess = processes.run;
-    corePrivilege.runProcess = processes.run;
-    MacOS().runProcess = processes.run;
+    runProcess = processes.run;
     linuxElevation.run = processes.run;
     linuxElevation.runWithInput = processes.runWithInput;
     linuxElevation.askPassword = () async => password;
@@ -107,9 +105,7 @@ void main() {
   });
 
   tearDown(() {
-    system.runProcess = Process.run;
-    corePrivilege.runProcess = Process.run;
-    MacOS().runProcess = Process.run;
+    runProcess = Process.run;
     linuxElevation.run = Process.run;
   });
 
@@ -365,6 +361,88 @@ void main() {
       expect(processes.argumentsFor('osascript').last, contains('chmod 4750'));
     });
   }, skip: system.isMacOS ? false : 'macOS only');
+
+  group('Windows isCurrentHelperCommand', () {
+    const copy =
+        r'C:\Program Files\FlClashHelperService\FlClashHelperService.exe';
+    const sid = 'S-1-5-21-1004336348-1177238915-682003330-1001';
+
+    test('accepts the registration the Helper install writes', () {
+      expect(
+        System.isCurrentHelperCommand('"$copy" --owner-sid $sid', copy),
+        isTrue,
+      );
+      expect(
+        System.isCurrentHelperCommand(
+          r'"c:\program files\flclashhelperservice\FlClashHelperService.exe" '
+          '--owner-sid $sid',
+          copy,
+        ),
+        isTrue,
+      );
+      expect(
+        System.isCurrentHelperCommand(
+          r'C:\Apps\FlClashHelperService\FlClashHelperService.exe '
+              '--owner-sid $sid',
+          r'C:\Apps\FlClashHelperService\FlClashHelperService.exe',
+        ),
+        isTrue,
+      );
+    });
+
+    test('rejects one an older Helper left in the app folder', () {
+      expect(
+        System.isCurrentHelperCommand(
+          r'"C:\Program Files\FlClash\FlClashHelperService.exe"',
+          copy,
+        ),
+        isFalse,
+      );
+      expect(
+        System.isCurrentHelperCommand(
+          r'"C:\Program Files\FlClash\FlClashHelperService.exe" '
+          '--owner-sid $sid',
+          copy,
+        ),
+        isFalse,
+      );
+    });
+
+    test('rejects the copy registered without an owner', () {
+      expect(System.isCurrentHelperCommand('"$copy"', copy), isFalse);
+      expect(
+        System.isCurrentHelperCommand('"$copy" --owner-sid', copy),
+        isFalse,
+      );
+      expect(
+        System.isCurrentHelperCommand('"$copy" --owner-pid 4242', copy),
+        isFalse,
+      );
+    });
+  });
+
+  group('Windows windowsHelperRegistered', () {
+    const copy =
+        r'C:\Program Files\FlClashHelperService\FlClashHelperService.exe';
+    const sid = 'S-1-5-21-1004336348-1177238915-682003330-1001';
+    bool registered(String? imagePath, {String? helperCopy = copy}) =>
+        System.windowsHelperRegistered(
+          dword: (value) => value == 'Start' ? 2 : null,
+          string: (value) => value == 'ImagePath' ? imagePath : null,
+          helperCopy: helperCopy,
+        );
+
+    test('counts a service an older Helper left as not installed', () {
+      expect(registered('"$copy" --owner-sid $sid'), isTrue);
+      expect(registered(r'"C:\w\FlClash\FlClashHelperService.exe"'), isFalse);
+      expect(registered('"$copy"'), isFalse);
+    });
+
+    test('keeps a service whose command line it cannot read', () {
+      expect(registered(null), isTrue);
+      expect(registered('"$copy"', helperCopy: null), isTrue);
+    });
+  });
 
   group('Windows installArguments', () {
     test('names this process as the account the Helper serves', () {

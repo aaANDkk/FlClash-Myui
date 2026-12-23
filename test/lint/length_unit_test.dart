@@ -7,10 +7,10 @@ import 'sources.dart';
 final _pxLength = RegExp(r'\b\d+(?:\.\d+)?\s?px\b', caseSensitive: false);
 
 void main() {
-  test('lib and test give Flutter lengths in dp, not px', () {
+  test('lib, prism_ui and test give Flutter lengths in dp, not px', () {
     final offenders = <String>[];
 
-    for (final root in [...sourceRoots, 'test']) {
+    for (final root in [...uiSourceRoots, 'test']) {
       for (final entity in Directory(root).listSync(recursive: true)) {
         if (entity is! File ||
             !entity.path.endsWith('.dart') ||

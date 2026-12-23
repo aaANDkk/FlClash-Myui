@@ -28,7 +28,7 @@ bool tailnetEnabled(Ref ref) {
 /// The outbounds the Core adds for the joined networks.
 @riverpod
 List<String> meshOutbounds(Ref ref) {
-  return [if (ref.watch(tailnetEnabledProvider)) tailscaleOutbound];
+  return meshOutboundsOf(ref.watch(tailnetEnabledProvider));
 }
 
 @riverpod
@@ -51,26 +51,27 @@ extension TailnetNode on MeshStatus {
 
 extension TailnetConfig on Tailscale {
   (String, String, bool) get registration => (controlUrl, authKey, ephemeral);
-  Tailscale get withoutExit => exitNode.isEmpty ? this : copyWith(exitNode: '');
+  Tailscale get withoutInbound => copyWith(inbound: const TailscaleInbound());
+  Tailscale get nodeSettings => withoutInbound.copyWith(exitNode: '');
 }
 
 Tailscale? get appliedTailnet => switch (globalState.appliedConfig) {
-  AppliedRunning(:final built?) => built.inputs.$2.tailscale,
+  AppliedRunning(:final built) => built.inputs.$2.tailscale,
   _ => null,
 };
 
 @riverpod
 bool tailnetApplied(Ref ref) {
   final wanted = ref.watch(
-    tailscaleSettingProvider.select((s) => s.withoutExit),
+    tailscaleSettingProvider.select((s) => s.nodeSettings),
   );
-  return wanted.enable && appliedTailnet?.withoutExit == wanted;
+  return wanted.enable && appliedTailnet?.nodeSettings == wanted;
 }
 
 @riverpod
 Stream<MeshStatus?> tailnetStatus(Ref ref) {
   final settings = ref.watch(
-    tailscaleSettingProvider.select((s) => s.withoutExit),
+    tailscaleSettingProvider.select((s) => s.nodeSettings),
   );
   if (!settings.enable ||
       !ref.watch(isStartProvider) ||
@@ -167,7 +168,9 @@ class TailnetExit extends _$TailnetExit {
 
   Future<void> select(MeshPeer? peer) async {
     if (state != null) return;
-    state = peer?.name ?? '';
+    state = peer == null
+        ? ''
+        : ref.read(tailnetStatusProvider).current?.nameOf(peer) ?? peer.name;
     try {
       final applied = await ref
           .read(setupActionProvider.notifier)
@@ -197,7 +200,10 @@ TailnetPhase tailnetPhase(Ref ref) {
   final status = ref.watch(tailnetStatusProvider);
   if (status.hasError) return TailnetPhase.failed;
   return switch (status.current?.state) {
-    null || MeshState.starting || MeshState.stopped => TailnetPhase.connecting,
+    null || MeshState.starting || MeshState.stopped =>
+      ref.watch(servicePausedProvider)
+          ? TailnetPhase.suspended
+          : TailnetPhase.connecting,
     MeshState.needsLogin => TailnetPhase.needsLogin,
     MeshState.needsApproval => TailnetPhase.needsApproval,
     MeshState.running => TailnetPhase.connected,

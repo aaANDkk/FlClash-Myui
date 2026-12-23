@@ -232,8 +232,10 @@ void main() {
           tooltip: 'pane',
           onPressed: _noop,
           style: ButtonStyle(
-            backgroundBuilder: (_, _, child) =>
-                ColoredBox(key: key, color: Colors.black, child: child),
+            backgroundLayer: ButtonBackground(
+              (_, _, child) =>
+                  ColoredBox(key: key, color: Colors.black, child: child),
+            ),
           ),
           icon: const GlyphIcon(AppGlyphs.sync),
         ),
@@ -318,10 +320,10 @@ void main() {
           onPressed: _noop,
           style: ButtonStyle(
             pressLook: PressLook.none,
-            backgroundBuilder: (_, state, child) {
+            backgroundLayer: ButtonBackground((_, state, child) {
               states.add({...state});
               return child!;
-            },
+            }),
           ),
           icon: const GlyphIcon(AppGlyphs.sync),
         ),

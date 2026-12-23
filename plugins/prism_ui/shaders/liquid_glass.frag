@@ -85,7 +85,7 @@ uniform vec4 uPillCenters[3];
 // but for the width of a pixel: no bevel, highlight, line or parted color.
 // Empty where the rim is to be worked out throughout.
 uniform vec4 uInner;
-uniform vec2 uContrastUv;
+uniform vec3 uContrastUvFade;
 uniform sampler2D uTexture;
 uniform sampler2D uContrast;
 
@@ -488,7 +488,7 @@ void main() {
 
   float clash = 0.0;
   if (uGlow.w != 0.0) {
-    vec4 behind = veiled(texture(uContrast, uContrastUv));
+    vec4 behind = veiled(texture(uContrast, uContrastUvFade.xy));
     float behindLuma = dot(behind.rgb / max(behind.a, 1e-4), kLuma);
     clash = clamp(
       (sign(uGlow.w) * (dot(uTint.rgb, kLuma) - behindLuma) - 0.3) / 0.5,
@@ -556,6 +556,6 @@ void main() {
         * shineAcross(max(edge - pixel, 0.0), edge + pixel);
   }
 
-  fragColor = vec4(min(glass, vec3(coverage)), coverage);
+  fragColor = vec4(min(glass, vec3(coverage)), coverage) * uContrastUvFade.z;
   }
 }

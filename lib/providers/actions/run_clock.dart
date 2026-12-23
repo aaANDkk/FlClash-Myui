@@ -32,7 +32,7 @@ class RunClock extends _$RunClock {
     }
     final titled =
         system.isMacOS &&
-        !ref.read(safeModeProvider) &&
+        !ref.read(isDeveloperBuildProvider) &&
         ref.read(appSettingProvider).showTrayTitle;
     return titled ? TrafficFeed.changesOnly : TrafficFeed.off;
   }

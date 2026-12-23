@@ -85,8 +85,10 @@ Widget _buildKeywordsBar(
 Widget _buildFootActions(
   BuildContext context, {
   required IconButtonData confirmation,
+  required bool loading,
   required VoidCallback onCancel,
 }) {
+  final busy = loading || confirmation.isLoading;
   return Padding(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
     child: AlertActions(
@@ -96,8 +98,8 @@ Widget _buildFootActions(
           child: Text(UiLocalizations.of(context).cancel),
         ),
         TextButton(
-          onPressed: confirmation.isLoading ? null : confirmation.onPressed,
-          child: confirmation.isLoading
+          onPressed: busy ? null : confirmation.onPressed,
+          child: busy
               ? ActivityIndicator(size: TonalButtonSize.bar.icon)
               : Text(confirmation.tooltip!),
         ),
@@ -138,11 +140,46 @@ class _KeywordStrip extends StatelessWidget {
   }
 }
 
-const _maxBarButtons = 3;
 const _maxGroupedActions = 2;
 
 Widget _presentAction(Widget action, {required bool gap}) =>
     gap ? action : BarItemPresence(child: action);
+
+bool _markBusy(
+  List<IconButtonData> shown, {
+  required bool loading,
+  required bool lastIsButton,
+}) {
+  if (!loading) {
+    return false;
+  }
+  if (!lastIsButton || shown.isEmpty) {
+    return true;
+  }
+  shown.last = shown.last.busy;
+  return false;
+}
+
+extension on IconButtonData {
+  IconButtonData get busy => IconButtonData(
+    glyph: glyph,
+    onPressed: onPressed,
+    tooltip: tooltip,
+    isLoading: true,
+    isSelected: isSelected,
+    selectedGlyph: selectedGlyph,
+    menuItems: menuItems,
+  );
+}
+
+class _BusySlot extends StatelessWidget {
+  const _BusySlot();
+
+  @override
+  Widget build(BuildContext context) => const AppBarActionButton(
+    data: IconButtonData(glyph: Glyphs.more, onPressed: null, isLoading: true),
+  );
+}
 
 Widget _barButton(IconButtonData data, {Widget? icon}) => ElasticPress(
   enabled:
@@ -174,7 +211,8 @@ class _SelectionButtons {
   ];
 }
 
-({List<IconButtonData> shown, List<PopupMenuItem> overflow}) _foldBarActions({
+({List<IconButtonData> shown, List<PopupMenuItem> overflow}) _foldBarActions(
+  BuildContext context, {
   required bool hasLead,
   IconButtonData? primary,
   List<IconButtonData> icons = const [],
@@ -182,13 +220,14 @@ class _SelectionButtons {
   int widgetCount = 0,
   List<PopupMenuItem> menuItems = const [],
 }) {
+  final maxButtons = ViewScope.isMobileOf(context) ? 3 : 4;
   final foldable = [?primary, ...icons];
   final fixed =
       (hasLead ? 1 : 0) + widgetCount + (confirmation == null ? 0 : 1);
-  if (fixed + foldable.length + (menuItems.isEmpty ? 0 : 1) <= _maxBarButtons) {
+  if (fixed + foldable.length + (menuItems.isEmpty ? 0 : 1) <= maxButtons) {
     return (shown: [...foldable, ?confirmation], overflow: menuItems);
   }
-  final slots = _maxBarButtons - 1 - fixed;
+  final slots = maxButtons - 1 - fixed;
   final kept = foldable.take(slots < 0 ? 0 : slots).toList();
   bool isKept(IconButtonData data) => kept.any((it) => identical(it, data));
   return (
@@ -358,6 +397,7 @@ IconButtonData sortModeAction(
   final localizations = UiLocalizations.of(context);
   return IconButtonData(
     glyph: Glyphs.sort,
+    selectedGlyph: AppGlyphs.sortDone,
     onPressed: onPressed,
     tooltip: localizations.sort,
     isSelected: sorting,

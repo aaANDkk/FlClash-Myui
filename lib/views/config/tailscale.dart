@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'tailscale_devices.dart';
 
+part 'tailscale_inbound.dart';
 part 'tailscale_status.dart';
 
 Future<void> _updateTailscale(
@@ -81,23 +82,18 @@ ConfigToggleItem _tailscaleToggle({
 
 /// The Core refuses the whole config for any other scheme.
 String? validateControlUrl(String? value, AppLocalizations appLocalizations) {
-  final uri = Uri.tryParse(value ?? '');
-  return uri != null &&
-          (uri.isScheme('http') || uri.isScheme('https')) &&
-          uri.host.isNotEmpty
+  return httpUri(value ?? '') != null
       ? null
       : appLocalizations.urlTip(appLocalizations.controlServer);
 }
 
-class TailscaleEntry extends ConsumerWidget {
+class TailscaleEntry extends StatelessWidget {
   const TailscaleEntry({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final phase = ref.watch(tailnetPhaseProvider);
+  Widget build(BuildContext context) {
     return ListItem.open(
       title: Text(context.appLocalizations.tailscale),
-      subtitle: Text(phase.label),
       leading: const GlyphIcon(AppGlyphs.computer),
       widget: const TailscaleView(),
     );
@@ -114,11 +110,8 @@ class TailscaleView extends StatelessWidget {
     final l = context.appLocalizations;
     return Scaffold(
       title: l.tailnetSettings,
-      body: ListView(
-        padding: context.listInsets.page(
-          top: context.sectionsTopPadding,
-          bottom: context.listInsets.margin + context.bottomInset,
-        ),
+      body: SectionsView(
+        bottom: context.listInsets.margin,
         children: [
           Consumer(
             builder: (context, ref, _) {
@@ -153,34 +146,22 @@ class TailscaleView extends StatelessWidget {
               ),
             ],
           ),
-          Consumer(
-            builder: (context, ref, _) {
-              final note =
-                  ref.watch(
-                    networkSettingProvider.select((s) => s.bypassPrivateRoute),
-                  ) &&
-                  ref.watch(
-                    tailscaleSettingProvider.select((s) => s.acceptRoutes),
-                  );
-              return generateSection(
-                title: l.tailnetRouting,
-                footer: note ? l.meshSubnetBypassNote : null,
-                items: [
-                  _tailscaleToggle(
-                    title: (l) => l.acceptSubnetRoutes,
-                    select: (s) => s.acceptRoutes,
-                    update: (s, value) => s.copyWith(acceptRoutes: value),
-                  ),
-                  _tailscaleToggle(
-                    title: (l) => l.exitNodeLanAccess,
-                    select: (s) => s.exitNodeAllowLanAccess,
-                    update: (s, value) =>
-                        s.copyWith(exitNodeAllowLanAccess: value),
-                  ),
-                ],
-              );
-            },
+          generateSection(
+            title: l.tailnetRouting,
+            items: [
+              _tailscaleToggle(
+                title: (l) => l.acceptSubnetRoutes,
+                select: (s) => s.acceptRoutes,
+                update: (s, value) => s.copyWith(acceptRoutes: value),
+              ),
+              _tailscaleToggle(
+                title: (l) => l.exitNodeLanAccess,
+                select: (s) => s.exitNodeAllowLanAccess,
+                update: (s, value) => s.copyWith(exitNodeAllowLanAccess: value),
+              ),
+            ],
           ),
+          const _InboundPortsSection(),
           generateSection(
             title: l.signIn,
             items: const [_ServerOrName(hostname: false), _AuthKeyItem()],

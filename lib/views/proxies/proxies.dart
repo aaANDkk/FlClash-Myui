@@ -119,10 +119,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     ];
   }
 
-  IconButtonData? _buildPrimaryAction() {
-    if (!_isTab) {
-      return null;
-    }
+  IconButtonData _delayAction() {
     final isDelayTesting = ref.watch(currentGroupDelayTestingProvider);
     return IconButtonData(
       glyph: AppGlyphs.bolt,
@@ -167,22 +164,18 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
           currentGroupsStateProvider.select((state) => state.value.isEmpty),
         );
     final picker = widget.picker;
-    final primaryAction = _buildPrimaryAction();
+    final mobile = ViewScope.isMobileOf(context);
+    final locate = IconButtonData(
+      glyph: AppGlyphs.locate,
+      onPressed: () => _proxiesTabKey.currentState?.scrollToGroupSelected(),
+      tooltip: context.appLocalizations.scrollToSelected,
+    );
+    final delay = _isTab && (picker || !mobile) ? _delayAction() : null;
     return Scaffold(
       isLoading: isLoading || !isInit,
       resizeToAvoidBottomInset: false,
-      primaryAction: primaryAction,
-      searchActions: [?primaryAction],
-      iconActions: [
-        if (_isTab && !picker)
-          IconButtonData(
-            glyph: AppGlyphs.locate,
-            onPressed: () {
-              _proxiesTabKey.currentState?.scrollToGroupSelected();
-            },
-            tooltip: context.appLocalizations.scrollToSelected,
-          ),
-      ],
+      searchActions: [if (_isTab) delay ?? locate],
+      iconActions: [?delay, if (_isTab && !picker) locate],
       menuItems: picker ? const [] : _buildMenuItems(context, style),
       title: context.appLocalizations.proxies,
       searchState: AppBarSearchState(onSearch: _onSearch),

@@ -184,7 +184,7 @@ void main() {
     expect(store.getString('sharedState'), isNull);
 
     container.read(patchClashConfigProvider.notifier).value =
-        const PatchClashConfig(testUrl: 'http://shared.test');
+        const PatchClashConfig(externalControllerCors: false);
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
@@ -195,6 +195,7 @@ void main() {
       json.decode(raw!) as Map<String, Object?>,
     );
     expect(restored.onlyStatisticsProxy, isFalse);
+    expect(restored.externalControllerCors, isFalse);
     expect(tester.takeException(), null);
 
     await tester.pumpWidget(const SizedBox.shrink());

@@ -1,60 +1,88 @@
-part of '../action.dart';
+import 'dart:async';
+import 'dart:io';
+
+import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/core.dart';
+import 'package:fl_clash/enum/enum.dart';
+import 'package:fl_clash/features/traffic_stats/store.dart';
+import 'package:fl_clash/models/models.dart';
+import 'package:fl_clash/providers/actions/setup_profile.dart';
+import 'package:fl_clash/providers/providers.dart';
+import 'package:fl_clash/state.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 sealed class SetupResult {
   const SetupResult();
 
-  static const applied = _Applied();
-  static const failed = _Failed();
+  static const applied = SetupApplied();
+  static const failed = SetupFailed();
 }
 
-final class _Applied extends SetupResult {
-  const _Applied();
+sealed class _Build {
+  const _Build();
 }
 
-final class _Failed extends SetupResult {
-  const _Failed();
+final class _Built extends _Build {
+  const _Built(this.state, this.profile);
+
+  final SetupState state;
+  final BuiltProfile profile;
+}
+
+final class _Unbuilt extends _Build {
+  const _Unbuilt(this.failure);
+
+  final String failure;
+}
+
+final class SetupApplied extends SetupResult {
+  const SetupApplied();
+}
+
+final class SetupFailed extends SetupResult {
+  const SetupFailed();
 }
 
 /// [restarted] was joined as the grant was made.
-final class _FreshSessionNeeded extends SetupResult {
+final class SetupNeedsFreshSession extends SetupResult {
   final Future<bool> restarted;
 
-  const _FreshSessionNeeded(this.restarted);
+  const SetupNeedsFreshSession(this.restarted);
 }
 
-final class _NoSession extends SetupResult {
-  const _NoSession();
+final class SetupWithoutSession extends SetupResult {
+  const SetupWithoutSession();
 }
 
-sealed class _Admission {
-  const _Admission();
+sealed class SetupAdmission {
+  const SetupAdmission();
 }
 
-final class _Admitted extends _Admission {
+final class Admitted extends SetupAdmission {
   final DesktopCoreSession? session;
 
-  const _Admitted(this.session);
+  const Admitted(this.session);
 }
 
-final class _Refused extends _Admission {
+final class Refused extends SetupAdmission {
   final SetupResult result;
 
-  const _Refused(this.result);
+  const Refused(this.result);
 }
 
-typedef _BuildProfileFn =
+typedef BuildProfileFn =
     Future<BuiltProfile> Function({
       required SetupState setupState,
       required ConfigInputs inputs,
     });
 
-class _SetupConfigApplier {
-  _SetupConfigApplier({
+class SetupConfigApplier {
+  SetupConfigApplier({
     required Ref Function() ref,
     required CoreController Function() core,
-    required Future<_Admission> Function(CoreRestart? restart) admit,
+    required Future<SetupAdmission> Function(CoreRestart? restart) admit,
     required bool Function(DesktopCoreSession? session) admitsTun,
-    required _BuildProfileFn buildProfile,
+    required BuildProfileFn buildProfile,
     required Profile? Function() recoverMissing,
   }) : _readRef = ref,
        _core = core,
@@ -65,20 +93,15 @@ class _SetupConfigApplier {
 
   final Ref Function() _readRef;
   final CoreController Function() _core;
-  final Future<_Admission> Function(CoreRestart? restart) _admit;
+  final Future<SetupAdmission> Function(CoreRestart? restart) _admit;
   final bool Function(DesktopCoreSession? session) _admitsTun;
-  final _BuildProfileFn _buildProfile;
+  final BuildProfileFn _buildProfile;
   final Profile? Function() _recoverMissing;
 
   var lastPushDuration = Duration.zero;
+  DesktopCoreSession? _pushedTo;
 
   Ref get _ref => _readRef();
-
-  // The selection reaches the Core through changeProxy and the host settings
-  // through a patch, not through an apply.
-  SetupParams get _appliedParams => _ref
-      .read(setupParamsProvider)
-      .copyWith(selectedMap: const {}, host: null);
 
   /// What [session] is to run; a write of it goes to that session only.
   PatchClashConfig effectivePatchConfig(
@@ -89,7 +112,7 @@ class _SetupConfigApplier {
     trafficStatistics:
         _ref.read(trafficStatsStoreProvider).value?.enable ?? false,
     tunAllowed: _admitsTun(session),
-    safeMode: _ref.read(safeModeProvider),
+    developerBuild: _ref.read(isDeveloperBuildProvider),
   );
 
   ConfigInputs _effectiveInputs(DesktopCoreSession? session) {
@@ -101,7 +124,7 @@ class _SetupConfigApplier {
 
   Future<bool> inputsApplied() async {
     final applied = switch (globalState.appliedConfig) {
-      AppliedRunning(:final built?) => built.inputs,
+      AppliedRunning(:final built) => built.inputs,
       _ => null,
     };
     if (applied == null) {
@@ -115,13 +138,17 @@ class _SetupConfigApplier {
       return false;
     }
     return applied ==
-        (setupState, _effectiveInputs(_core().session), _appliedParams);
+        (
+          setupState,
+          _effectiveInputs(_core().session),
+          _ref.read(coreOptionsProvider),
+        );
   }
 
-  void _reportIgnoredInbounds(int? profileId, int count) {
+  void _reportIgnoredInbounds(int? profileId, int? count) {
     _ref
         .read(ignoredInboundsProvider.notifier)
-        .value = profileId == null || count == 0
+        .value = profileId == null || count == null || count == 0
         ? null
         : (profileId: profileId, count: count);
   }
@@ -138,10 +165,8 @@ class _SetupConfigApplier {
     }
   }
 
-  /// An apply carries the host settings; a resume that applies nothing sends
-  /// them too, for a Core that started from params saved before they did, and
-  /// the options, which hand the CA trust a native start checked back to the
-  /// app's own check.
+  /// An unchanged config applies nothing, so what an apply carries beside it
+  /// goes as a patch.
   Future<void> _patchHostSettings(
     PatchClashConfig config,
     DesktopCoreSession? session,
@@ -152,7 +177,7 @@ class _SetupConfigApplier {
           host: hostSettingsOf(
             config,
             credential: _ref.read(hostCredentialProvider),
-            safeMode: _ref.read(safeModeProvider),
+            developerBuild: _ref.read(isDeveloperBuildProvider),
           ),
           options: coreOptionsArgOf(_ref.read(coreOptionsProvider)),
         ),
@@ -179,19 +204,19 @@ class _SetupConfigApplier {
     return current();
   }
 
-  Future<void> _pushToCore({
+  /// Returns what the Core took, with a preload that failed beside it.
+  Future<({ConfigApplyResult result, (Object, StackTrace)? preloadFailure})>
+  _pushToCore({
     required Profile? profile,
-    required BuiltProfile? realProfile,
-    required SetupParams setupParams,
+    required _Build build,
+    required CoreOptions options,
+    required TailscaleInbound tailscaleInbound,
+    required HostSettings host,
     required DesktopCoreSession? session,
+    required void Function() keep,
     required Future<void> Function()? preloadInvoke,
-    required FutureOr Function()? onUpdated,
+    required FutureOr Function() onUpdated,
   }) async {
-    final yamlString = realProfile?.yaml ?? '';
-    if (setupParams.base == null) {
-      final configFilePath = await appPath.configFilePath;
-      await File(configFilePath).writeAsStringAtomically(yamlString);
-    }
     final profileId = profile?.id;
     if (profileId != null) {
       // A Core that ran elevated may have left these root-owned; it
@@ -205,45 +230,59 @@ class _SetupConfigApplier {
         );
       }
     }
+    final source = switch (build) {
+      _Built(:final profile) => ComposeProfile(profile.recipe),
+      _Unbuilt(:final failure) => FallbackProfile(failure),
+    };
     final sync = _ref.read(coreStateSyncProvider);
     var outcome = ApplyOutcome.failed;
     sync.applyStarted();
     try {
-      await _core().setupConfig(
-        params: setupParams,
+      final pushed = await _core().setupConfig(
+        profile: source,
+        selection: _ref.read(selectedMapProvider),
+        options: options,
+        host: host,
+        tailscaleInbound: tailscaleInbound,
         generation: session?.connectionGeneration,
         preloadInvoke: preloadInvoke,
-        onApplied: () {
-          outcome = realProfile == null
-              ? ApplyOutcome.rejected
-              : ApplyOutcome.applied;
-        },
       );
+      outcome = build is _Unbuilt
+          ? ApplyOutcome.rejected
+          : ApplyOutcome.applied;
+      return pushed;
     } on CoreMethodException catch (error) {
       if (error.kind != 'rejected') {
         rethrow;
       }
-      outcome = ApplyOutcome.rejected;
+      if (error.details case {'fellBack': true}) {
+        outcome = ApplyOutcome.rejected;
+      } else {
+        keep();
+        throw MessageException(error.rejection);
+      }
+      _reportIgnoredInbounds(profileId, null);
       await loadConfigWarnings();
       _ref.invalidate(activeRulesProvider);
       recordConfig(const AppliedFallback());
-      await globalState.safeRun(() => onUpdated?.call());
-      throw MessageException(error.message);
+      await globalState.safeRun(onUpdated);
+      throw MessageException(error.rejection);
     } finally {
       sync.applyEnded(profileId, outcome: outcome);
-      if (realProfile == null && outcome == ApplyOutcome.rejected) {
-        try {
-          await preferences.saveAppliedConfigMark(
-            const AppliedConfigMark.emptyFallback(),
-          );
-        } catch (error) {
-          commonPrint.log(
-            'save applied config mark: ${compactError(error)}',
-            logLevel: LogLevel.warning,
-          );
-        }
-      }
     }
+  }
+
+  /// The group the tailnet dials through; the Core refuses a profile that
+  /// lacks it.
+  String? _tailnetDialerOf(
+    SetupState state,
+    ConfigInputs inputs,
+    ComposeReport? report,
+  ) {
+    if (!inputs.tailscale.enable || report == null) {
+      return null;
+    }
+    return state.overrides.tailscaleDialerProxy;
   }
 
   void recordConfig(AppliedConfig value) {
@@ -251,44 +290,103 @@ class _SetupConfigApplier {
     _ref.invalidate(tailnetAppliedProvider);
   }
 
-  Future<void> _markUnknown() async {
-    // Go runs its proxyless default for a rejected config: nothing is known until the push succeeds.
+  /// Nothing is known until the push ends. The returned callback puts the record
+  /// back for a Core that refused the config and kept running its own.
+  void Function() _markUnknown(DesktopCoreSession? session) {
+    final config = globalState.appliedConfig;
+    final sameCore = session == _pushedTo;
+    _pushedTo = session;
     recordConfig(const AppliedUnknown());
-    await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
-    if (system.isAndroid) {
-      await _ref.read(vpnOptionsProvider.future);
-      await preferences.saveShareState(_ref.read(sharedStateProvider));
-    }
+    return () {
+      if (sameCore) recordConfig(config);
+    };
   }
 
   Future<void> _recordApplied(
     AppliedConfig applied, {
-    required FutureOr Function()? onUpdated,
+    required FutureOr Function() onUpdated,
   }) async {
     await loadConfigWarnings();
     recordConfig(applied);
     _ref.invalidate(activeRulesProvider);
-    if (applied case AppliedRunning(:final md5)) {
-      await preferences.saveAppliedConfigMark(AppliedConfigMark.valid(md5));
-    }
-    await onUpdated?.call();
+    await onUpdated();
   }
+
+  Future<_Build> _build(Profile? profile, ConfigInputs inputs) async {
+    _Unbuilt? failed;
+    final built = await globalState.safeRun<_Build>(() async {
+      try {
+        final state = await _ref.read(setupStateProvider(profile?.id).future);
+        final built = await _buildProfile(setupState: state, inputs: inputs);
+        return _Built(state, built);
+      } catch (error) {
+        failed = _Unbuilt('build profile: ${compactError(error)}');
+        rethrow;
+      }
+    }, title: 'build profile');
+    return built ?? failed!;
+  }
+
+  AppliedConfig _appliedOf(
+    _Build build, {
+    required ConfigInputs inputs,
+    required CoreOptions options,
+    required TailscaleInbound tailscaleInbound,
+    required HostSettings host,
+  }) => switch (build) {
+    _Built(:final state, profile: final built) => AppliedRunning(
+      (
+        digest: built.digest,
+        recipe: built.recipe,
+        tailscaleInbound: tailscaleInbound,
+        host: host.toJson(),
+        options: options,
+      ),
+      (counts: built.counts, inputs: (state, inputs, options)),
+      switch (globalState.appliedConfig) {
+        AppliedRunning(:final via) => via,
+        _ => null,
+      },
+    ),
+    _Unbuilt() => const AppliedFallback(),
+  };
+
+  AppliedConfig _pushedOf(
+    AppliedConfig applied,
+    _Build build,
+    ConfigInputs inputs,
+    ConfigApplyResult result,
+  ) => switch ((applied, build)) {
+    (AppliedRunning(:final built, :final key), _Built(:final state)) =>
+      AppliedRunning(
+        (
+          digest: result.digest,
+          recipe: key.recipe,
+          tailscaleInbound: key.tailscaleInbound,
+          host: key.host,
+          options: key.options,
+        ),
+        built,
+        _tailnetDialerOf(state, inputs, result.compose),
+      ),
+    _ => applied,
+  };
 
   Future<SetupResult> apply({
     bool force = false,
     bool silence = false,
     Future<void> Function()? preloadInvoke,
-    FutureOr Function()? onUpdated,
-    FutureOr Function()? onUnchanged,
+    required FutureOr Function() onUpdated,
+    required FutureOr Function() onUnchanged,
     CoreRestart? restart,
   }) async {
     final profile = await _refreshCurrentProfile();
     commonPrint.log('setup ===> ${profile?.realLabel}');
     final DesktopCoreSession? session;
     switch (await _admit(restart)) {
-      case _Refused(:final result):
+      case Refused(:final result):
         return result;
-      case _Admitted(session: final admitted):
+      case Admitted(session: final admitted):
         session = admitted;
     }
     final pushWatch = Stopwatch()..start();
@@ -302,45 +400,55 @@ class _SetupConfigApplier {
     AppliedConfig? unchanged;
     await globalState.loadingRun(
       () async {
-        SetupState? setupState;
-        final realProfile = await globalState.safeRun(() async {
-          final state = await _ref.read(setupStateProvider(profile?.id).future);
-          setupState = state;
-          final built = await _buildProfile(setupState: state, inputs: inputs);
-          _reportIgnoredInbounds(state.profileId, built.ignoredInbounds);
-          return built;
-        }, title: 'build profile');
-        profileFailed = realProfile == null;
-        final SetupParams setupParams;
+        final build = await _build(profile, inputs);
+        profileFailed = build is _Unbuilt;
+        final CoreOptions options;
+        final TailscaleInbound tailscaleInbound;
+        final HostSettings host;
         final AppliedConfig onceApplied;
+        final void Function() keep;
         try {
-          setupParams = _ref
-              .read(setupParamsProvider)
-              .copyWith(base: realProfile?.base);
-          onceApplied = switch ((setupState, realProfile)) {
-            (final state?, final built?) => AppliedRunning(built.md5, (
-              counts: built.counts,
-              inputs: (state, inputs, _appliedParams),
-            ), built.via),
-            _ => const AppliedFallback(),
+          options = _ref.read(coreOptionsProvider);
+          tailscaleInbound = switch (build) {
+            _Built() => inputs.tailscale.openInbound(
+              developerBuild: _ref.read(isDeveloperBuildProvider),
+            ),
+            _Unbuilt() => const TailscaleInbound(),
           };
+          host = hostSettingsOf(
+            _ref.read(patchClashConfigProvider),
+            credential: _ref.read(hostCredentialProvider),
+            developerBuild: _ref.read(isDeveloperBuildProvider),
+          );
+          onceApplied = _appliedOf(
+            build,
+            inputs: inputs,
+            options: options,
+            tailscaleInbound: tailscaleInbound,
+            host: host,
+          );
           if (onceApplied case AppliedRunning(
-            :final md5,
-          ) when md5 == globalState.lastConfigMd5 && !force) {
+            :final key,
+          ) when !force && canSkipApply(globalState.appliedConfig, key)) {
             unchanged = onceApplied;
             return;
           }
-          await _markUnknown();
+          keep = _markUnknown(session);
         } catch (e, s) {
           prepareFailure = (e, s);
           return;
         }
+        final ({ConfigApplyResult result, (Object, StackTrace)? preloadFailure})
+        pushed;
         try {
-          await _pushToCore(
+          pushed = await _pushToCore(
             profile: profile,
-            realProfile: realProfile,
-            setupParams: setupParams,
+            build: build,
+            options: options,
+            tailscaleInbound: tailscaleInbound,
+            host: host,
             session: session,
+            keep: keep,
             preloadInvoke: preloadInvoke,
             onUpdated: onUpdated,
           );
@@ -351,7 +459,13 @@ class _SetupConfigApplier {
           }
           rethrow;
         }
-        await _recordApplied(onceApplied, onUpdated: onUpdated);
+        // Kept first: what runs after the apply may fail and end the closure.
+        handoffFailure = pushed.preloadFailure;
+        _reportIgnoredInbounds(profile?.id, pushed.result.compose?.inbounds);
+        await _recordApplied(
+          _pushedOf(onceApplied, build, inputs, pushed.result),
+          onUpdated: onUpdated,
+        );
       },
       silence: true,
       tag: !silence ? LoadingTag.proxies : null,
@@ -361,10 +475,9 @@ class _SetupConfigApplier {
     }
     if (unchanged != null) {
       recordConfig(unchanged!);
-      await preloadInvoke?.call();
       await loadConfigWarnings();
       await _patchHostSettings(inputs.patchConfig, session);
-      await onUnchanged?.call();
+      await onUnchanged();
       return SetupResult.applied;
     }
     lastPushDuration = pushWatch.elapsed;
@@ -375,221 +488,5 @@ class _SetupConfigApplier {
       return SetupResult.failed;
     }
     return SetupResult.applied;
-  }
-}
-
-typedef TailnetPick = ({Profile profile, String? name, bool Function() valid});
-
-mixin _SetupTailnet on _$SetupAction {
-  _SetupConfigApplier get _applier;
-  SerialTaskScheduler get _setupScheduler;
-  _RunMark get _runMark;
-  void applyProfileDebounce({bool silence, bool force});
-  CoreController get _core;
-
-  bool _accepts(TailnetPick pick) {
-    final (:profile, :name, :valid) = pick;
-    final row = ref.read(currentProfileProvider);
-    if (!valid() ||
-        row?.id != profile.id ||
-        row?.overrides.tailscaleDialerProxy !=
-            profile.overrides.tailscaleDialerProxy) {
-      return false;
-    }
-    if (name == null) return true;
-    final targets = ref.read(tailnetTargetsProvider(profile.id));
-    return targets.value?.contains(name) == true;
-  }
-
-  Future<void> updateTailnet(
-    Object Function(Tailscale) select,
-    Tailscale Function(Tailscale) edit, {
-    TailnetPick? pick,
-    required Future<bool> Function(
-      MeshState? state,
-      bool disabling,
-      bool identity,
-    )
-    confirm,
-  }) async {
-    final original = ref.read(tailscaleSettingProvider);
-    final proposed = edit(original);
-    if (pick == null && original == proposed) return;
-    final asked = _runMark;
-    final session = _core.session;
-    if (proposed.enable &&
-        (proposed.hostname.isEmpty ||
-            appliedTailnet?.hostname.isEmpty == true)) {
-      try {
-        await ref.read(tailnetDefaultHostnameProvider.future);
-      } catch (_) {
-        // An unresolved default cannot establish that the two nodes are the same.
-      }
-    }
-    ({
-      Record registration,
-      MeshState? phase,
-      (String, String?)? boundNode,
-      bool disabling,
-      bool identity,
-    })?
-    approved;
-    while (ref.mounted) {
-      final question = await _setupScheduler.run(() async {
-        final run = _runMark;
-        if (!ref.mounted ||
-            run.request != asked.request ||
-            run.confirmedStart != asked.confirmedStart ||
-            _core.session != session) {
-          return null;
-        }
-        final current = ref.read(tailscaleSettingProvider);
-        final boundToNetwork =
-            original.enable ||
-            current.enable ||
-            proposed.exitNode != original.exitNode;
-        if (select(current) != select(original) ||
-            boundToNetwork && current.registration != original.registration) {
-          return null;
-        }
-        if (pick != null && !_accepts(pick)) return null;
-        final next = edit(current);
-        final active =
-            ref.read(coreStatusProvider) == CoreStatus.connected && run.settled
-            ? appliedTailnet
-            : null;
-        final status = active?.enable == true
-            ? ref.read(tailnetStatusProvider).current
-            : null;
-        final via = switch (globalState.appliedConfig) {
-          AppliedRunning(:final via) when pick != null => via,
-          _ => null,
-        };
-        final evidence = (
-          registration: (active?.registration, current.registration, via),
-          phase: status?.state,
-          boundNode: status?.localNode ?? approved?.boundNode,
-          disabling: !next.enable,
-          identity: (active ?? current).registration != next.registration,
-        );
-        if (approved != null &&
-            (approved.registration != evidence.registration ||
-                approved.boundNode != null &&
-                    approved.boundNode != evidence.boundNode)) {
-          return null;
-        }
-        if ((current.enable || next.enable) &&
-            !_unaffected(active, next, via != pick?.name) &&
-            evidence != approved) {
-          return evidence;
-        }
-        if (pick == null) {
-          ref.read(tailscaleSettingProvider.notifier).value = next;
-        } else {
-          final profiles = ref.read(profilesProvider.notifier);
-          profiles.updateProfile(
-            pick.profile.id,
-            (p) => p.copyWith(
-              overrides: p.overrides.copyWith(tailscaleDialerProxy: pick.name),
-            ),
-          );
-          if (current.enable) applyProfileDebounce(silence: true);
-        }
-        return null;
-      });
-      if (question == null) return;
-      if (!await confirm(
-        question.phase,
-        question.disabling,
-        question.identity,
-      )) {
-        return;
-      }
-      approved = question;
-    }
-  }
-
-  bool _unaffected(Tailscale? active, Tailscale next, bool changedPath) {
-    if (_runMark.idle && ref.read(initProvider)) return true;
-    if (active == null) return false;
-    if (!active.enable) return true;
-    if (!next.enable || changedPath) return false;
-    if (active.hostname.isNotEmpty && next.hostname.isNotEmpty) {
-      return active == next;
-    }
-    final name = ref.read(tailnetDefaultHostnameProvider).asData?.value;
-    if (name == null || name.isEmpty) return false;
-    Tailscale resolve(Tailscale s) =>
-        s.hostname.isEmpty ? s.copyWith(hostname: name) : s;
-    return resolve(active) == resolve(next);
-  }
-
-  Future<bool> selectTailnetExit(MeshPeer? peer) async {
-    final wanted = ref.read(tailscaleSettingProvider);
-    final address = peer?.addrs.firstOrNull ?? '';
-    final run = _runMark.request;
-    final session = _core.session;
-    final node = ref.read(tailnetStatusProvider).current?.localNode;
-    late final ProviderSubscription<AsyncValue<MeshStatus?>> watch;
-    watch = ref.listen(tailnetStatusProvider, (_, next) {
-      if (next.current?.state != MeshState.running ||
-          next.current?.localNode != node) {
-        watch.close();
-      }
-    });
-    bool eligible() {
-      if (watch.closed ||
-          run != _runMark.request ||
-          _core.session != session ||
-          ref.read(tailscaleSettingProvider) != wanted ||
-          !ref.read(tailnetAppliedProvider)) {
-        return false;
-      }
-      final status = watch.read().current;
-      return status != null &&
-          status.state == MeshState.running &&
-          (peer == null ||
-              address.isNotEmpty &&
-                  status.peers.any(
-                    (p) =>
-                        p.id == peer.id &&
-                        p.online &&
-                        p.exitOption &&
-                        p.addrs.contains(address),
-                  ));
-    }
-
-    try {
-      return await _setupScheduler.run(() async {
-        if (!eligible()) return false;
-        // A host taking over between the RPC and the next apply must push even the old YAML.
-        await preferences.saveAppliedConfigMark(const AppliedConfigMark.none());
-        if (!eligible()) return false;
-        var uncertain = true;
-        try {
-          await ref.read(coreHandlerProvider).api.setExitNode(address);
-          if (!eligible()) return false;
-          ref
-              .read(tailscaleSettingProvider.notifier)
-              .update((current) => current.copyWith(exitNode: address));
-          return true;
-        } on CoreMethodException catch (error) {
-          if (!isUnansweredCoreError(error) && error.code != 'cancelled') {
-            uncertain = false;
-            rethrow;
-          }
-          return false;
-        } on TimeoutException {
-          return false;
-        } finally {
-          if (ref.mounted && uncertain) {
-            _applier.recordConfig(const AppliedUnknown());
-            applyProfileDebounce(force: true, silence: true);
-          }
-        }
-      });
-    } finally {
-      watch.close();
-    }
   }
 }

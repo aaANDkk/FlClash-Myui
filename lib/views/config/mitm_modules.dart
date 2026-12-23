@@ -1,13 +1,16 @@
 import 'dart:convert';
 
 import 'package:fl_clash/common/common.dart';
+import 'package:fl_clash/core/error_message.dart';
 import 'package:fl_clash/common/mitm_module_file.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/features/features.dart';
+import 'package:fl_clash/l10n/l10n.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/action.dart';
 import 'package:fl_clash/providers/app.dart';
 import 'package:fl_clash/providers/database.dart';
+import 'package:fl_clash/providers/mitm.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/widgets/widgets.dart';
@@ -195,10 +198,27 @@ class _MitmModuleRow extends ConsumerWidget {
     await action.deleteModule(module);
   }
 
+  String? _unreadReason(WidgetRef ref, AppLocalizations appLocalizations) {
+    final connected = ref.watch(
+      coreStatusProvider.select((status) => status == CoreStatus.connected),
+    );
+    if (!connected) return null;
+    return switch (ref.watch(mitmModuleContentProvider(module.id))) {
+      AsyncValue(:final error?) => appLocalizations.mitmModuleReadFailed(
+        userFacingErrorMessage(error, appLocalizations),
+      ),
+      AsyncData(value: null) => appLocalizations.mitmModuleFileMissing,
+      _ => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appLocalizations = context.appLocalizations;
     final isUpdating = ref.watch(isUpdatingProvider(module.updatingKey));
+    final unread = module.enabled && !isUpdating
+        ? _unreadReason(ref, appLocalizations)
+        : null;
     return SortableItem(
       index: index,
       child: ContextMenuRegion(
@@ -244,12 +264,21 @@ class _MitmModuleRow extends ConsumerWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
-            subtitle: Text(
-              module.isRemote
-                  ? appLocalizations.remote
-                  : appLocalizations.local,
-              style: context.listCaptionStyle,
-            ),
+            subtitle: unread == null
+                ? Text(
+                    module.isRemote
+                        ? appLocalizations.remote
+                        : appLocalizations.local,
+                    style: context.listCaptionStyle,
+                  )
+                : Text(
+                    unread,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.listCaptionStyle.copyWith(
+                      color: context.colorScheme.error,
+                    ),
+                  ),
             trailing: isUpdating
                 ? const ActivityIndicator(size: 24)
                 : Switch(

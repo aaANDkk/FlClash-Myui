@@ -34,7 +34,7 @@ dialogs, and interaction behavior.
   with `GlyphIcon`, or with `AnimatedGlyph` where it fills on selection. Glyphs are outlined, except inside a filled
   button, where they take `fill: 1`. The Icons section of `.agents/architecture.md` covers shape roles, the stroke, the
   fill animation, and when to fill.
-- Text sizes and weights come from `AppTextStyle` in `prism_ui/lib/typography.dart`, Apple's iOS Dynamic Type scale, never a
+- Text sizes and weights come from `AppTextStyle` in `plugins/prism_ui/lib/typography.dart`, Apple's iOS Dynamic Type scale, never a
   bare `fontSize`, or a `fontWeight`; the Typography section of `.agents/rules.md` has the
   rule.
 - Modals dim what they cover and never blur it: sheets with the Material 3 scrim (`ColorScheme.modalScrim`, `scrim` at
@@ -42,8 +42,8 @@ dialogs, and interaction behavior.
   scrim, including one opened from inside another, so do not make a barrier transparent to keep scrims from stacking.
 - A sheet's size belongs to its route, never to its content or call site: a bottom sheet rests at
   `SheetProps.detents`, a side sheet is as tall as the window and as wide as `ModalSideSheetRoute` makes it from
-  the window width (`prism_ui/lib/side_sheet.dart`, pinned by `test/widgets/side_sheet_width_test.dart`), and a form sheet
-  is a card `FormSheetRoute` caps in width and height (`prism_ui/lib/form_sheet.dart`). Do not wrap a sheet's content in a
+  the window width (`plugins/prism_ui/lib/side_sheet.dart`, pinned by `test/widgets/side_sheet_width_test.dart`), and a form sheet
+  is a card `FormSheetRoute` caps in width and height (`plugins/prism_ui/lib/form_sheet.dart`). Do not wrap a sheet's content in a
   fixed width or height to resize one sheet.
 - A form with more than one value opens with `showFormSheet` and lays its values out in `FormRow`s, never as labeled
   fields in an `AlertDialog`; a prompt for one value stays an alert. Forms in `.agents/architecture.md` has the rule.
@@ -51,7 +51,7 @@ dialogs, and interaction behavior.
   caps its body at nothing but the space it is given, and a multi-line field in a dialog or sheet grows with its text
   (`maxLines: null`) rather than scrolling inside a line count. With the keyboard up, a bottom sheet keeps what it
   shows above the keyboard, rising past its tallest detent as far as a peek below the top (`_top` in
-  `prism_ui/lib/snap_sheet.dart`).
+  `plugins/prism_ui/lib/snap_sheet.dart`).
 - The keyboard animates `MediaQuery.viewInsets` every frame. Read MediaQuery by aspect (`paddingOf`, `viewInsetsOf`)
   rather than `MediaQuery.of`, and wrap the page of a new route type in `KeyboardInsetHold`; Keyboard Insets in
   `.agents/architecture.md` has the reasons.
@@ -79,7 +79,7 @@ dialogs, and interaction behavior.
 
 ## Corner Radii
 
-All corner radii come from `prism_ui/lib/shape.dart`: a token, a derived value, or a named off-scale value passed to its
+All corner radii come from `plugins/prism_ui/lib/shape.dart`: a token, a derived value, or a named off-scale value passed to its
 builders. Never write a bare radius literal at a call site.
 
 The scale is picked by the component's **shortest side**. A radius that reads as a soft card at 64 dp tall
@@ -121,19 +121,30 @@ can change at any time while `lg` clears both heights and the smallest dashboard
 Outlined inputs use `AppInputBorder`, which paints the full superellipse through the floating label's notch.
 
 Nested radii are derived, never tokens: concentric corners need `outer = inner + inset`, so name the inset and compute
-the outer value, as `_cardRadius` in `prism_ui/lib/popup.dart` does. Adding a token for one of these is how a scale grows without
+the outer value, as `_cardRadius` in `plugins/prism_ui/lib/popup.dart` does. Adding a token for one of these is how a scale grows without
 bound. A card that also stands on its own elsewhere keeps its token when nested: the proxy node cards inside a proxies
 list group stay `lg` like those in the tab view, since deriving them from the group card's `xl` left them at 14, smaller
 than every other card in the app.
 
 A component the scale does not fit keeps its own value instead of growing the scale: name it once in the file and pass
-it to the `all`/`top`/`vertical` builders, as `_itemShape` in `prism_ui/lib/sidebar.dart` does with 10, between the
+it to the `all`/`top`/`vertical` builders, as `_itemShape` in `plugins/prism_ui/lib/sidebar.dart` does with 10, between the
 chip-sized `sm` and the near-pill `md` on a 40 tall row. Reach for this only once the table and `fit()` are ruled out.
 
 ## Verification
 
 - A behavior change gets a focused widget test covering rendering states, taps, scrolling, and empty/error states,
   including the exception path of any async action. The `test-scope` skill says which tests and checks to run.
+- A UI test pins what a user can rely on: the data and state shown, taps and navigation, empty and error states, the
+  exception path of an async action, Semantics, where an animation comes to rest, reduced motion, and that switching
+  quickly back and forth breaks nothing. It does not pin how a motion gets there: no intermediate frames, no
+  frame-by-frame sequences, no grids of parameters, no curve shapes, and no position, color or opacity read while an
+  animation runs. People judge those by watching the change. One behavior gets one to a few cases, never a sweep over
+  the values it takes.
+- A motion change gets these four checks and no others: once it settles, the layout and data match what switching
+  there directly with no motion shows; reduced motion skips to that state; taps and Semantics work; and after rapid
+  switching nothing has thrown, no value is non-finite, and the motion comes to rest.
+- A test file stays at or under 600 lines, and code adds no new `@visibleForTesting` seam; Test Size And Seams in
+  `.agents/rules.md` has both checks.
 - The scans in `test/lint/` fail on the common UI mistakes and run as part of `flutter test`: an `IconButton`
   whose icon is an icon needs a `tooltip`; a field that constructs its own controller, notifier, or focus node is released in
   the same file; a public declaration nothing references is dead. `.agents/rules.md` explains each rule and its

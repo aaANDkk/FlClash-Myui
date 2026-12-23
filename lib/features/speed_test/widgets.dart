@@ -387,49 +387,24 @@ class SpeedTestConnectionCard extends StatelessWidget {
     );
   }
 
-  Widget _selectorCard(
-    BuildContext context, {
-    Key? itemKey,
-    required String label,
-    required String value,
-    required bool selectable,
-    required VoidCallback? onPressed,
-  }) {
-    return ItemPositionProvider(
-      position: ItemPosition.startAndEnd,
-      child: DecorationListItem(
-        key: itemKey,
-        onPressed: onPressed,
-        title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            if (selectable)
-              GlyphIcon(
-                AppGlyphs.chevronForward,
-                size: 16,
-                color: onPressed != null
-                    ? context.colorScheme.primary
-                    : context.colorScheme.onSurfaceVariant,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = context.appLocalizations;
-    final outboundCard = _selectorCard(
+    final outboundCard = _card(
       context,
       itemKey: const ValueKey('speed-test-outbound-picker'),
+      glyph: AppGlyphs.connections,
       label: l.speedTestExitNode,
       value: outbound,
-      selectable: selectable,
+      trailing: selectable
+          ? GlyphIcon(
+              Glyphs.picker,
+              size: 16,
+              color: onSelect != null
+                  ? context.colorScheme.primary
+                  : context.colorScheme.onSurfaceVariant,
+            )
+          : null,
       onPressed: onSelect,
     );
     final serverCard = _card(

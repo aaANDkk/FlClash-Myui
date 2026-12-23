@@ -1,11 +1,13 @@
 package com.follow.clash.plugins
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Handler
@@ -117,11 +119,15 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
         }
     }
 
+    // Some boxes skip the leanback feature but still run the television UI mode.
     @Suppress("DEPRECATION")
     private val isTelevision by lazy {
-        val packageManager = GlobalState.application.packageManager
+        val application = GlobalState.application
+        val packageManager = application.packageManager
         packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION) ||
-            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+            application.getSystemService(UiModeManager::class.java)?.currentModeType ==
+            Configuration.UI_MODE_TYPE_TELEVISION
     }
 
     private var floatingIme = false
@@ -272,6 +278,8 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
                 downloads.clear()
                 true
             }
+            "canRequestPackageInstalls" -> result.success(systemActions.canRequestPackageInstalls())
+            "openInstallPermissionSettings" -> result.success(systemActions.openInstallPermissionSettings())
             "installPackage" -> {
                 val path = call.argument<String>("path")
                 if (path == null) {
@@ -395,7 +403,7 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
 
     override fun onDetachedFromActivity() {
         channel.invokeMethod("exit", null)
-        detachFromActivity()
         permissions.cancelAll()
+        detachFromActivity()
     }
 }

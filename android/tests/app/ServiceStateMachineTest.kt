@@ -6,6 +6,7 @@ import com.follow.clash.common.RunId
 import com.follow.clash.common.extras
 import com.follow.clash.core.CoreCallException
 import com.follow.clash.models.SharedState
+import com.follow.clash.models.StoredState
 import com.follow.clash.plugins.ServiceChannel
 import com.follow.clash.plugins.VpnConsent
 import com.follow.clash.plugins.VpnPreparation
@@ -17,6 +18,7 @@ import com.follow.clash.service.models.AccessControlProps
 import com.follow.clash.service.models.NotificationParams
 import com.follow.clash.service.models.VpnOptions
 import com.google.gson.Gson
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.FlutterException
@@ -45,6 +47,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.WeakHashMap
 import java.util.concurrent.CountDownLatch
@@ -69,12 +72,9 @@ private fun vpnOptions(enable: Boolean = true) = VpnOptions(
     routeAddress = emptyList(),
 )
 
-private fun configuredState(enable: Boolean = true) = SharedState(
-    vpnOptions = vpnOptions(enable),
-    setupParams = JsonParser.parseString(
-        """{"selected-map":{},"options":{"test-url":"https://example.com"}}""",
-    ).asJsonObject,
-)
+private fun configuredState(enable: Boolean = true) = SharedState(vpnOptions = vpnOptions(enable))
+
+private fun legacySetup(group: String) = JsonParser.parseString("""{"selection":{"G":"$group"}}""").asJsonObject
 
 private class FakeApp(
     private val notificationGranted: Boolean = true,
@@ -111,10 +111,16 @@ private class FakeApp(
 private class MainThreadApp : AppGateway {
     val queue = ArrayDeque<() -> Unit>()
     var dialogs = 0
-    val consent = VpnConsent {
-        dialogs++
-        VpnPreparation.SHOWN
-    }
+    var dismissed = 0
+    var requestCode = 0
+    val consent = VpnConsent(
+        onMainThread = { it() },
+        show = {
+            requestCode = it
+            dialogs++
+            VpnPreparation.Shown { dismissed++ }
+        },
+    )
 
     override fun requestNotificationPermission(callback: (Boolean) -> Unit) = callback(true)
 
@@ -337,8 +343,10 @@ private class FakeHost(
     override val scope: CoroutineScope,
 ) : ServiceStateHost {
     var storedSharedState = configuredState()
+    var storedLegacySetup: JsonObject? = null
     var loadFailure: Exception? = null
-    var setupResult: Result<String> = Result.success("")
+    var setupResult: Result<Unit> = Result.success(Unit)
+    var secrets = PlatformSecrets(secret = "", hostCredential = "")
     var vpnPermissionGranted = true
     var channel: ServiceChannel? = null
     var app: AppGateway? = null
@@ -351,17 +359,17 @@ private class FakeHost(
     val notificationParams = mutableListOf<NotificationParams>()
     val mitm = mutableListOf<Boolean>()
     val source = FakeSource()
-    val spool = UsageSpool(createTempDirectory("spool").toFile(), source)
+    override val spool = UsageSpool(createTempDirectory("spool").toFile(), source)
     var setupCalls = 0
     val stoppedNotifications: Int
         get() = deliveredStops.size
     val deliveredStops = mutableListOf<Int>()
-    val commands by lazy { ServiceChannel(ServiceWire(), machine, scope, { spool }) { _, _ -> } }
+    val commands by lazy { ServiceChannel(ServiceWire(), machine, scope) { _, _ -> } }
     var deferStopDelivery = false
     var stopDelivery: ((() -> Boolean) -> Unit)? = null
     private val mainQueue = ArrayDeque<() -> Unit>()
     var lastInitParams: String? = null
-    var lastSetupParams: String? = null
+    var lastReplay: String? = null
 
     val service = FakeService()
     val system = FakeSystem(service)
@@ -404,9 +412,9 @@ private class FakeHost(
         mitm += enabled
     }
 
-    override fun loadSharedState(): SharedState {
+    override fun loadStoredState(): StoredState {
         loadFailure?.let { throw it }
-        return storedSharedState
+        return StoredState(storedSharedState, storedLegacySetup)
     }
 
     override fun isVpnPermissionGranted(): Boolean = vpnPermissionGranted
@@ -437,10 +445,12 @@ private class FakeHost(
         if (deferStopDelivery) mainQueue.addLast(deliver) else deliver()
     }
 
-    override suspend fun quickSetup(initParams: String, setupParams: String): Result<String> {
+    override fun platformSecrets() = secrets
+
+    override suspend fun quickSetup(initParams: String, replay: String): Result<Unit> {
         setupCalls++
         lastInitParams = initParams
-        lastSetupParams = setupParams
+        lastReplay = replay
         duringSetup?.invoke()
         return setupResult
     }
@@ -599,7 +609,7 @@ class ServiceStateMachineTest {
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertFalse(machine.isRunRequested)
         assertEquals(1, host.stoppedNotifications)
-        assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+        assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
     }
 
     @Test
@@ -660,7 +670,7 @@ class ServiceStateMachineTest {
         machine.startAsFlutter().await()
         assertEquals(0, host.startCalls)
         assertEquals(1, host.stoppedNotifications)
-        assertEquals(StartFailure.VPN_PERMISSION.code, machine.changes.value!!.failure)
+        assertEquals(ServiceFailure.VpnPermission.code, machine.changes.value!!.failure)
     }
 
     /** Flutter opened the Core's listeners before asking, and may be gone before it hears back. */
@@ -873,9 +883,13 @@ class ServiceStateMachineTest {
     fun `handleStartAction loads the stored configuration and sets the core up`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
+        val sent = JsonParser.parseString(File("../../test/fixtures/vpn_routes.json").readText()).asJsonObject
+        host.storedSharedState = storedStateFrom("""{"vpnOptions":${sent["all"]}}""").shared
 
         machine.handleStartAction().await()
 
+        assertEquals("10.1.2.1/24", host.service.lastOptions?.inet4Address)
+        assertEquals("fd12::1/64", host.service.lastOptions?.inet6Address)
         assertEquals(1, host.setupCalls)
         assertEquals(1, host.startCalls)
         assertEquals(RunState.STARTED, machine.runState.value)
@@ -883,19 +897,32 @@ class ServiceStateMachineTest {
             ServiceStateMachine.initParams(host.homeDirPath, host.sdkInt),
             host.lastInitParams,
         )
-        assertEquals(Gson().toJson(host.storedSharedState.setupParams), host.lastSetupParams)
+        assertEquals(Gson().toJson(replayOf(StoredState(host.storedSharedState), host.secrets)), host.lastReplay)
     }
 
     @Test
     fun `a core that rejects the configuration reports its own message`() = runTest {
         val host = FakeHost(backgroundScope)
-        host.setupResult = Result.success("proxy group not found")
+        host.setupResult = Result.failure(RuntimeException("proxy group not found"))
         val machine = host.machine
 
         machine.handleStartAction().await()
 
         assertTrue(host.toasts.contains("proxy group not found"))
         assertEquals(0, host.startCalls)
+    }
+
+    @Test
+    fun `a core with no saved apply to replay reports a missing configuration`() = runTest {
+        for (state in listOf("accepted_absent", "accepted_damaged")) {
+            val host = FakeHost(backgroundScope)
+            host.setupResult = Result.failure(CoreCallException("conflict", "nothing saved", state = state))
+
+            host.machine.handleStartAction().await()
+
+            assertEquals(listOf(MISSING_CONFIG_MESSAGE), host.toasts.filter { it != host.storedSharedState.startTip })
+            assertEquals(0, host.startCalls)
+        }
     }
 
     @Test
@@ -966,7 +993,7 @@ class ServiceStateMachineTest {
         refused.machine.handleStartAction().await()
 
         val rejected = FakeHost(backgroundScope)
-        rejected.setupResult = Result.success("proxy group not found")
+        rejected.setupResult = Result.failure(RuntimeException("proxy group not found"))
         rejected.machine.handleStartAction().await()
 
         for (host in listOf(cancelled, refused, rejected)) {
@@ -1398,7 +1425,7 @@ class ServiceStateMachineTest {
             assertEquals(1, host.service.discarded)
             assertEquals(0, host.service.attached)
             assertEquals(1, host.stoppedNotifications)
-            assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+            assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
         }
 
     /** Barrier: the first restart's commit, while a second restart is already the newest. */
@@ -1457,20 +1484,18 @@ class ServiceStateMachineTest {
     fun `syncState applies each snapshot before the handler returns`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = ServiceWire()
-        host.channel = ServiceChannel(wire, host.machine, backgroundScope, { host.spool }) { _, result -> result.notImplemented() }
+        host.channel = ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
         val gson = Gson()
         val full = configuredState().copy(
             currentProfileName = "A",
-            setupParams = JsonParser.parseString("""{"selected-map":{"G":"Flutter"}}""").asJsonObject,
+            externalController = "127.0.0.1:1",
         )
         val newer = configuredState(enable = false).copy(
             currentProfileName = "B",
             mitm = true,
-            setupParams = JsonParser.parseString("""{"selected-map":{"G":"Newer"}}""").asJsonObject,
+            externalController = "127.0.0.1:2",
         )
-        host.storedSharedState = configuredState().copy(
-            setupParams = JsonParser.parseString("""{"selected-map":{"G":"Disk"}}""").asJsonObject,
-        )
+        host.storedSharedState = configuredState().copy(externalController = "127.0.0.1:3")
 
         val first = wire.call("syncState", gson.toJson(full))
         assertEquals("A", host.notificationParams.lastOrNull()?.title)
@@ -1490,13 +1515,13 @@ class ServiceStateMachineTest {
         host.machine.handleStartAction().await()
 
         assertEquals(false, host.service.lastOptions?.enable)
-        assertTrue(host.lastSetupParams!!.contains("Newer"))
+        assertTrue(host.lastReplay!!.contains("127.0.0.1:2"))
         assertEquals("B", host.notificationParams.last().title)
         assertEquals(RunState.STARTED, host.machine.runState.value)
     }
 
     private fun TestScope.usageChannel(host: FakeHost) = ServiceWire().also { wire ->
-        host.channel = ServiceChannel(wire, host.machine, backgroundScope, { host.spool }) { _, result -> result.notImplemented() }
+        host.channel = ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
     }
 
     @Test
@@ -1504,7 +1529,7 @@ class ServiceStateMachineTest {
         val host = FakeHost(backgroundScope)
         val wire = ServiceWire()
         val engine = CoroutineScope(coroutineContext + Job())
-        val channel = ServiceChannel(wire, host.machine, engine, { host.spool }) { _, result -> result.notImplemented() }
+        val channel = ServiceChannel(wire, host.machine, engine) { _, result -> result.notImplemented() }
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             channel.reportUsageKept()
@@ -1731,19 +1756,16 @@ class ServiceStateMachineTest {
     }
 
     @Test
-    fun `a sync wins over the stored preferences`() = runTest {
+    fun `a sync wins over the stored preferences, but not over the old app's setup they keep`() = runTest {
         val host = FakeHost(backgroundScope)
         val machine = host.machine
         host.storedSharedState = configuredState(enable = true).copy(
             currentProfileName = "Stored",
-            setupParams = JsonParser.parseString("""{"selected-map":{"G":"Stored"}}""").asJsonObject,
+            externalController = "127.0.0.1:3",
         )
+        host.storedLegacySetup = legacySetup("Disk")
         machine.sync(
-            configuredState(enable = false).copy(
-                currentProfileName = "Synced",
-                setupParams = JsonParser.parseString("""{"selected-map":{"G":"Synced"}}""")
-                    .asJsonObject,
-            ),
+            configuredState(enable = false).copy(currentProfileName = "Synced", externalController = "127.0.0.1:2"),
         )
 
         machine.handleStartAction().await()
@@ -1751,7 +1773,27 @@ class ServiceStateMachineTest {
 
         assertEquals(false, host.service.lastOptions?.enable)
         assertEquals("Synced", host.notificationParams.last().title)
-        assertTrue(host.lastSetupParams!!.contains("Synced"))
+        val replay = JsonParser.parseString(host.lastReplay).asJsonObject
+        assertEquals("127.0.0.1:2", replay.getAsJsonObject("platform").get("externalController").asString)
+        assertEquals(legacySetup("Disk"), replay.getAsJsonObject("legacy"))
+    }
+
+    @Test
+    fun `a tile started first after an upgrade replays the old app's controller and setup`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val stored = storedStateFrom(File("../../test/fixtures/shared_state_before_replay.json").readText())
+        host.storedSharedState = stored.shared
+        host.storedLegacySetup = stored.legacySetup
+        host.secrets = PlatformSecrets(secret = "s", hostCredential = "")
+
+        host.machine.handleStartAction().await()
+
+        val replay = JsonParser.parseString(host.lastReplay).asJsonObject
+        val platform = replay.getAsJsonObject("platform")
+        assertEquals("127.0.0.1:9090", platform.get("externalController").asString)
+        assertEquals("s", platform.get("secret").asString)
+        assertEquals("HK", replay.getAsJsonObject("legacy").getAsJsonObject("selection").get("Proxy").asString)
+        assertEquals(1, host.startCalls)
     }
 
     @Test
@@ -1849,7 +1891,7 @@ class ServiceStateMachineTest {
             assertFalse(states.contains(RunState.STARTED))
             assertEquals(RunState.STOPPED, machine.runState.value)
             assertEquals(1, host.stoppedNotifications)
-            assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+            assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
             assertEquals(0, host.service.tunnelsHeld)
         }
 
@@ -1971,7 +2013,7 @@ class ServiceStateMachineTest {
         assertFalse(states.contains(RunState.STARTED))
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertEquals(1, host.stoppedNotifications)
-        assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+        assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
     }
 
     @Test
@@ -2006,7 +2048,7 @@ class ServiceStateMachineTest {
 
         assertEquals(RunState.STOPPED, machine.runState.value)
         assertEquals(1, host.stoppedNotifications)
-        assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+        assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
     }
 
     @Test
@@ -2096,6 +2138,92 @@ class ServiceStateMachineTest {
             assertEquals(RunState.STARTED, machine.runState.value)
         }
 
+    @Test
+    fun `a tap during the consent wait closes the dialog and the next tap asks again`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val app = MainThreadApp()
+        host.app = app
+        val machine = host.machine
+        machine.sync(configuredState())
+        val first = machine.startAsFlutter()
+        testScheduler.runCurrent()
+        app.runPosted()
+        assertEquals(1, app.dialogs)
+
+        machine.requestStop()
+        testScheduler.runCurrent()
+        first.await()
+
+        assertEquals(1, app.dismissed)
+        host.assertDown()
+
+        machine.startAsFlutter()
+        testScheduler.runCurrent()
+        app.runPosted()
+
+        assertEquals(2, app.dialogs)
+        assertEquals(1, app.dismissed)
+    }
+
+    @Test
+    fun `the tile takes taps while a start waits for consent`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val app = MainThreadApp()
+        host.app = app
+        val machine = host.machine
+        machine.sync(configuredState())
+        val start = machine.startAsFlutter()
+        testScheduler.runCurrent()
+        app.runPosted()
+
+        assertEquals(TileState.INACTIVE, machine.tileState.value)
+        assertEquals(RunState.STARTING, machine.runState.value)
+
+        app.consent.onResult(app.requestCode, true)
+        start.await()
+
+        assertEquals(TileState.ACTIVE, machine.tileState.value)
+    }
+
+    @Test
+    fun `the tile is unavailable while the service starts`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val app = MainThreadApp()
+        host.app = app
+        val machine = host.machine
+        machine.sync(configuredState())
+        var duringStart: TileState? = null
+        host.service.beforeStart = { duringStart = machine.tileState.value }
+        val start = machine.startAsFlutter()
+        testScheduler.runCurrent()
+        app.runPosted()
+
+        app.consent.onResult(app.requestCode, true)
+        start.await()
+
+        assertEquals(TileState.UNAVAILABLE, duringStart)
+    }
+
+    @Test
+    fun `the tile stays on while a restart of a running service waits for consent`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        machine.startAsFlutter().await()
+        val app = MainThreadApp()
+        host.app = app
+        val restart = machine.restartAsFlutter()
+        testScheduler.runCurrent()
+
+        app.runPosted()
+
+        assertEquals(TileState.ACTIVE, machine.tileState.value)
+        assertEquals(RunState.STARTING, machine.runState.value)
+
+        app.consent.onResult(app.requestCode, true)
+        assertTrue(restart.await())
+    }
+
     /** Barrier: the restart is accepted and waits for consent, not yet in a transition, when A is revoked. */
     @Test
     fun `a revoke of the old run while a restart waits for consent keeps the restart`() = runTest {
@@ -2176,7 +2304,7 @@ class ServiceStateMachineTest {
     fun `a stopped report queued for start 1 cannot be sent under start 2`() = runTest {
         val host = FakeHost(backgroundScope)
         val wire = ServiceWire()
-        val channel = ServiceChannel(wire, host.machine, backgroundScope, { host.spool }) { _, result -> result.notImplemented() }
+        val channel = ServiceChannel(wire, host.machine, backgroundScope) { _, result -> result.notImplemented() }
         host.channel = channel
         host.stopDelivery = channel::notifyStopped
         val main = QueuedMain()
@@ -2224,7 +2352,7 @@ class ServiceStateMachineTest {
         host.drainMainQueue()
 
         assertEquals(listOf(2), host.deliveredStops)
-        assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+        assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
         assertEquals(2, machine.changes.value!!.failedOperation)
         assertEquals(RunState.STOPPED, machine.runState.value)
     }
@@ -2248,7 +2376,7 @@ class ServiceStateMachineTest {
             requireNotNull(later).await()
 
             assertEquals(listOf(2), host.deliveredStops)
-            assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+            assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
             assertEquals(2, machine.changes.value!!.failedOperation)
             assertEquals(RunState.STOPPED, machine.runState.value)
         }
@@ -2271,9 +2399,121 @@ class ServiceStateMachineTest {
             requireNotNull(later).await()
 
             assertEquals(listOf(2), host.deliveredStops)
-            assertEquals(StartFailure.SERVICE.code, machine.changes.value!!.failure)
+            assertEquals(ServiceFailure.Start.code, machine.changes.value!!.failure)
             assertEquals(2, machine.changes.value!!.failedOperation)
         }
+
+    @Test
+    fun `a current TUN fault retires the adopted VPN once with its latest owner and reason`() = runTest {
+        val host = FakeHost(backgroundScope)
+        host.channel = host.commands
+        val machine = host.machine
+        machine.sync(configuredState())
+        machine.requestStart(vpnOptions(), 1).await()
+        val run = requireNotNull(host.runtime).run
+        machine.requestStart(vpnOptions(), 5).await()
+        machine.handleTunFault(run, "device read failed").await()
+        machine.handleTunFault(run, "late").await()
+        host.assertDown()
+        assertEquals(1, host.startCalls)
+        assertEquals(1, host.service.detached)
+        assertEquals(0, host.service.modulesUp)
+        assertEquals(listOf(5), host.deliveredStops)
+        val stopped = requireNotNull(machine.changes.value)
+        assertEquals("tun", stopped.failure)
+        assertEquals(5, stopped.failedOperation)
+        assertEquals("device read failed", stopped.failureMessage)
+        assertTrue(stopped.settled)
+        assertTrue(host.toasts.isEmpty())
+    }
+
+    @Test
+    fun `neither an old TUN failure nor a fault during explicit stop fails the next run`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.sync(configuredState())
+        machine.startAsFlutter().await()
+        val old = requireNotNull(host.runtime).run
+        assertTrue(machine.restartAsFlutter().await())
+        val current = requireNotNull(host.runtime).run
+        assertTrue(old != current)
+        machine.handleTunFault(old, "stale").await()
+        assertEquals(current, host.runtime?.run)
+        assertEquals(RunState.STARTED, machine.runState.value)
+        host.service.beforeStop = { machine.handleTunFault(current, "stopping") }
+        machine.requestStop().await()
+        host.assertDown()
+        assertNull(machine.changes.value?.failure)
+        assertTrue(host.toasts.isEmpty())
+    }
+
+    @Test
+    fun `a VPN without Flutter consumes an opening fault and stops without restarting`() = runTest {
+        val host = FakeHost(backgroundScope)
+        var opened = 0
+        var closed = 0
+        backgroundScope.launch {
+            host.machine.observeTunFaults { _, fail ->
+                opened++
+                fail("poller failed")
+                AutoCloseable { closed++ }
+            }
+        }
+        host.machine.deliverSystemStart()
+        testScheduler.runCurrent()
+        host.assertDown()
+        assertEquals(1, opened)
+        assertEquals(1, closed)
+        assertEquals(1, host.startCalls)
+        assertEquals(0, host.service.modulesUp)
+        assertEquals(1, host.toasts.count { it == "poller failed" })
+    }
+
+    @Test
+    fun `a newly attached Flutter without a claim cannot swallow a native VPN fault`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        machine.deliverSystemStart()
+        val run = requireNotNull(host.runtime).run
+        machine.changeAttachment { host.channel = host.commands }
+        machine.handleTunFault(run, "read failed").await()
+        host.assertDown()
+        assertEquals(1, host.toasts.count { it == "read failed" })
+        assertNull(machine.changes.value?.failedOperation)
+    }
+
+    @Test
+    fun `a lost watch resubscribes for the VPN only and closes when that run ends`() = runTest {
+        val host = FakeHost(backgroundScope)
+        val machine = host.machine
+        var opened = 0
+        var closed = 0
+        lateinit var fail: (String) -> Unit
+        backgroundScope.launch {
+            machine.observeTunFaults { lost, report ->
+                opened++
+                if (opened == 1) lost() else fail = report
+                AutoCloseable { closed++ }
+            }
+        }
+        machine.sync(configuredState())
+        machine.startAsFlutter().await()
+        testScheduler.runCurrent()
+        assertEquals(1, closed)
+        assertEquals(RunState.STARTED, machine.runState.value)
+        testScheduler.advanceTimeBy(1_001)
+        testScheduler.runCurrent()
+        assertEquals(2, opened)
+        machine.requestStop().await()
+        testScheduler.runCurrent()
+        assertEquals(2, closed)
+        machine.requestStart(vpnOptions(false), 2).await()
+        fail("late")
+        testScheduler.runCurrent()
+        assertEquals(2, opened)
+        assertEquals(RunState.STARTED, machine.runState.value)
+        assertNull(machine.changes.value?.failure)
+    }
 
     @Test
     fun `an adopted run reports its latest Flutter command revision on revoke`() = runTest {
@@ -2308,7 +2548,7 @@ class ServiceStateMachineTest {
             assertEquals(emptyList<Int>(), host.deliveredStops)
         }
     private fun TestScope.wire(host: FakeHost, scope: CoroutineScope = backgroundScope) = ServiceWire().also { wire ->
-        val channel = ServiceChannel(wire, host.machine, scope, { host.spool }) { _, _ -> }
+        val channel = ServiceChannel(wire, host.machine, scope) { _, _ -> }
         host.channel = channel
         machines[wire] = host.machine
     }
@@ -2482,7 +2722,7 @@ class ServiceStateMachineTest {
                 host.machine.handleStopAction().await()
                 if (delivered) main.drain()
                 val second = ServiceWire()
-                val next = ServiceChannel(second, host.machine, backgroundScope, { host.spool }) { _, _ -> }
+                val next = ServiceChannel(second, host.machine, backgroundScope) { _, _ -> }
                 host.machine.changeAttachment { host.channel = next }!!.detach()
                 host.stopDelivery = next::notifyStopped
                 second.command("claim", 1).await()
@@ -2604,7 +2844,7 @@ class ServiceStateMachineTest {
         val first = wire(host)
         val prior = requireNotNull(first.handler)
         val next = ServiceWire()
-        val replacement = ServiceChannel(next, host.machine, backgroundScope, { host.spool }) { _, _ -> }
+        val replacement = ServiceChannel(next, host.machine, backgroundScope) { _, _ -> }
         val old = host.machine.changeAttachment { host.channel = replacement }!!
         old.detach()
         first.handler = prior
@@ -2674,7 +2914,7 @@ class ServiceStateMachineTest {
                         sample()
                     }
                     if (entry == "permission") host.vpnPermissionGranted = false
-                    if (entry == "setup") host.setupResult = Result.success("invalid")
+                    if (entry == "setup") host.setupResult = Result.failure(RuntimeException("invalid"))
                     machine.handleStartAction().await()
                 }
             }

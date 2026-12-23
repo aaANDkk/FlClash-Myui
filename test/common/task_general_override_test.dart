@@ -2,7 +2,8 @@ import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:yaml/yaml.dart';
+
+import '../helpers/core_compose.dart';
 
 const _profile = <String, dynamic>{
   'unified-delay': false,
@@ -11,26 +12,24 @@ const _profile = <String, dynamic>{
   'geodata-loader': 'standard',
 };
 
-Future<YamlMap> _configOf(PatchClashConfig patchConfig) async {
-  final result = await makeRealProfileTask(
-    MakeRealProfileState(
-      profilesPath: '/profiles',
-      profileId: 1,
-      rawConfig: _profile,
-      realPatchConfig: patchConfig,
-      overrides: const ProfileOverrides(),
-      appendSystemDns: false,
-      proxyGroups: const [],
-      rules: const [],
-      addedRules: const [],
-      defaultUA: 'FlClash-Test',
+Future<Map<String, Object?>> _configOf(PatchClashConfig patchConfig) async {
+  final result = await composedByCore(
+    _profile,
+    recipePatchOf(
+      PatchInputs(
+        patchConfig: patchConfig,
+        overrides: const ProfileOverrides(),
+        appendSystemDns: false,
+        addedRules: const [],
+        defaultUA: 'FlClash-Test',
+      ),
     ),
   );
-  return loadYaml(result.yaml) as YamlMap;
+  return result;
 }
 
 void main() {
-  test('leaves the profile alone without picked keys', () async {
+  composedTest('leaves the profile alone without picked keys', () async {
     final config = await _configOf(const PatchClashConfig());
 
     for (final MapEntry(:key, :value) in _profile.entries) {
@@ -38,7 +37,7 @@ void main() {
     }
   });
 
-  test('replaces only the picked keys', () async {
+  composedTest('replaces only the picked keys', () async {
     final config = await _configOf(
       const PatchClashConfig(
         tcpConcurrent: true,
@@ -51,7 +50,7 @@ void main() {
     expect(config['ipv6'], true);
   });
 
-  test('keeps the test URL out of the profile', () async {
+  composedTest('keeps the test URL out of the profile', () async {
     final config = await _configOf(
       const PatchClashConfig(
         testUrl: 'https://probe.test/204',

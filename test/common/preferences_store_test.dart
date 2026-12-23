@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:fl_clash/common/preferences.dart';
 import 'package:fl_clash/common/preferences_store.dart';
+import 'package:fl_clash/models/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,9 +130,9 @@ void main() {
     final previous = SharedPreferencesStorePlatform.instance;
     addTearDown(() => SharedPreferencesStorePlatform.instance = previous);
     SharedPreferencesStorePlatform.instance = openStore();
-    await expectLater(
-      preferences.saveAppliedConfigMark(const AppliedConfigMark.none()),
-      throwsStateError,
+    expect(
+      await preferences.saveConfig(const Config(themeProps: defaultThemeProps)),
+      isFalse,
     );
     expect(readFile(), {'flutter.config': 'old'});
   });

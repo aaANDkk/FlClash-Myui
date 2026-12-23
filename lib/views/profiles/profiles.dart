@@ -10,21 +10,24 @@ import 'package:fl_clash/ui/icons/icons.dart';
 import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'add.dart';
 import 'boarding_pass.dart';
 import 'profile_icon.dart';
+import 'resources.dart';
 
 const _infoGap = 3.0;
 const _cardVerticalPadding = 13.0;
 const _wideBoardingPassBreakpoint = 720.0;
 
 Future<void> syncProfile(WidgetRef ref, Profile profile) async {
-  await globalState.loadingRun(() async {
-    await ref.read(profilesActionProvider.notifier).updateProfile(profile);
-  }, tag: LoadingTag.profiles);
+  await globalState.safeRun(
+    () => ref.read(profilesActionProvider.notifier).updateProfile(profile),
+    silence: false,
+  );
 }
 
 double get _profileItemHeight {
@@ -47,30 +50,51 @@ class ProfilesView extends ConsumerStatefulWidget {
 }
 
 class _ProfilesViewState extends ConsumerState<ProfilesView> {
-  List<IconButtonData> _buildActions(List<Profile> profiles) {
-    return profiles.isNotEmpty
-        ? [
-            IconButtonData(
-              glyph: AppGlyphs.sync,
-              onPressed: () => unawaited(
-                ref.read(profilesActionProvider.notifier).updateProfiles(),
-              ),
-              tooltip: context.appLocalizations.update,
-            ),
-            IconButtonData(
-              glyph: AppGlyphs.sort,
-              onPressed: () {
-                showNestedSheet(
-                  context,
-                  builder: (_) {
-                    return ReorderableProfilesSheet(profiles: profiles);
-                  },
-                );
-              },
-              tooltip: context.appLocalizations.profilesSort,
-            ),
-          ]
-        : [];
+  Future<void> _update() =>
+      ref.read(profilesActionProvider.notifier).updateProfiles();
+
+  List<IconButtonData> _buildActions(List<Profile> profiles, bool mobile) {
+    final resources = IconButtonData(
+      glyph: AppGlyphs.resourceBox,
+      onPressed: () =>
+          BaseNavigator.push(context, const ProfileResourcesView()),
+      tooltip: context.appLocalizations.profileResources,
+    );
+    if (profiles.isEmpty) {
+      return [resources];
+    }
+    return [
+      if (!mobile)
+        IconButtonData(
+          glyph: AppGlyphs.sync,
+          tooltip: context.appLocalizations.update,
+          onPressed: _update,
+        ),
+      IconButtonData(
+        glyph: AppGlyphs.sort,
+        onPressed: () {
+          showNestedSheet(
+            context,
+            builder: (_) {
+              return ReorderableProfilesSheet(profiles: profiles);
+            },
+          );
+        },
+        tooltip: context.appLocalizations.profilesSort,
+      ),
+      resources,
+    ];
+  }
+
+  Widget _addButton(bool isMobile) {
+    final appLocalizations = context.appLocalizations;
+    return AddProfileMenu(
+      builder: (open) => IconButton(
+        tooltip: appLocalizations.addProfile,
+        onPressed: open,
+        icon: GlyphIcon(isMobile ? AppGlyphs.add : AppGlyphs.addCircle),
+      ),
+    );
   }
 
   @override
@@ -82,21 +106,20 @@ class _ProfilesViewState extends ConsumerState<ProfilesView> {
         final state = ref.watch(profilesStateProvider);
         final spacing = cardSpacingOf(context, ref.watch(viewModeProvider));
         final picker = widget.picker;
+        final isMobile =
+            getViewMode(MediaQuery.sizeOf(context).width) == ViewMode.mobile;
+        final refresh = !picker && state.profiles.isNotEmpty;
+        final refreshing =
+            refresh && ref.watch(loadingProvider(LoadingTag.profilesRefresh));
         return Scaffold(
-          isLoading: isLoading,
+          isLoading: isLoading || (!isMobile && refreshing),
           title: appLocalizations.profiles,
-          iconActions: picker ? const [] : _buildActions(state.profiles),
+          iconActions: picker
+              ? const []
+              : _buildActions(state.profiles, isMobile),
           actions: state.profiles.isEmpty || picker
               ? null
-              : [
-                  AddProfileMenu(
-                    builder: (open) => IconButton(
-                      tooltip: appLocalizations.addProfile,
-                      onPressed: open,
-                      icon: const GlyphIcon(AppGlyphs.addCircle),
-                    ),
-                  ),
-                ],
+              : [_addButton(isMobile)],
           body: NullStatusSwitcher(
             isEmpty: state.profiles.isEmpty,
             nullStatus: NullStatus(
@@ -117,6 +140,8 @@ class _ProfilesViewState extends ConsumerState<ProfilesView> {
               currentProfileId: state.currentProfileId,
               spacing: spacing,
               picker: picker,
+              refreshing: refreshing,
+              onRefresh: isMobile && refresh ? _update : null,
             ),
           ),
         );
@@ -131,12 +156,16 @@ class _ProfilesContent extends ConsumerStatefulWidget {
     required this.currentProfileId,
     required this.spacing,
     required this.picker,
+    this.refreshing = false,
+    this.onRefresh,
   });
 
   final List<Profile> profiles;
   final int? currentProfileId;
   final double spacing;
   final bool picker;
+  final bool refreshing;
+  final Future<void> Function()? onRefresh;
 
   @override
   ConsumerState<_ProfilesContent> createState() => _ProfilesContentState();
@@ -429,7 +458,6 @@ class _FlyingShadowPainter extends CustomPainter {
 
 class _ProfilesContentState extends ConsumerState<_ProfilesContent>
     with SingleTickerProviderStateMixin {
-  static const _horizontalPadding = 16.0;
   static const _swapDuration = Duration(milliseconds: 380);
   static const _flipCurve = Cubic(0.22, 1.0, 0.36, 1.0);
   static const _metricsRevealCurve = Cubic(0.16, 1.0, 0.3, 1.0);
@@ -445,6 +473,7 @@ class _ProfilesContentState extends ConsumerState<_ProfilesContent>
   _ActiveProfileSwap? _activeSwap;
 
   double _layoutWidth = 0;
+  double _horizontalPadding = 16;
   int _layoutColumns = 1;
   bool _layoutIsWide = false;
   TextDirection _layoutTextDirection = TextDirection.ltr;
@@ -954,6 +983,7 @@ class _ProfilesContentState extends ConsumerState<_ProfilesContent>
     return LayoutBuilder(
       builder: (context, constraints) {
         _controller ??= sheetScrollController(context);
+        _horizontalPadding = context.listInsets.margin;
         final width = constraints.maxWidth;
         final isWide = width >= _wideBoardingPassBreakpoint;
         final columns = _columnsFor(width);
@@ -1013,80 +1043,79 @@ class _ProfilesContentState extends ConsumerState<_ProfilesContent>
           key: _stackKey,
           clipBehavior: Clip.none,
           children: [
-            CustomScrollView(
-              key: profilesStoreKey,
-              controller: _controller,
-              slivers: [
-                if (activeProfile != null)
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      _horizontalPadding,
-                      topPadding,
-                      _horizontalPadding,
-                      otherProfiles.isEmpty ? bottomPadding : 0,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: _AnimatedHeroHeightBox(
-                        fromHeight: activeSwap?.oldHeroLeftRect.height,
-                        animation: _swapController,
-                        curve: _flipCurve,
-                        child: ProfileBoardingPass(
-                          profile: activeProfile,
-                          isWide: isWide,
-                          spacing: widget.spacing,
-                          primaryCardKey: _heroLeftKey,
-                          actionsCardKey: _heroRightKey,
-                          hidePrimary: isSwapping,
-                          hideActions: isSwapping && isWide,
+            ArrivalCacheExtentBuilder(
+              builder: (cacheExtent) => RefreshScrollView(
+                key: profilesStoreKey,
+                controller: _controller!,
+                bounces: !widget.picker,
+                label: context.appLocalizations.update,
+                refreshingLabel: context.appLocalizations.updatingProfiles,
+                onArmed: HapticFeedback.selectionClick,
+                onRefresh: widget.onRefresh,
+                refreshing: widget.refreshing,
+                padding: EdgeInsets.fromLTRB(
+                  _horizontalPadding,
+                  topPadding,
+                  _horizontalPadding,
+                  bottomPadding,
+                ),
+                scrollCacheExtent: cacheExtent,
+                semanticChildCount: profiles.length,
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    if (activeProfile != null)
+                      SliverToBoxAdapter(
+                        child: _AnimatedHeroHeightBox(
+                          fromHeight: activeSwap?.oldHeroLeftRect.height,
+                          animation: _swapController,
+                          curve: _flipCurve,
+                          child: ProfileBoardingPass(
+                            profile: activeProfile,
+                            isWide: isWide,
+                            spacing: widget.spacing,
+                            primaryCardKey: _heroLeftKey,
+                            actionsCardKey: _heroRightKey,
+                            hidePrimary: isSwapping,
+                            hideActions: isSwapping && isWide,
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                if (otherProfiles.isNotEmpty) ...[
-                  SliverPadding(
-                    padding: EdgeInsets.only(
-                      left: _horizontalPadding,
-                      right: _horizontalPadding,
-                      top: activeProfile != null ? 0 : topPadding,
-                    ),
-                    sliver: SliverToBoxAdapter(
-                      child: ListHeader(
-                        title: context.appLocalizations.otherProfiles,
+                    if (otherProfiles.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: ListHeader(
+                          title: context.appLocalizations.otherProfiles,
+                        ),
                       ),
-                    ),
-                  ),
-                  SliverPadding(
-                    padding: EdgeInsets.fromLTRB(
-                      _horizontalPadding,
-                      0,
-                      _horizontalPadding,
-                      bottomPadding,
-                    ),
-                    sliver: SliverGrid.builder(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        mainAxisSpacing: widget.spacing,
-                        crossAxisSpacing: widget.spacing,
-                        mainAxisExtent: _profileItemHeight,
+                      SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisSpacing: widget.spacing,
+                          crossAxisSpacing: widget.spacing,
+                          mainAxisExtent: _profileItemHeight,
+                        ),
+                        itemCount: otherProfiles.length,
+                        itemBuilder: (context, index) {
+                          final profile = otherProfiles[index];
+                          final item = KeyedSubtree(
+                            key: _keyForItem(profile.id),
+                            child: ProfileItem(
+                              key: ValueKey(profile.id),
+                              profile: profile,
+                              groupValue: widget.currentProfileId,
+                              onChanged: _selectProfile,
+                            ),
+                          );
+                          return _wrapAnimatedGridItem(
+                            profile,
+                            item,
+                            activeSwap,
+                          );
+                        },
                       ),
-                      itemCount: otherProfiles.length,
-                      itemBuilder: (context, index) {
-                        final profile = otherProfiles[index];
-                        final item = KeyedSubtree(
-                          key: _keyForItem(profile.id),
-                          child: ProfileItem(
-                            key: ValueKey(profile.id),
-                            profile: profile,
-                            groupValue: widget.currentProfileId,
-                            onChanged: _selectProfile,
-                          ),
-                        );
-                        return _wrapAnimatedGridItem(profile, item, activeSwap);
-                      },
-                    ),
-                  ),
-                ],
-              ],
+                    ],
+                  ],
+                ),
+              ),
             ),
             if (activeSwap != null) _buildSwapOverlay(context, activeSwap),
           ],

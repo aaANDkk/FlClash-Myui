@@ -7,10 +7,10 @@ import 'sources.dart';
 final _circularProgress = RegExp(r'\bCircularProgressIndicator\b');
 
 void main() {
-  test('lib shows circular loading with ActivityIndicator', () {
+  test('lib and prism_ui show circular loading with ActivityIndicator', () {
     final offenders = <String>[];
 
-    for (final entity in sourceEntities()) {
+    for (final entity in sourceEntities(uiSourceRoots)) {
       if (entity is! File ||
           !entity.path.endsWith('.dart') ||
           entity.path.contains('/generated/')) {

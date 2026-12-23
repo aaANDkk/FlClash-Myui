@@ -341,6 +341,84 @@ void main() {
         expect((await upgrade(6)).primaryColor, 0xFF007AFF);
       });
 
+      test('moves the vermilion default to the icon color once, and keeps '
+          'every other color', () async {
+        Future<ThemeProps> upgrade(int from, int? color) async {
+          final configMap = _createConfigMap();
+          (configMap['themeProps']! as Map<String, Object?>)
+            ..['primaryColor'] = color
+            ..['primaryColors'] = [0xFFF04D13, 0xFF007AFF, 0xFF123456];
+          final store = _FakeMigrationStore(
+            configMap: configMap,
+            version: Migration.currentVersion,
+            upgradeVersion: from,
+          );
+          return (await Migration(store: store).run()).themeProps;
+        }
+
+        final followed = await upgrade(7, 0xFFF04D13);
+        expect(followed.primaryColor, defaultPrimaryColor);
+        expect(followed.primaryColors, [
+          defaultPrimaryColor,
+          0xFF007AFF,
+          0xFF123456,
+        ]);
+        expect((await upgrade(7, 0xFF123456)).primaryColor, 0xFF123456);
+        expect((await upgrade(7, null)).primaryColor, isNull);
+        expect((await upgrade(8, 0xFFF04D13)).primaryColor, 0xFFF04D13);
+      });
+
+      group('the dropped system red', () {
+        Future<ThemeProps> upgrade(
+          int color,
+          List<int> colors, {
+          int from = 8,
+        }) async {
+          final configMap = _createConfigMap();
+          (configMap['themeProps']! as Map<String, Object?>)
+            ..['primaryColor'] = color
+            ..['primaryColors'] = colors;
+          final store = _FakeMigrationStore(
+            configMap: configMap,
+            version: Migration.currentVersion,
+            upgradeVersion: from,
+          );
+          return (await Migration(store: store).run()).themeProps;
+        }
+
+        test('leaves the presets', () async {
+          final theme = await upgrade(0xFF007AFF, const [
+            defaultPrimaryColor,
+            0xFF007AFF,
+            0xFFFF383C,
+            0xFF007AFF,
+          ]);
+          expect(theme.primaryColor, 0xFF007AFF);
+          expect(theme.primaryColors, [defaultPrimaryColor, 0xFF007AFF]);
+        });
+
+        test('gives way to the default when picked', () async {
+          final theme = await upgrade(0xFFFF383C, const [
+            0xFF007AFF,
+            0xFFFF383C,
+          ]);
+          expect(theme.primaryColor, defaultPrimaryColor);
+          expect(theme.primaryColors, [defaultPrimaryColor, 0xFF007AFF]);
+        });
+
+        test('leaves a theme without it alone, as does a later '
+            'launch', () async {
+          const colors = [0xFF007AFF, 0xFF123456];
+          final theme = await upgrade(0xFF123456, colors);
+          expect(theme.primaryColor, 0xFF123456);
+          expect(theme.primaryColors, colors);
+
+          final later = await upgrade(0xFFFF383C, const [0xFFFF383C], from: 9);
+          expect(later.primaryColor, 0xFFFF383C);
+          expect(later.primaryColors, [0xFFFF383C]);
+        });
+      });
+
       test('moves a stored classic status card to the bloom style, and '
           'keeps one picked afterwards', () async {
         final configMap = _createConfigMap()

@@ -10,6 +10,7 @@ class IconButtonData {
     this.tooltip,
     this.isLoading = false,
     this.isSelected,
+    this.selectedGlyph,
     this.menuItems,
   });
 
@@ -20,6 +21,10 @@ class IconButtonData {
 
   /// Non-null makes the button a toggle that shows this state.
   final bool? isSelected;
+  final Glyph? selectedGlyph;
+
+  Glyph resolveGlyph({Glyph? selectedFallback}) =>
+      isSelected == true ? selectedGlyph ?? selectedFallback ?? glyph : glyph;
 
   /// Non-null makes the button open these items as a menu.
   final List<PopupMenuItem> Function()? menuItems;

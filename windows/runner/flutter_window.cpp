@@ -3,11 +3,11 @@
 #include <optional>
 
 #include "flutter/generated_plugin_registrant.h"
-#include "rust_api.h"
+#include "native.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project),
-      window_message_(RustApiFunction<WindowMessageFunction>(
+      window_message_(NativeFunction<WindowMessageFunction>(
           "flclash_window_message")) {}
 
 FlutterWindow::~FlutterWindow() {}
@@ -57,7 +57,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // Give Flutter, including plugins, an opportunity to handle window messages.
   if (flutter_controller_) {
     // The engine hides the view only once it is sized to zero, and hiding or
-    // minimizing the top-level window never resizes it: rust_api consumes a
+    // minimizing the top-level window never resizes it: `native` consumes a
     // minimize's WM_SIZE.
     if (message == WM_SHOWWINDOW || message == WM_SIZE) {
       flutter_controller_->engine()->ProcessExternalWindowMessage(

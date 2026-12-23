@@ -24,15 +24,28 @@ class OutboundIpProbe extends _$OutboundIpProbe
     final proxyName = target == routedOutbound && !route.proxied
         ? directOutbound
         : target;
+    final kept = state.entryOf(target).kept;
     final result = await lookupOutboundIp(
       ref.read(coreHandlerProvider),
       proxyName,
+      reuse: kept?.route,
     );
+    if (result.reused && kept != null) {
+      return {
+        target: ProbeAnswer(
+          value: kept.value,
+          route: kept.route,
+          coreEpoch: result.coreEpoch,
+          routeVersion: result.routeVersion,
+        ),
+      };
+    }
     final value = parseOutboundIp(result);
     final exit = result.chains.firstOrNull;
     return {
       target: ProbeAnswer(
         value: value,
+        route: result.route,
         coreEpoch: result.coreEpoch,
         routeVersion: result.routeVersion,
         timedOut: result.error == probeErrorTimeout,

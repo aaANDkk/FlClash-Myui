@@ -6,9 +6,9 @@ Checks that Concord takes every key FlClash sends it.
 
 usage: dart tool/check_sent_config.dart
 
-Each test/fixtures/sent_config/<os>.yaml, written by
+Each test/fixtures/sent_config/<os>.yaml, a recipe written by
 test/core/sent_config_golden_test.dart, goes through `concord -t`, which must
-load it with no unknown_key, unsupported_key or not_applied warning beyond the
+make and load its profile with no unknown_key, unsupported_key or not_applied warning beyond the
 allowed ones below. The live patch is checked against the Core's schema by that
 test. Without cargo the check is skipped and says so.''';
 

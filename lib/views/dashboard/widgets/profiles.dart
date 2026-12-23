@@ -57,8 +57,6 @@ void _openProfile(BuildContext context, Profile? profile) {
 
 const _nearlyUsedShare = 0.9;
 
-String _percentOf(double share) => '${(share * 100).round()}%';
-
 String _sourceOf(BuildContext context, ProfileType type) => switch (type) {
   ProfileType.url => context.appLocalizations.remote,
   ProfileType.file => context.appLocalizations.local,
@@ -294,13 +292,11 @@ class _ConfigStatsState extends ConsumerState<_ConfigStats>
             .copyWith(color: colorScheme.onSurfaceVariant, height: 1.0);
 
     Widget valueText(int? value) {
-      if (value != null) {
-        return Text(dashboardCount(value), maxLines: 1, style: figureStyle);
-      }
-      if (configCountsFailed) {
-        return Text('—', maxLines: 1, style: figureStyle);
-      }
-      return SkeletonText(width: 28, style: figureStyle);
+      return Text(
+        value == null ? '—' : dashboardCount(value),
+        maxLines: 1,
+        style: figureStyle,
+      );
     }
 
     Widget box(int? value, String name) {
@@ -400,7 +396,7 @@ class _UsageMeter extends StatelessWidget {
                 .toTabular
                 .copyWith(color: context.colorScheme.onSurfaceVariant);
             final showUnit =
-                _widthOf(_percentOf(usage.share), percent) +
+                _widthOf(usage.share.percentText, percent) +
                     _widthOf(used, unit) +
                     _rowGap +
                     _widthOf(traffic, trafficStyle) <=
@@ -413,7 +409,7 @@ class _UsageMeter extends StatelessWidget {
                 Text.rich(
                   TextSpan(
                     children: [
-                      TextSpan(text: _percentOf(usage.share), style: percent),
+                      TextSpan(text: usage.share.percentText, style: percent),
                       if (showUnit) TextSpan(text: used, style: unit),
                     ],
                   ),

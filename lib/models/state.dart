@@ -32,13 +32,14 @@ abstract class TrayState with _$TrayState {
     required bool autoLaunch,
     required bool systemProxy,
     required bool tunEnable,
+    required bool tunActive,
     required bool isStart,
     @Default(false) bool suspended,
     required List<Group> groups,
     @Default({}) Map<String, String> selectedNames,
     required bool showTrayTitle,
     @Default(true) bool monochromeTrayIcon,
-    required bool safeMode,
+    required bool developerBuild,
     @Default({}) Map<HotAction, HotKeyAction> hotKeys,
   }) = _TrayState;
 }
@@ -167,7 +168,6 @@ abstract class SelectedProxyState with _$SelectedProxyState {
 @freezed
 abstract class SharedState with _$SharedState {
   const factory SharedState({
-    required SetupParams setupParams,
     VpnOptions? vpnOptions,
     required String stopTip,
     required String startTip,
@@ -176,6 +176,10 @@ abstract class SharedState with _$SharedState {
     required bool onlyStatisticsProxy,
     @Default(true) bool showStopAction,
     @Default(false) bool mitm,
+
+    /// Where the controller listens, empty when it is closed, for Android's replay.
+    @Default('') String externalController,
+    @Default(false) bool externalControllerCors,
   }) = _SharedState;
 
   factory SharedState.fromJson(Map<String, Object?> json) =>
@@ -194,52 +198,20 @@ abstract class ConfigInputs with _$ConfigInputs {
   }) = _ConfigInputs;
 }
 
-@freezed
-abstract class MakeRealProfileState with _$MakeRealProfileState {
-  const factory MakeRealProfileState({
-    required String profilesPath,
-    required int? profileId,
-    required Map<String, dynamic> rawConfig,
-    required PatchClashConfig realPatchConfig,
-    @Default(ProfileOverrides()) ProfileOverrides overrides,
-    @Default(false) bool bypassPrivateRoute,
-    required bool appendSystemDns,
-
-    /// `Platform.operatingSystem` of the Core the config is for; null is this one.
-    String? os,
-    required List<ProxyGroup> proxyGroups,
-    required List<Rule> rules,
-    required List<Rule> addedRules,
-    required String defaultUA,
-    @Default([]) List<String> authentication,
-
-    /// Keeps the built config as an object beside its text, for a profile
-    /// whose Core merges it over the profile's own file.
-    @Default(false) bool keepOverlay,
-    @Default({}) Map<String, dynamic> injectedProxyProviders,
-    @Default({}) Map<String, dynamic> injectedRuleProviders,
-    @Default({}) Map<String, String> exitTargets,
-
-    /// The profile's own outbounds when [rawConfig] does not carry them.
-    Set<String>? outboundNames,
-    String? defaultExitTarget,
-    @Default(false) bool safeMode,
-    @Default([]) List<MitmModuleSource> mitmModules,
-    @Default(defaultTailscale) Tailscale tailscale,
-  }) = _MakeRealProfileState;
-}
-
-/// An enabled module as the Core is handed it in `mitm.modules`, with what
-/// the profile build still does from its reading: map its [policies] to
-/// outbounds and route the TUN by its [network].
+/// A module as the Core is handed it in `mitm.modules`, with what the profile
+/// build still does from its reading: map its [policies] to outbounds and
+/// route the TUN by its [network].
 @freezed
 abstract class MitmModuleSource with _$MitmModuleSource {
   const factory MitmModuleSource({
     required String name,
     required String path,
+
+    /// What was read and agreed to, which the Core runs in place of the file;
+    /// without it the module is off and only its [path] keeps its attachments.
+    String? text,
     @Default({}) Map<String, String> arguments,
     @Default({}) Map<String, String> attachments,
-    @Default(true) bool enabled,
     @Default({}) Set<String> policies,
     @Default({}) Map<String, Object?> network,
   }) = _MitmModuleSource;
